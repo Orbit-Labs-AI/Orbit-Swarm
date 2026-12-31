@@ -233,3 +233,29 @@ test("S107 simulation: 300 waiting, 10-minute outage, width 40, 20s calls (40-ru
   assert.ok(medRefused <= 30, `expected median <= 30 refused calls, got ${medRefused}`);
   assert.ok(medRecovery >= 160 && medRecovery <= 480, `expected median 160..480s after recovery, got ${medRecovery}s`);
 });
+
+test("S107 gateFail and gateSucceed ignore duplicate eventSeq replays without mutating gate state", () => {
+  const target = "provider/claude@here";
+  const f1 = gateFail(freshGate(target), { now: 1000, refused: true, rand: () => 0, eventSeq: 10 });
+  assert.equal(f1.row.mode, "shut");
+  assert.equal(f1.row.last_seq, 10);
+  const fDup = gateFail(f1.row, { now: 1000, refused: true, rand: () => 0, eventSeq: 10 });
+  assert.equal(fDup.effect.ignored, true);
+  assert.equal(fDup.row, f1.row);
+
+  const trying = gateDue(f1.row, { now: f1.row.due }).row;
+  const s1 = gateSucceed(trying, { dispatchWidth: 8, eventSeq: 11 });
+  assert.equal(s1.ignored, false);
+  assert.equal(s1.row.mode, "opening");
+  assert.equal(s1.row.last_seq, 11);
+  const sDup = gateSucceed(s1.row, { dispatchWidth: 8, eventSeq: 11 });
+  assert.equal(sDup.ignored, true);
+  assert.equal(sDup.row, s1.row);
+  assert.equal(sDup.row.good, s1.row.good);
+  assert.equal(sDup.row.credit_rem, s1.row.credit_rem);
+
+  const s2 = gateSucceed(s1.row, { dispatchWidth: 8, eventSeq: 12 });
+  assert.equal(s2.ignored, false);
+  assert.equal(s2.row.good, 1);
+  assert.equal(s2.row.last_seq, 12);
+});

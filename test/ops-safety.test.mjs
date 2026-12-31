@@ -181,6 +181,67 @@ describe("OPS-07: DB corruption read-only mode, local-owner read gate & non-norm
     assert.equal(hub.readOnly, true);
   });
 
+  test("tampered external object file (form=2) fails checkDatabase with dbOk=true without entering read-only mode, while inline row corruption (form=0) enters read-only", async t => {
+    const dir = fs.mkdtempSync(path.join(root, "ops07-obj-split-"));
+    const stateDir = path.join(dir, "state");
+    const dbFile = path.join(stateDir, DB_NAME);
+    const sock = socketAt("hub", dir, root);
+    const started = await begin({ db: dbFile, socket: sock, port: null, mode: "normal" });
+    t.after(() => started.end());
+    const { hub } = started;
+
+    const big = Buffer.alloc(96 * 1024, 0x33);
+    const extDigest = await hub.objects.put(big, { kept: 1 });
+    const extPath = hub.objects.path(extDigest);
+    const tampered = Buffer.from(big);
+    tampered[128] ^= 0xff;
+    fs.writeFileSync(extPath, tampered);
+
+    const msgs = [];
+    const extRes = await checkDatabase(hub, true, { requestRestart: m => msgs.push(m) });
+    assert.equal(extRes.ok, false);
+    assert.equal(extRes.dbOk, true);
+    assert.match(extRes.check, new RegExp(extDigest.slice(0, 8)));
+    assert.equal(msgs.length, 0, "external object loss must not trigger keeper read-only restart");
+    assert.equal(fs.existsSync(path.join(stateDir, "corrupt.json")), false);
+    assert.equal(hub.readOnly, false);
+    assert.equal(hub.mode, "normal");
+
+    // Restore valid external file, then corrupt an inline object row (form=0) in SQLite.
+    fs.writeFileSync(extPath, big);
+    const inlineDigest = hub.objects.now(Buffer.from("inline-payload"), { kept: 1 });
+    hub.store.run("UPDATE object SET body = ? WHERE digest = ?", Buffer.from("tampered-row!!"), inlineDigest);
+    hub.store.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+
+    const rowRes = await checkDatabase(hub, true, { requestRestart: m => msgs.push(m) });
+    assert.equal(rowRes.ok, false);
+    assert.equal(rowRes.mode, "read");
+    assert.equal(msgs.length, 1);
+    assert.equal(msgs[0].again, "read");
+    assert.equal(fs.existsSync(path.join(stateDir, "corrupt.json")), true);
+    assert.equal(hub.readOnly, true);
+  });
+
+  test("open verb on web-disabled hub (SWARM_PORT=0) rejects local open with 409 state and allows --phone without onRevoke tx error", async t => {
+    const dir = fs.mkdtempSync(path.join(root, "ops10-open-"));
+    const stateDir = path.join(dir, "state");
+    const dbFile = path.join(stateDir, DB_NAME);
+    const sock = socketAt("hub", dir, root);
+    const started = await begin({ db: dbFile, socket: sock, port: null, mode: "normal" });
+    t.after(() => started.end());
+    const { hub } = started;
+
+    await assert.rejects(
+      hub.do("open", { args: { browser: false } }, local),
+      err => err.code === "state" && err.status === 409
+    );
+
+    hub.live.public = { open: true, pages: true, url: "https://board.example.test" };
+    const phone = await hub.do("open", { args: { phone: true, browser: false } }, local);
+    assert.match(phone.url, /^https:\/\/board\.example\.test\/enter#[A-Za-z0-9_-]+$/);
+    assert.equal(hub.live.webKeys?.bound, true);
+  });
+
   test("keeper handles { again: read } IPC, sets state.mode=read, persists state/corrupt.json, and restarts hub in SWARM_MODE=read", async t => {
     const dir = fs.mkdtempSync(path.join(root, "ops07-keeper-"));
     const stateDir = path.join(dir, "state");

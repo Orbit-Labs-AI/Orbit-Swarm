@@ -24,7 +24,7 @@ export async function acquireLock(file, { waitMs = 1500, stepMs = 20 } = {}) {
 /** Runs PRAGMA quick_check or integrity_check in a separate child process so the main loop never stalls. */
 export async function checkIntegrityChild(dbFile = DB, { full = false, objects = false, timeoutMs = 60_000, sequence = false } = {}) {
   if (!fs.statSync(dbFile, { throwIfNoEntry: false })?.isFile()) {
-    return { ok: false, check: "missing database file" };
+    return { ok: false, dbOk: false, check: "missing database file" };
   }
   const pragma = full ? "integrity_check" : "quick_check";
   const script = `
@@ -51,41 +51,52 @@ export async function checkIntegrityChild(dbFile = DB, { full = false, objects =
       const rows = db.prepare("PRAGMA " + pragma).all();
       const values = rows.map(r => Object.values(r)[0]);
       let ok = values.length === 1 && values[0] === "ok";
+      let dbOk = ok;
       let check = ok ? "ok" : values.slice(0, 5).join("; ");
+      const badObjects = [];
       if (ok && verifyObjects === "true" && db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='object'").get()) {
         const bad = [], root = path.join(path.dirname(file), "objects");
+        let rowCorrupt = false;
         const sha = data => createHash("sha256").update(data).digest("hex");
         for (const row of db.prepare("SELECT digest, bytes, form, body FROM object").iterate()) {
           try {
             if (row.form === 0 || row.form === 1) {
-              if (!row.body || row.body.length > 65536) { bad.push(row.digest.slice(0, 8)); continue; }
+              if (!row.body || row.body.length > 65536) { bad.push(row.digest.slice(0, 8)); rowCorrupt = true; continue; }
               const data = row.form ? zstdDecompressSync(row.body, { maxOutputLength: Math.max(1, row.bytes) }) : Buffer.from(row.body);
-              if (data.length !== row.bytes || sha(data) !== row.digest) bad.push(row.digest.slice(0, 8));
+              if (data.length !== row.bytes || sha(data) !== row.digest) { bad.push(row.digest.slice(0, 8)); rowCorrupt = true; }
             } else if (row.form === 2) {
               const p = path.join(root, row.digest.slice(0, 2), row.digest);
               const st = fs.lstatSync(p);
-              if (!st.isFile() || st.size !== row.bytes) { bad.push(row.digest.slice(0, 8)); continue; }
+              if (!st.isFile() || st.size !== row.bytes) { bad.push(row.digest.slice(0, 8)); badObjects.push(row.digest); continue; }
               const sum = createHash("sha256"), buf = Buffer.allocUnsafe(65536);
               const fd = fs.openSync(p, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
               try {
                 let got = 0;
                 for (let n; (n = fs.readSync(fd, buf, 0, buf.length, null)) > 0;) { sum.update(buf.subarray(0, n)); got += n; }
-                if (got !== row.bytes || sum.digest("hex") !== row.digest) bad.push(row.digest.slice(0, 8));
+                if (got !== row.bytes || sum.digest("hex") !== row.digest) { bad.push(row.digest.slice(0, 8)); badObjects.push(row.digest); }
               } finally { fs.closeSync(fd); }
             } else if (row.form === 3) {
               const parts = db.prepare("SELECT digest, bytes FROM part WHERE whole=? ORDER BY n").all(row.digest);
               const sumBytes = parts.reduce((a, b) => a + b.bytes, 0);
-              if (sumBytes !== row.bytes || parts.some(pt => !db.prepare("SELECT 1 FROM object WHERE digest=?").get(pt.digest))) bad.push(row.digest.slice(0, 8));
+              if (sumBytes !== row.bytes || parts.some(pt => !db.prepare("SELECT 1 FROM object WHERE digest=?").get(pt.digest))) { bad.push(row.digest.slice(0, 8)); rowCorrupt = true; }
             }
-          } catch { bad.push(row.digest.slice(0, 8)); }
+          } catch {
+            bad.push(row.digest.slice(0, 8));
+            if (row.form === 2) badObjects.push(row.digest);
+            else rowCorrupt = true;
+          }
           if (bad.length >= 10) break;
         }
-        if (bad.length) { ok = false; check = "corrupt or missing objects: " + bad.slice(0, 5).join(", "); }
+        if (bad.length) {
+          ok = false;
+          check = "corrupt or missing objects: " + bad.slice(0, 5).join(", ");
+          if (rowCorrupt) dbOk = false;
+        }
       }
       const last = ok && sequence === "true" ? db.prepare("SELECT coalesce(max(seq),0) AS n FROM event").get().n : undefined;
-      process.stdout.write(JSON.stringify({ ok, check, last }));
+      process.stdout.write(JSON.stringify({ ok, dbOk, check, ...(badObjects.length && { badObjects }), last }));
     } catch (err) {
-      process.stdout.write(JSON.stringify({ ok: false, check: err?.errstr || err?.message || String(err) }));
+      process.stdout.write(JSON.stringify({ ok: false, dbOk: false, check: err?.errstr || err?.message || String(err) }));
     } finally {
       try { db?.close(); } catch {}
       if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
@@ -99,7 +110,7 @@ export async function checkIntegrityChild(dbFile = DB, { full = false, objects =
     return JSON.parse(stdout);
   } catch (error) {
     const line = error.stderr?.split(/\r?\n/).map(s => s.trim()).find(s => s && !s.startsWith("[eval") && !s.startsWith("at "));
-    return { ok: false, timedOut: error.killed, check: line || error.message };
+    return { ok: false, dbOk: false, timedOut: error.killed, check: line || error.message };
   }
 }
 

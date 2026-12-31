@@ -90,16 +90,23 @@ function expire(hub, s) {
 }
 
 function state(hub) {
-  if (hub.live.webKeys) return hub.live.webKeys;
-  const s = hub.live.webKeys = { links: new Map(), local: { tries: new Map(), reset: 0 }, external: { tries: new Map(), reset: 0 } };
-  const off = onRevoke(hub, () => expire(hub, s));
-  hub.signal.addEventListener("abort", () => {
-    off();
-    s.links.clear();
-    s.local.tries.clear();
-    s.external.tries.clear();
-  }, { once: true });
-  expire(hub, s);
+  const existing = hub.live.webKeys;
+  if (existing?.bound) return existing;
+  const s = existing ?? (hub.live.webKeys = { links: new Map(), local: { tries: new Map(), reset: 0 }, external: { tries: new Map(), reset: 0 }, bound: false });
+  const bind = () => {
+    if (hub.signal.aborted || hub.live.webKeys !== s || s.bound) return;
+    s.bound = true;
+    const off = onRevoke(hub, () => expire(hub, s));
+    hub.signal.addEventListener("abort", () => {
+      off();
+      s.links.clear();
+      s.local.tries.clear();
+      s.external.tries.clear();
+    }, { once: true });
+    expire(hub, s);
+  };
+  if (hub.store.writing) hub.after(bind);
+  else bind();
   return s;
 }
 

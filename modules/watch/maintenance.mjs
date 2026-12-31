@@ -570,9 +570,11 @@ function newestHealthyPeer(hub) {
 
 export async function checkDatabase(hub, full = false, { nightly = false, caller, requestRestart, checkFn } = {}) {
   const dbFile = dbFileOf(hub);
-  const { ok, check } = checkFn ? await checkFn(dbFile, { full, objects: full })
-    : hub.store.file === ":memory:" ? { ok: true, check: "ok" }
+  const result = checkFn ? await checkFn(dbFile, { full, objects: full })
+    : hub.store.file === ":memory:" ? { ok: true, dbOk: true, check: "ok" }
     : await checkIntegrityChild(dbFile, { full, objects: full });
+  const { ok, check, badObjects } = result;
+  const dbOk = result.dbOk ?? ok;
   Object.assign(cacheOf(hub).database, { checkedAt: hub.now(), check });
   if (ok) {
     emit(hub, "store.checked", { ok, full, check });
@@ -581,6 +583,15 @@ export async function checkDatabase(hub, full = false, { nightly = false, caller
       recordHousekeepingOk(hub, "check");
     }
     return { ok, check, full, say: "ok: Database integrity check passed.", next: "swarm server show" };
+  }
+  if (dbOk) {
+    // SQLite and inline rows passed integrity_check; only external content-addressed object file(s) failed verification.
+    const say = `Stored object verification failed (${check}); database is intact.`;
+    emit(hub, "data.missing", { check, full, digests: badObjects ?? [], code: "object.missing" }, {
+      level: 3, class: "data", code: "object.missing", thing: "store/" + machineName(hub), text: say
+    });
+    if (nightly) failure(hub, "check", say);
+    return { ok: false, dbOk: true, check, full, ...(badObjects?.length && { badObjects }), say, next: "swarm doctor" };
   }
   const stateDir = stateDirOf(hub);
   const backupInfo = latestVerifiedBackup(stateDir);

@@ -154,7 +154,7 @@ export const trouble = {
             else if (Array.isArray(out)) for (const r of out) if (typeof r === "string" && r) refs.add(r);
           }
           for (const ref of refs) {
-            advanceGate(hub, ref);
+            advanceGate(hub, ref, e.seq);
             for (const row of hub.tables.trouble.all(`WHERE ${active} AND hub = ? AND thing = ?`, owner, ref)) {
               if (e.zone != null && row.zone != null && row.zone !== e.zone) continue;
               solved(hub, row, e, { how: row.tries > 0 ? "retry" : "itself" });
@@ -294,7 +294,7 @@ export const trouble = {
     gate: {
       key: "target", sees: "EXISTS (SELECT 1 FROM trouble WHERE thing=target AND solved IS NULL)",
       hides: Object.fromEntries(["good", "fail_streak", "ceiling", "clean_rounds", "wait", "credit",
-        "credit_rem", "generation", "probe", "opened_at", "probe_at"].map(field => [field, "never"]))
+        "credit_rem", "generation", "probe", "opened_at", "probe_at", "last_seq"].map(field => [field, "never"]))
     },
     expect_deadline: { key: "id", sees: "0" },
     trouble_changes: { key: "id", sees: "0" },

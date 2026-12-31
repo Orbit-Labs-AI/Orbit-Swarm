@@ -627,8 +627,10 @@ function stopAccountGateIfNeeded(hub, row, fault, now) {
   if ((code === "signed.out" || code === "credit.empty" || status === 401 || status === 402) && isGatedTarget(row.thing)) {
     const gates = hub.tables.gate;
     const cur = gates.get(row.thing) ?? freshGate(row.thing);
-    const { row: nextGate } = gateFail(cur, { target: row.thing, now, status, code });
-    gates.put(nextGate);
+    const { row: nextGate, effect } = gateFail(cur, {
+      target: row.thing, now, status, code, ...(fault?.seq != null && { eventSeq: fault.seq })
+    });
+    if (!effect?.ignored && nextGate !== cur) gates.put(nextGate);
   }
 }
 
@@ -843,9 +845,10 @@ export function respond(hub, row, work, e) {
         const gates = hub.tables.gate;
         const cur = gates.get(row.thing) ?? freshGate(row.thing);
         const { row: nextGate, effect } = gateFail(cur, {
-          target: row.thing, now, status, code: row.code, until, refused, burstEvents
+          target: row.thing, now, status, code: row.code, until, refused, burstEvents,
+          ...(ev?.seq != null && { eventSeq: ev.seq })
         });
-        gates.put(nextGate);
+        if (!effect?.ignored && nextGate !== cur) gates.put(nextGate);
         if (effect.stopAccount) {
           return ask(hub, row, (row.code === "credit.empty" || status === 402) ? "payment" : "login");
         }

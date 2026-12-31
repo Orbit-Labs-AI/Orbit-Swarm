@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import http from "node:http";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { promisify } from "node:util";
@@ -180,11 +181,20 @@ test("A1 B5.1 B6.2 M2.1: browser ends, SSE order, member say without --zone, una
   const invViewer = JSON.parse(await swarm("member", "invite", "viewer", "--zone", "core", "--right", "see", "--json"));
 
   const mDir = await mkdtemp(join(world.dir, "members-"));
+  const freePort = () => new Promise((resolve, reject) => {
+    const s = createServer();
+    s.once("error", reject);
+    s.listen(0, "127.0.0.1", () => {
+      const { port } = s.address();
+      s.close(err => err ? reject(err) : resolve(port));
+    });
+  });
   const startMember = async (name, code) => {
     const dir = join(mDir, name);
     await mkdir(join(dir, "home"), { recursive: true });
     await mkdir(join(dir, "root"), { recursive: true });
-    const env = { ...world.env, HOME: join(dir, "home"), SWARM_HOME: join(dir, "home"), SWARM_ROOT: join(dir, "root"), SWARM_PORT: "0" };
+    const port = await freePort();
+    const env = { ...world.env, HOME: join(dir, "home"), SWARM_HOME: join(dir, "home"), SWARM_ROOT: join(dir, "root"), SWARM_PORT: String(port) };
     const mcli = (...args) => run(process.execPath, [join(CODE, "bin/swarm"), ...args], { cwd: dir, env, timeout: 10000 }).then(r => r.stdout.trim());
     await mcli("join", code, "--store", "file", "--json");
     await mcli("up");

@@ -58,8 +58,10 @@ function open(hub, { phone, what }, who) {
   if (who.name !== who.person || who.proof !== "terminal" && !enrolled) fail("person", "open the board from the local terminal");
   const external = !!phone, address = hub.live.public?.url;
   if (external && (!hub.live.public?.pages || !address)) fail("state", "enable outside pages before opening on a phone");
+  const localPort = hub.live.browser?.port ?? (hub.live.instance ? null : (PORT ?? 4724));
+  if (!external && !localPort) fail("state", "the local web page is disabled; start the hub with a non-zero SWARM_PORT");
   const host = /^N\d+$/i.test(what) ? "localhost" : "127.0.0.1";
-  const origin = external ? new URL(address.replace(/^wss:/, "https:")).origin : "http://" + host + ":" + (hub.live.browser?.port ?? PORT);
+  const origin = external ? new URL(address.replace(/^wss:/, "https:")).origin : "http://" + host + ":" + localPort;
   if (external && !origin.startsWith("https://")) fail("state", "outside pages require HTTPS");
   const target = openTarget(hub, what);
   const code = login(hub, who, { external });

@@ -393,16 +393,17 @@ export function reserveRepair(hub, id) {
   if (helper && helper.id !== id && !["done", "dropped"].includes(helper.state)) waitFor(hub, id, helper.id, "hub");
 }
 
-export function advanceGate(hub, target) {
+export function advanceGate(hub, target, eventSeq = null) {
   if (!isGatedTarget(target)) return;
   const gate = hub.tables.gate.get(target);
   if (!gate || gate.mode === "open") return;
+  if (eventSeq != null && gate.last_seq === eventSeq) return;
   const dispatchWidth = hub.modules.dispatch.width(hub, target);
-  hub.modules.trouble.gateResult(hub, target, { ok: true, dispatchWidth });
+  hub.modules.trouble.gateResult(hub, target, { ok: true, dispatchWidth, ...(eventSeq != null && { eventSeq }) });
 }
 
-function recovered(hub, row) {
-  if (row?.thing) advanceGate(hub, row.thing);
+function recovered(hub, row, eventSeq = null) {
+  if (row?.thing) advanceGate(hub, row.thing, eventSeq);
 }
 
 const openForProof = `${active} AND state != 'watched'`;
@@ -422,7 +423,7 @@ export function proof(hub, e) {
   if (kind === "session.reachable") return solved(hub, find(hub, "pane/" + nameOf(ref, "session")), e);
   if (kind === "limit.back") {
     const resolved = find(hub, causeOf(e, context(hub, e)));
-    recovered(hub, resolved);
+    recovered(hub, resolved, e.seq);
     return solved(hub, resolved, e);
   }
   if (kind.startsWith("session.")) {
@@ -430,16 +431,20 @@ export function proof(hub, e) {
     if (!session || e.data?.progress === false) return;
     const stepped = new Set();
     for (const row of trouble.all(`WHERE ${openForProof} AND session = ? AND class IN ('provider','network','hang','crash','refusal')`, session)) {
-      if (row.thing) stepped.add(row.thing);
-      recovered(hub, row);
+      if (row.thing && !stepped.has(row.thing)) {
+        stepped.add(row.thing);
+        recovered(hub, row, e.seq);
+      }
       const source = hub.events.get(row.log)?.kind;
       if (source?.startsWith("session.") && source !== "session.unreachable") {
         watch(hub, row, e, row.tries > 0 ? "retry" : "itself");
       }
     }
     for (const row of trouble.all(`WHERE ${active} AND state = 'watched' AND session = ? AND class IN ('provider','network','hang','crash','refusal')`, session)) {
-      if (row.thing) stepped.add(row.thing);
-      recovered(hub, row);
+      if (row.thing && !stepped.has(row.thing)) {
+        stepped.add(row.thing);
+        recovered(hub, row, e.seq);
+      }
       if (isAwaitingProof(hub, row)) {
         watch(hub, row, e, row.how ?? (row.fixes > 0 ? "repair" : row.tries > 0 ? "retry" : "itself"));
       }
@@ -457,7 +462,7 @@ export function proof(hub, e) {
       for (const g of hub.tables.gate.all("WHERE mode IN ('trying', 'opening')")) {
         if (candidates.has(g.target) && !stepped.has(g.target)) {
           stepped.add(g.target);
-          advanceGate(hub, g.target);
+          advanceGate(hub, g.target, e.seq);
         }
       }
     }

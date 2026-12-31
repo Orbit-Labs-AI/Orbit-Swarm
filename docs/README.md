@@ -58,6 +58,6 @@ Core API and module tables below are generated directly from the live registry v
 | [Errors](errors.md) | All 19 error codes mapped to HTTP status, exit code, and meaning |
 | [Modules](modules.md) | All 36 registered modules in boot order with 208 SQL tables, 288 events, and dependencies |
 | [Glossary](glossary.md) | Canonical English-to-Chinese terms used across docs and UI |
-| [Release notes (0.1.0)](release/0.1.0.md) | Supported platforms, signing key, verified agents, and test scope |
+| [Release notes (0.1.0-rc.1)](release/0.1.0-rc.1.md) | First public release candidate: architecture, platforms, signing key, verified agents, and test scope |
 | [Writing a module](../guide/module.md) | End-to-end guide for adding a source-level server module |
 | [Visual style guide](assets/STYLE.md) | Shared colors, icons, and layout conventions for diagrams and screenshots |

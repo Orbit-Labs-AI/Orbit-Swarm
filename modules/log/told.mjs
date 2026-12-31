@@ -270,6 +270,15 @@ export const told = {
   "trouble.solved": ["Trouble “{title}” is solved.", "A trouble is solved."],
   "trouble.left": ["Closed trouble “{title}” as left.", "Closed a trouble as left."],
   "trouble.reported": ["Sent a trouble report for “{title}”.", "Sent a trouble report."],
+  "access.flood": ["Request rate exceeded protection limits."],
+  "access.secret": ["A secret was detected and redacted."],
+  "data.missing": ["A stored object failed verification."],
+  "data.writer": ["Rejected a write from an unauthorized writer."],
+  "network.broken": ["The connection to a peer broke."],
+  "network.unsteady": ["The connection to a peer dropped repeatedly."],
+  "network.away": ["The machine lost outside network access."],
+  "network.cert": ["A TLS certificate is expiring soon."],
+  "network.version": ["A peer runs an older protocol version."],
 };
 
 /** What goes on all the time. The page counts it in one line for each hour, and nobody is told about it. */

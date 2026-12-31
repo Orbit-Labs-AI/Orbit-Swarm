@@ -20,8 +20,8 @@ export function cacheOf(hub) {
     startedAt: hub.now(), startedRealAt: hub.clock?.realNow?.() ?? hub.now(), samples: [], disk: { freeGb: null, stateGb: 0, full: null },
     database: { mb: 0, walMb: 0, checkedAt: null, check: "ok" },
     backup: { lastAt: null, tried: false, second: null, encrypted: false, secondLastAt: null, secondError: null },
-    public: { at: null, seenAt: null, ok: null, certDays: null, keyDays: null, fails: 0, notified: false },
-    clock: { jumpMs: 0 }, loop: { lagP99Ms: 0, slowSteps: 0 }
+    public: { at: null, seenAt: null, ok: null, certDays: null, keyDays: null, fails: 0, notified: false, certTier: null },
+    clock: { jumpMs: 0 }, loop: { lagP99Ms: 0, slowSteps: 0 }, hourlyMinRss: [], netFails: []
   };
 }
 
@@ -74,7 +74,7 @@ export async function checkDisk(hub, options = {}) {
   c.disk = { freeGb, stateGb, full, fullDays, ...effectiveStatus, uploadsPaused: status.stopUploadsRuns || blockWrites, synthetic: !liveStat };
   if (status.warn && (changed || options.forceEmit)) {
     emit(hub, "hub.disk", { freeGb, mark: status.mark, full, topDir: options.topDir ?? "state" }, {
-      level: status.level, class: "machine", code: status.blockWrites ? "disk.full" : "disk.low",
+      level: status.level, class: "machine", code: status.blockWrites ? "disk.full" : "disk.short",
       thing: "disk/" + machineName(hub), text: `Disk free space (${freeGb} GiB) crossed ${status.mark} GiB mark.`
     });
   }
@@ -114,9 +114,9 @@ export async function checkWal(hub, options = {}) {
   const afterWalMb = wal();
   Object.assign(cacheOf(hub).database, { mb: round(size(dbFile) / MB, 2), walMb: afterWalMb });
   if (decision.emitFault) {
-    emit(hub, "hub.wal", { walMb, checkpointed: checkpointed?.busy === 0, pinnedBy: pinnedBy.slice(0, 10) }, {
-      level: decision.level, class: "data", code: decision.level === 3 ? "wal.high" : "wal.warn",
-      thing: "wal/" + machineName(hub), text: `WAL reached ${walMb} MiB (checkpoint ${mode}, recycled ${recycled} idle windows).`
+    emit(hub, "hub.wal", { walMb, checkpointed: checkpointed?.busy === 0, pinnedBy: pinnedBy.slice(0, 10), tier: decision.level === 3 ? "high" : "warn" }, {
+      level: decision.level, class: "data", code: "wal.grows",
+      thing: "store/" + machineName(hub), text: `WAL reached ${walMb} MiB (checkpoint ${mode}, recycled ${recycled} idle windows).`
     });
   }
   return { walMb, afterWalMb, decision, recycled, checkpointed, activeReaders, pinnedBy };
@@ -155,6 +155,51 @@ export function checkMemory(hub, { now = hub.now(), usage = process.memoryUsage(
     if (idle) requestRestart({ again: "memory" });
   }
   return { rssMb, heapMb, mostMb, decision, leak };
+}
+
+function countOpenFds() {
+  for (const dir of ["/dev/fd", "/proc/self/fd"]) {
+    try { return fs.readdirSync(dir).length; } catch {}
+  }
+  return null;
+}
+
+export function checkHandles(hub, { now = hub.now(), openHandles = countOpenFds(), maxHandles = 1024 } = {}) {
+  if (openHandles == null || !Number.isFinite(maxHandles) || maxHandles <= 0) return { ok: true, openHandles, maxHandles, closed: 0 };
+  const ratio = openHandles / maxHandles;
+  if (ratio < 0.8) return { ok: true, openHandles, maxHandles, closed: 0 };
+  let closed = 0;
+  for (const [id, entry] of hub.live.windows ?? []) {
+    if (!entry.active && !entry.busy) {
+      entry.close?.();
+      hub.live.windows.delete(id);
+      closed++;
+    }
+  }
+  emit(hub, "machine.handles.short", { openHandles, maxHandles, closed, code: "handles.short" }, {
+    level: 2, class: "machine", code: "handles.short", thing: "machine/" + machineName(hub),
+    text: `Open file handles (${openHandles}/${maxHandles}) exceeded 80% of limit; closed ${closed} idle window(s).`
+  });
+  return { ok: false, openHandles, maxHandles, closed };
+}
+
+export function checkNetworkAway(hub, { host, now = hub.now() } = {}) {
+  const c = cacheOf(hub);
+  const fails = c.netFails ??= [];
+  const cutoff = now - 30_000;
+  while (fails.length && fails[0].at < cutoff) fails.shift();
+  if (host) fails.push({ host: String(host), at: now });
+  const distinctHosts = [...new Set(fails.map(f => f.host))];
+  if (distinctHosts.length >= 2 && (c.netAwayAt == null || now - c.netAwayAt >= 30_000)) {
+    c.netAwayAt = now;
+    const machine = machineName(hub);
+    emit(hub, "network.away", { hosts: distinctHosts, windowSec: 30, code: "net.away" }, {
+      level: 2, class: "network", code: "net.away", thing: "net/" + machine,
+      text: `Machine ${machine} could not reach two unrelated external addresses (${distinctHosts.slice(0, 2).join(", ")}) within 30 s.`
+    });
+    return { away: true, hosts: distinctHosts };
+  }
+  return { away: false, hosts: distinctHosts };
 }
 
 const probeFile = fileURLToPath(new URL("../../core/probe.mjs", import.meta.url));
@@ -201,8 +246,13 @@ export async function probeFront(hub, { publicUrl = hub.live.public?.at?.[0]?.ur
   });
   const { stage, ok, certDays, error, level } = result;
   const at = publicUrl || null;
-  c.public = { at, seenAt: now, ok, stage, certDays, certBucket: result.certBucket, keyDays: result.keyDays, fails: result.fails, notified: result.notified };
-  const machine = machineName(hub), thing = "front/" + machine;
+  const FRONT_STAGE_CODES = {
+    tunnel: "front.tunnel", dns: "front.dns", tls: "front.tls",
+    cert: "front.cert", handshake: "front.handshake", away: "front.away"
+  };
+  const prevCertTier = c.public.certTier ?? null;
+  c.public = { at, seenAt: now, ok, stage, certDays, certBucket: result.certBucket, keyDays: result.keyDays, fails: result.fails, notified: result.notified, certTier: prevCertTier };
+  const machine = machineName(hub), thing = "front/" + machine, certThing = "front/" + machine + "/cert";
   if (ok && hub.tables.trouble && hub.modules.trouble?.solved) {
     const open = hub.tables.trouble.all("WHERE solved IS NULL AND era IS NULL AND hub = ? AND thing = ?", machine, thing);
     const toSolve = stage === "cert" ? open.filter(r => r.code !== "front.cert") : open;
@@ -214,9 +264,31 @@ export async function probeFront(hub, { publicUrl = hub.live.public?.at?.[0]?.ur
     });
   }
   if (result.notify) {
+    const frontCode = FRONT_STAGE_CODES[stage] ?? "front.away";
     emit(hub, "hub.front", { at, stage, certDays, error }, {
-      level, class: "network", code: "front." + stage, thing, text: localizeProbeError(hub, result)
+      level, class: "network", code: frontCode, thing, text: localizeProbeError(hub, result)
     });
+  }
+  if (certDays != null && certDays <= 14) {
+    const tier = certDays <= 1 ? 1 : certDays <= 3 ? 3 : 14;
+    if (prevCertTier == null || tier < prevCertTier) {
+      c.public.certTier = tier;
+      emit(hub, "network.cert", { at, certDays, tier, code: "certificate.ending" }, {
+        level: tier <= 3 ? 3 : 2, class: "network", code: "certificate.ending", thing: certThing,
+        text: `TLS certificate expires in ${certDays} day(s) (${tier}-day notice).`
+      });
+    }
+  } else if (certDays != null && certDays > 14) {
+    c.public.certTier = null;
+    if (hub.tables.trouble && hub.modules.trouble?.solved) {
+      const openCert = hub.tables.trouble.all("WHERE solved IS NULL AND era IS NULL AND hub = ? AND thing = ?", machine, certThing);
+      if (openCert.length) hub.tx(() => {
+        for (const row of openCert) {
+          const fresh = hub.tables.trouble.get(row.id);
+          if (fresh && fresh.solved == null) hub.modules.trouble.solved(hub, fresh, null, { how: "itself" });
+        }
+      });
+    }
   }
   if (deadManUrl && ok) await deadManFetch(deadManUrl, { ok, at: now });
   return result;

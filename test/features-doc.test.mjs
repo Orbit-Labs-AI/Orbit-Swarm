@@ -49,7 +49,7 @@ test("generated bilingual feature matrices are fresh, structurally matched, and 
     headings: [...text.matchAll(/^(#+) /gm)].map(m => m[1].length),
     ids: [...text.matchAll(new RegExp("^\\| " + BT + "([A-Z]{3}-\\d{2})" + BT + " \\|", "gm"))].map(m => m[1]),
     rows: text.split("\n").filter(l => l.startsWith("| ")).length,
-    statuses: [...text.matchAll(new RegExp("\\| " + BT + "(0\\.1\\.1-rc\\.1|0\\.1\\.0|experimental|deprecated)" + BT + " \\|", "g"))].map(m => m[1])
+    statuses: [...text.matchAll(new RegExp("\\| " + BT + "(0\\.1\\.0-rc\\.1|0\\.1\\.0|experimental|deprecated)" + BT + " \\|", "g"))].map(m => m[1])
   });
   assert.deepEqual(shape(zh), shape(en));
   assert.match(en, /features\.zh-CN\.md/);

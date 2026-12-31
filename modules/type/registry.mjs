@@ -37,10 +37,15 @@ export function board(hub, name, spec) {
 }
 
 function filesOf(conf) {
-  if (conf.builtins) return conf.builtins;
-  if (!conf.folder) return [];
-  const dir = conf.folder instanceof URL ? fileURLToPath(conf.folder) : conf.folder;
-  return readdirSync(dir).filter(f => f.endsWith(".json")).sort().map(file => JSON.parse(readFileSync(join(dir, file), "utf8")));
+  const fromFolder = conf.folder
+    ? readdirSync(conf.folder instanceof URL ? fileURLToPath(conf.folder) : conf.folder)
+        .filter(f => f.endsWith(".json")).sort()
+        .map(file => JSON.parse(readFileSync(join(conf.folder instanceof URL ? fileURLToPath(conf.folder) : conf.folder, file), "utf8")))
+    : [];
+  if (!conf.builtins) return fromFolder;
+  if (!fromFolder.length) return conf.builtins;
+  const seen = new Set(fromFolder.map(file => file.id));
+  return [...fromFolder, ...conf.builtins.filter(file => !seen.has(file.id))];
 }
 function configure(hub, name, visiting = new Set()) {
   const conf = registry(hub).boards.get(name) ?? refuse("there is no board " + name, "missing");

@@ -127,7 +127,9 @@ export function claimNotYou(hub, id, caller, { undoFn, correctFn } = {}) {
       report.haltedAgents.push(agent);
     }
     hub.emit("notice.disputed", { ref: "notice/" + row.id, zone: row.zone, by: person,
-      class: "access", level: 2, code: "access/disputed-answer", data: { noticeId: row.id, haltedAgents: report.haltedAgents } });
+      class: "access", level: 2, code: "not.you", thing: "person/" + person,
+      text: `${person} disputed terminal answer on N${row.id} (Not you?).`,
+      data: { noticeId: row.id, haltedAgents: report.haltedAgents, code: "not.you" } });
     report.troubleOpened = true;
     return report;
   });

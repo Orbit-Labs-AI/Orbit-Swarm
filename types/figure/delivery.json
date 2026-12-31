@@ -1,0 +1,9 @@
+{
+  "board": "figure",
+  "id": "delivery",
+  "format": 1,
+  "title": "Delivery",
+  "zh": "送达",
+  "about": "Median and p95 message handoff and read latency.",
+  "differs": "Measures message delivery speed."
+}

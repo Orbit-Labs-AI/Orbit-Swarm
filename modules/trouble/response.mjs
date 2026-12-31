@@ -165,7 +165,7 @@ export function solved(hub, row, e, { how = "itself", remedy } = {}) {
   const zh = isZh(hub);
   hub.at(timer(row));
   const now = hub.now();
-  hub.count("fault.healed." + how);
+  hub.count("fault.healed." + how, 1, { zone: row.zone ?? undefined, private: Boolean(row.scope?.startsWith("private:")) });
   // Mark solved before dropping helper tasks so task.dropped never re-raises a cancelled-repair notice.
   step(hub, row, {
     state: "solved", solved: now, due: null, notice: null, how,
@@ -424,7 +424,7 @@ export function ask(hub, row, action) {
     nextStep = title + (zh ? "。" : ".");
     repair = { action, code: row.code ?? null, titleEn, titleZh: titleZhText, whyEn, whyZh };
   }
-  hub.count("fault.asked");
+  hub.count("fault.asked", 1, { zone: row.zone ?? undefined, private: Boolean(row.scope?.startsWith("private:")) });
   const notice = hub.modules.human.raise(hub, {
     type: "repair", source: "trouble/" + row.id, data: { id: String(row.id) }, zone: row.zone,
     title, why, urgent: action === "lead", steps: [{ n: 1, do: stepText, en: stepEn, zh: stepZh }], repair
@@ -688,6 +688,12 @@ function admit(hub, row) {
   return true;
 }
 
+export function providerUntil(event, now) {
+  if (event?.data?.until != null && Number.isFinite(Number(event.data.until))) return Number(event.data.until);
+  if (event?.data?.retryAfter != null && Number.isFinite(Number(event.data.retryAfter))) return (event.at ?? now) + Number(event.data.retryAfter) * 1000;
+  return null;
+}
+
 export function retry(hub, id, due, expectedAttempt, sourceEvent = null) {
   const row = hub.tables.trouble.first(`WHERE ${active} AND id = ? AND due = ?`, id, due);
   if (!row || hub.closing) return;
@@ -696,6 +702,8 @@ export function retry(hub, id, due, expectedAttempt, sourceEvent = null) {
   if (row.state === "watched") return finishWatch(hub, row, e);
   if (row.state === "helped") return watchForRelapse(row, e) ? solved(hub, row, e, { how: "repair" }) : escalate(hub, row);
   if (row.state === "open") return escalate(hub, row);
+  const floor = providerUntil(e, hub.now());
+  if (floor != null && due < floor) return schedule(hub, row, floor);
   const fault = canonicalFault(row, e);
   const guardCtx = retryGuardContext(hub, row, fault);
   if (unresolved(hub, row, fault)) return;
@@ -798,8 +806,7 @@ export function respond(hub, row, work, e) {
       const now = hub.now();
       const fault = canonicalFault(row, ev);
       const guardCtx = retryGuardContext(hub, row, fault);
-      const until = ev?.data?.until != null ? Number(ev.data.until)
-        : ev?.data?.retryAfter != null ? now + Number(ev.data.retryAfter) * 1000 : null;
+      const until = providerUntil(ev, now);
 
       // 1. Human-only / explicit human actions always take precedence over silence and retries.
       const directAction = humanAction(fault);

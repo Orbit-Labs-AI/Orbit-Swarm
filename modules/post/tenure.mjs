@@ -1,3 +1,4 @@
+import { canReceive } from "../../core/address.mjs";
 import { boundaryOf } from "../zone/tree.mjs";
 import { localZone, fail } from "../zone.mjs";
 import { addr, baseRole, chiefRoleOf, posts, roleLevel } from "./roles.mjs";
@@ -54,8 +55,8 @@ export function writePost(hub, p, state, { by = "hub", why = null, asks, request
       hub.tables.zone_watch.drop(zone);
     } else if (hub.tables.zone.get(zone)?.chief === session) hub.tables.zone.set(zone, { chief: null });
   }
-  if (state !== "leaving") hub.count("post." + state);
-  if (refused != null) hub.count("post.refused");
+  if (state !== "leaving") hub.count("post." + state, 1, { zone: zone ?? undefined });
+  if (refused != null) hub.count("post.refused", 1, { zone: zone ?? undefined });
   const root = hub.tables.session.get(session)?.root ?? session;
   const data = state === "asked" ? { asks, requestId: request.id, until }
     : state === "leaving" ? { hands: boundTasks(hub, session, zone).length }
@@ -74,6 +75,17 @@ export function hold(hub, p, info) {
   writePost(hub, p, "held", info);
 }
 
+export function notifySession(hub, to, text, zone) {
+  if (!to || !hub.modules.message?.tell) return;
+  const s = hub.tables.session.get(to);
+  if (s && (s.ended != null || s.after)) return;
+  if (!zone || canReceive(hub, to, zone)) {
+    hub.modules.message.tell(hub, to, text, { zone: zone || undefined });
+  } else if (!boundaryOf(hub, zone)) {
+    hub.modules.message.tell(hub, to, text, {});
+  }
+}
+
 export function leaveOne(hub, p, { now = false, by = "hub", why, decline = false } = {}) {
   if (p.state === "asked") {
     writePost(hub, p, "ended", { by, why, refused: decline ? hub.now() : null });
@@ -86,7 +98,7 @@ export function leaveOne(hub, p, { now = false, by = "hub", why, decline = false
       else hub.modules.task.move(hub, t.id, t.state, by, { verifier: null });
     }
     const tasks = work.map(t => "T" + t.number).join(", ");
-    hub.modules.message.tell(hub, p.session, `Please leave a short handover for ${tasks}.`, { zone: p.zone });
+    notifySession(hub, p.session, `Please leave a short handover for ${tasks}.`, p.zone);
   }
   const state = !now && work.length ? "leaving" : "ended";
   writePost(hub, p, state, { by, why, until: state === "leaving" ? p.until : null });
@@ -102,10 +114,10 @@ export function end(hub, session, { post, now = true, why = "ended" } = {}, by =
 }
 
 export function expire(hub, p) {
-  hub.count("post.expired");
+  hub.count("post.expired", 1, { zone: p.zone ?? undefined });
   if (p.state !== "asked") return leaveOne(hub, p, { now: true, why: "time is up" });
   writePost(hub, p, "ended", { why: "request expired" });
-  hub.modules.message.tell(hub, p.request.by, `Request ${p.request.id} for ${addr(p)} expired.`, { zone: p.zone || undefined });
+  notifySession(hub, p.request.by, `Request ${p.request.id} for ${addr(p)} expired.`, p.zone || undefined);
 }
 
 export function drain(hub, { zone }) {

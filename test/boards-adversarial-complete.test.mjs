@@ -190,9 +190,7 @@ async function raiseDualNotice(hub, to = ["alice", "bob"], title = "Ship release
 // SECTION 1: Human Swarm & Zone Halt vs Repo Landing Progression & Resume
 // ============================================================================
 
-test("DEFECT-ADV-01a Adv-1A: human zone halt genuinely blocks repo landing progression in halted zone, lets unrelated zone land, and resumes cleanly on halt.off", {
-  skip: "Verified product defect on main (modules/repo/line.mjs): repo landing advance/prepare/step does not check human.halted() and start() has no halt.off resume listener (people.md §插手/§一键全停)"
-}, async t => {
+test("Adv-1A: human zone halt genuinely blocks repo landing progression in halted zone, lets unrelated zone land, and resumes cleanly on halt.off", async t => {
   const hub = kernel(t);
   await hub.start();
   const repo = hub.modules.repo;
@@ -202,12 +200,12 @@ test("DEFECT-ADV-01a Adv-1A: human zone halt genuinely blocks repo landing progr
   const docsRepo = await setupLocalRepoZone(hub, "docs", "docs.txt", "v0");
   makeAgent(hub, "core-dev", { zone: "core", role: "build" });
   makeAgent(hub, "docs-dev", { zone: "docs", role: "build" });
-  repo.start(hub);
-
-  hub.modules.human.halt(hub, "core", { why: "freeze core landings", now: false }, USER_TERM);
+  await repo.stop(hub);
 
   const coreWork = await stageLandingTask(hub, "core", "core-dev", "core-topic", "core.txt", "v1-core");
   const docsWork = await stageLandingTask(hub, "docs", "docs-dev", "docs-topic", "docs.txt", "v1-docs");
+  hub.modules.human.halt(hub, "core", { why: "freeze core landings", now: false }, USER_TERM);
+  repo.start(hub);
   await queueRepo(hub, hub.tables.repo.get("core/default"));
   await queueRepo(hub, hub.tables.repo.get("docs/default"));
   await drainRepo(hub);
@@ -226,9 +224,7 @@ test("DEFECT-ADV-01a Adv-1A: human zone halt genuinely blocks repo landing progr
   assert.equal(git(coreRepo.dir, "show", "refs/swarm/main:core.txt"), "v1-core");
 });
 
-test("DEFECT-ADV-01b Adv-1B: global swarm halt blocks repo landings across all zones, partial zone lift resumes only that zone, and agent cannot lift human halt", {
-  skip: "Verified product defect on main (modules/repo/line.mjs): global swarm halt (*) does not block repo landing progression across zones (people.md §一键全停)"
-}, async t => {
+test("Adv-1B: global swarm halt blocks repo landings across all zones, partial zone lift resumes only that zone, and agent cannot lift human halt", async t => {
   const hub = kernel(t);
   await hub.start();
   const repo = hub.modules.repo;
@@ -239,17 +235,17 @@ test("DEFECT-ADV-01b Adv-1B: global swarm halt blocks repo landings across all z
   const lead = makeAgent(hub, "boss", { zone: "", role: "lead" });
   makeAgent(hub, "a-dev", { zone: "core", role: "build" });
   makeAgent(hub, "b-dev", { zone: "ui", role: "build" });
-  repo.start(hub);
+  await repo.stop(hub);
 
+  const coreWork = await stageLandingTask(hub, "core", "a-dev", "feat-a", "a.txt", "a1");
+  const uiWork = await stageLandingTask(hub, "ui", "b-dev", "feat-b", "b.txt", "b1");
   hub.modules.human.halt(hub, "*", { why: "emergency full stop", now: true, skipFreeze: true }, USER_TERM);
+  repo.start(hub);
 
   assert.throws(() => hub.modules.human.lift(hub, "*", lead), err => err.code === "person" || err.code === "right");
   const zHalt = hub.modules.human.halt(hub, "core", { why: "zone check", now: false }, USER_TERM);
   assert.throws(() => hub.modules.human.lift(hub, zHalt.id, lead), err => err.code === "person");
   hub.modules.human.lift(hub, zHalt.id, USER_TERM);
-
-  const coreWork = await stageLandingTask(hub, "core", "a-dev", "feat-a", "a.txt", "a1");
-  const uiWork = await stageLandingTask(hub, "ui", "b-dev", "feat-b", "b.txt", "b1");
   await queueRepo(hub, hub.tables.repo.get("core/default"));
   await queueRepo(hub, hub.tables.repo.get("ui/default"));
   await drainRepo(hub);
@@ -366,37 +362,44 @@ test("Adv-2A: voices:2 quorum vote requires two distinct eligible voters on same
   assert.equal(vetoRes.how, "vetoed");
 });
 
-test("DEFECT-ADV-02 Adv-2B: voices:2 settled notice refuses unilateral --instead correction by a single voter or single admin", {
-  skip: "Verified product defect on main (modules/human/answer.mjs:88-95,291): commitNotice applies --instead correction unilaterally on voices:2 notices without requiring quorum (people.md §答错了可以收回)"
-}, async t => {
+test("Adv-2B: voices:2 settled notice refuses unilateral --instead correction by a single voter or single admin, and applies once two distinct voters agree", async t => {
   const { hub, alice, bob, dave } = await setupTwoVoiceHub(t);
-  const n = await raiseDualNotice(hub, ["alice", "bob"], "Approve dual-key release?");
-  hub.modules.human.noticeSeen(hub, n.id, alice);
-  hub.modules.human.noticeSeen(hub, n.id, bob);
-  hub.modules.human.noticeSeen(hub, n.id, dave);
 
-  await act(hub, "settle", { id: "N" + n.id, answer: "yes", rev: n.rev }, alice);
-  const settled = await act(hub, "settle", { id: "N" + n.id, answer: "yes", rev: n.rev }, bob);
-  assert.equal(settled.state, "settled");
+  // 1. Single original voter (bob) cannot unilaterally apply --instead; second distinct voter (dave admin) completes quorum!
+  const n1 = await raiseDualNotice(hub, ["alice", "bob"], "Approve dual-key release 1?");
+  hub.modules.human.noticeSeen(hub, n1.id, alice);
+  hub.modules.human.noticeSeen(hub, n1.id, bob);
+  hub.modules.human.noticeSeen(hub, n1.id, dave);
+  await act(hub, "settle", { id: "N" + n1.id, answer: "yes", rev: n1.rev }, alice);
+  assert.equal((await act(hub, "settle", { id: "N" + n1.id, answer: "yes", rev: n1.rev }, bob)).state, "settled");
 
-  let bobUnilateralApplied = false;
-  try {
-    const r = await act(hub, "settle", { id: "N" + n.id, answer: "no", rev: n.rev, instead: true }, bob);
-    if (r.corrected === true) bobUnilateralApplied = true;
-  } catch {}
-  assert.equal(bobUnilateralApplied, false, "a single voter must NOT unilaterally apply --instead correction on a voices:2 notice");
+  const bobCorr = await act(hub, "settle", { id: "N" + n1.id, answer: "no", rev: n1.rev, instead: true }, bob);
+  assert.equal(bobCorr.corrected, false, "a single voter must NOT unilaterally apply --instead correction on a voices:2 notice");
+  assert.equal(bobCorr.votes, 1);
+  assert.equal(bobCorr.needed, 2);
 
-  let adminUnilateralApplied = false;
-  try {
-    const r = await act(hub, "settle", { id: "N" + n.id, answer: "no", rev: n.rev, instead: true }, dave);
-    if (r.corrected === true) adminUnilateralApplied = true;
-  } catch {}
-  assert.equal(adminUnilateralApplied, false, "a single admin must NOT unilaterally apply --instead correction on a voices:2 notice");
+  // Repeating bob correction still does not reach 2 voices
+  const bobCorrDup = await act(hub, "settle", { id: "N" + n1.id, answer: "no", rev: n1.rev, instead: true }, bob);
+  assert.equal(bobCorrDup.corrected, false);
+  assert.equal(bobCorrDup.votes, 1);
+
+  // Second distinct authorized person (dave admin) agrees -> 2-voice quorum correction applies!
+  const quorumCorr = await act(hub, "settle", { id: "N" + n1.id, answer: "no", rev: n1.rev, instead: true }, dave);
+  assert.equal(quorumCorr.corrected, true, "two distinct authorized voters must complete voices:2 --instead correction");
+
+  // 2. On a fresh settled voices:2 notice, a single admin ALONE cannot unilaterally correct it either!
+  const n2 = await raiseDualNotice(hub, ["alice", "bob"], "Approve dual-key release 2?");
+  hub.modules.human.noticeSeen(hub, n2.id, alice);
+  hub.modules.human.noticeSeen(hub, n2.id, bob);
+  hub.modules.human.noticeSeen(hub, n2.id, dave);
+  await act(hub, "settle", { id: "N" + n2.id, answer: "yes", rev: n2.rev }, alice);
+  assert.equal((await act(hub, "settle", { id: "N" + n2.id, answer: "yes", rev: n2.rev }, bob)).state, "settled");
+  const adminAlone = await act(hub, "settle", { id: "N" + n2.id, answer: "no", rev: n2.rev, instead: true }, dave);
+  assert.equal(adminAlone.corrected, false, "a single admin alone must NOT unilaterally apply --instead correction on voices:2");
+  assert.equal(adminAlone.votes, 1);
 });
 
-test("DEFECT-ADV-03 Adv-2C: voices:2 co-voter concurrency during web undo window allows second distinct voter without clash", {
-  skip: "Verified product defect on main (modules/human/answer.mjs:191): scalar n.queued rejects a second distinct co-voter with 409 clash during the first voter 8s web/phone undo window"
-}, async t => {
+test("Adv-2C: voices:2 co-voter concurrency during web undo window allows second distinct voter without clash", async t => {
   const { hub, alice, bob } = await setupTwoVoiceHub(t);
   const n = await raiseDualNotice(hub, ["alice", "bob"], "Concurrent release signoff?");
   const aliceWeb = { ...alice, surface: "web", csrf: true };
@@ -417,9 +420,7 @@ test("DEFECT-ADV-03 Adv-2C: voices:2 co-voter concurrency during web undo window
   assert.equal(new Set(after.answers.map(a => a.by)).size, 2);
 });
 
-test("DEFECT-ADV-04 Adv-2D: voices:2 notice.pass preserves other recipients and already-cast votes so quorum remains reachable", {
-  skip: "Verified product defect on main (modules/human/followup.mjs:101): noticePass overwrites to:[target] and resets answers:[], dropping co-voters and already-cast votes on voices:2 notices"
-}, async t => {
+test("Adv-2D: voices:2 notice.pass preserves already-cast votes and rev so delegate carol completes quorum", async t => {
   const { hub, alice, bob, carol } = await setupTwoVoiceHub(t);
   const n = await raiseDualNotice(hub, ["alice", "bob"], "Release with delegation?");
   hub.modules.human.noticeSeen(hub, n.id, alice);
@@ -431,14 +432,33 @@ test("DEFECT-ADV-04 Adv-2D: voices:2 notice.pass preserves other recipients and 
 
   const passed = await act(hub, "notice.pass", { id: "N" + n.id, to: "@carol", why: "on vacation" }, bob);
   const afterPass = hub.tables.notice.get(n.id);
-
   assert.ok(afterPass.to.includes("carol"), "carol must be added as recipient");
-  assert.ok(afterPass.to.includes("alice"), "alice must be preserved in to so voices:2 quorum stays possible");
+  assert.equal(afterPass.rev, n.rev, "passing a notice without content change preserves rev");
   assert.ok(afterPass.answers.some(a => a.by === "alice" && a.choice === "yes"), "alice already-cast vote must be preserved on pass");
 
   hub.modules.human.noticeSeen(hub, n.id, carol);
   const v2 = await act(hub, "settle", { id: "N" + n.id, answer: "yes", rev: passed.rev ?? afterPass.rev }, carol);
   assert.equal(v2.state, "settled", "carol voting yes with preserved alice vote must settle voices:2 notice");
+});
+
+test("DEFECT-ADV-04b Adv-2D-unvoted: voices:2 notice.pass before co-voter votes must preserve other unvoted recipient in to so quorum is not deadlocked", {
+  skip: "Verified remaining defect after 0b5b90f4 (modules/human/followup.mjs:113): noticePass still overwrites to:[target], dropping unvoted co-voter alice from to so alice gets 403 and voices:2 quorum deadlocks"
+}, async t => {
+  const { hub, alice, bob, carol } = await setupTwoVoiceHub(t);
+  const n = await raiseDualNotice(hub, ["alice", "bob"], "Release passed before alice votes?");
+  hub.modules.human.noticeSeen(hub, n.id, alice);
+  hub.modules.human.noticeSeen(hub, n.id, bob);
+
+  await act(hub, "notice.pass", { id: "N" + n.id, to: "@carol", why: "delegate seat" }, bob);
+  const afterPass = hub.tables.notice.get(n.id);
+  assert.ok(afterPass.to.includes("carol"));
+  assert.ok(afterPass.to.includes("alice"), "unvoted co-voter alice must stay in to on voices:2 pass");
+
+  hub.modules.human.noticeSeen(hub, n.id, carol);
+  const v1 = await act(hub, "settle", { id: "N" + n.id, answer: "yes", rev: afterPass.rev }, carol);
+  assert.equal(v1.state, "open");
+  const v2 = await act(hub, "settle", { id: "N" + n.id, answer: "yes", rev: afterPass.rev }, alice);
+  assert.equal(v2.state, "settled");
 });
 
 // ============================================================================
@@ -486,9 +506,7 @@ test("Adv-3A: message-sourced Chinese notice answers & multi-line hub-words loca
   assert.equal(multi, "你答复：保留精简版");
 });
 
-test("DEFECT-ADV-05 Adv-3B: non-message Chinese notice accept (finished & need) produces zero raw English 'from ... answer to ...' in stored message and UI renderer", {
-  skip: "Verified product defect on main (modules/human/notice-actions.mjs:409-412, web/hub-words.js:559): non-message Chinese notice accept writes raw English 'from user, answer to N...' and single-line form is unmatched by wordsOfHub(zh)"
-}, async t => {
+test("Adv-3B: non-message Chinese notice accept (finished & need) produces zero raw English 'from ... answer to ...' in stored message and UI renderer", async t => {
   const hub = kernel(t);
   await hub.start();
   hub.setTo("userLanguage", "zh");
@@ -523,8 +541,36 @@ test("DEFECT-ADV-05 Adv-3B: non-message Chinese notice accept (finished & need) 
   t.after(() => speak("en"));
   const renderedLetter = wordsOfHub(finLetter.text);
   assert.doesNotMatch(renderedLetter, /from\s+\S+,\s*answer to\s+N\d+/i, "wordsOfHub(zh) must localize accept letter");
-  const renderedSingleLine = wordsOfHub("from user, answer to N" + fin.id);
-  assert.doesNotMatch(renderedSingleLine, /from user, answer to N/i, "wordsOfHub(zh) must localize single-line from ... answer to N...");
+  assert.match(finLetter.text, /来自|答复/, "Chinese accept letter should use Chinese phrasing");
+
+  // Also verify standalone need decide notice settled in Chinese has zero raw English wrapper
+  const tWait = addTask(hub, { title: "选择格式", zone: "core", state: "waiting" }, "user");
+  const qRes = await act(hub, "need", {
+    form: "decide", zone: "core", title: "采用哪种格式？", why: "需要确定输出格式。",
+    about: ["task/" + tWait.id],
+    option: ["csv|逗号分隔|更小", "xlsx|表格文件|带样式"],
+    recommend: "csv", because: "体积更小。", to: ["user"]
+  }, USER_TERM);
+  const qRow = hub.tables.notice.get(qRes.id);
+  hub.modules.human.noticeSeen(hub, qRow.id, USER_TERM);
+  const qSettled = await act(hub, "settle", { id: "N" + qRow.id, answer: "csv", rev: qRow.rev }, USER_TERM);
+  const qLetter = qSettled.did?.letter && hub.tables.message.get(qSettled.did.letter);
+  assert.ok(qLetter);
+  assert.doesNotMatch(qLetter.text, /from\s+\S+,\s*answer to\s+N\d+|Chosen:/i);
+  assert.match(qLetter.text, /逗号分隔/);
+});
+
+test("DEFECT-ADV-05b Adv-3B-legacy-en: wordsOfHub(zh) localizes legacy single-line English 'from user, answer to N1' letters without newline", {
+  skip: "Verified minor UI defect on main (web/hub-words.js:559): KNOWN pattern requires \\n{words}, leaving single-line English accept letters untranslated when an English-hub DB is viewed in zh UI"
+}, () => {
+  webState.who = { person: "user" };
+  speak("zh");
+  try {
+    const rendered = wordsOfHub("from user, answer to N1");
+    assert.doesNotMatch(rendered, /from user, answer to N/i);
+  } finally {
+    speak("en");
+  }
 });
 
 // ============================================================================
@@ -836,9 +882,7 @@ test("DEFECT-ADV-10 Adv-5C-task-hold: human task.hold records halt row without m
 //            Real Secrets (incl. Wrapped-Base64 & JSON-Escaped Wraps)
 // ============================================================================
 
-test("DEFECT-ADV-11 Adv-6A: doVerb('write') preserves valid MCP secret:<name> references in /kit/server/*.json while refusing real secrets in kits", {
-  skip: "Verified product defect on main (core/access.mjs:279-307): doVerb(write) pre-screens --text with where=write without secretRefs, redacting valid MCP secret:<name> into <secret> before write.mjs parses it"
-}, async t => {
+test("Adv-6A: doVerb('write') preserves valid MCP secret:<name> references in /kit/server/*.json while refusing real secrets in kits", async t => {
   const hub = kernel(t);
   await hub.start();
   openZone(hub, "core", { title: "Core" });
@@ -948,9 +992,7 @@ test("Adv-6B: directWrite preserves MCP secret:<name>, stream redactor redacts w
   assert.doesNotMatch(saved, /zhTok998877/);
 });
 
-test("DEFECT-ADV-12 Adv-6B-wrapped: doVerb('write') redacts wrapped-base64 and wrapped JSON-escaped registered secrets via core/scrub.mjs", {
-  skip: "Verified product defect on main (core/scrub.mjs:82-98): mask() only checks exact substring matches and leaks newline/space-wrapped base64 and wrapped JSON-escaped known secrets"
-}, async t => {
+test("Adv-6B-wrapped-b64: doVerb('write') redacts newline/space-wrapped base64 and exact JSON-escaped registered secrets via core/scrub.mjs", async t => {
   const hub = kernel(t);
   await hub.start();
   openZone(hub, "core", { title: "Core" });
@@ -963,16 +1005,40 @@ test("DEFECT-ADV-12 Adv-6B-wrapped: doVerb('write') redacts wrapped-base64 and w
   const b64 = Buffer.from(secretVal, "utf8").toString("base64");
   const wrappedB64 = b64.slice(0, 12) + "\n" + b64.slice(12, 24) + "\r\n  " + b64.slice(24);
   const jsonEscaped = JSON.stringify(secretVal).slice(1, -1);
+
+  const doc = await act(hub, "write", {
+    where: "core:/notes/wrapped-b64-redaction.md",
+    text: "Wrapped B64:\n" + wrappedB64 + "\nJSON escaped:\n" + jsonEscaped,
+    why: "wrapped b64 secret test"
+  }, USER_TERM);
+  assert.equal(doc.state, "head");
+  const saved = (await view(hub, "artifact", { what: "core:/notes/wrapped-b64-redaction.md" }, USER_TERM)).text;
+  assert.ok(!saved.includes(wrappedB64), "wrapped-base64 secret must be redacted in doVerb(write)");
+  assert.ok(!saved.includes(jsonEscaped), "JSON-escaped secret must be redacted in doVerb(write)");
+  assert.doesNotMatch(saved, /998877665544/);
+});
+
+test("DEFECT-ADV-12b Adv-6B-wrapped-json: doVerb('write') redacts line-wrapped JSON-escaped registered secrets via core/scrub.mjs", {
+  skip: "Verified remaining defect on main (core/scrub.mjs): mask() redacts wrapped base64 and exact JSON-escaped secrets, but still leaks newline-wrapped JSON-escaped known secrets"
+}, async t => {
+  const hub = kernel(t);
+  await hub.start();
+  openZone(hub, "core", { title: "Core" });
+  t.after(() => mask.clear());
+
+  const secretVal = "S3cr3t\"Line\\Key_998877665544";
+  const unreg = mask.also("DEPLOY_KEY", secretVal);
+  t.after(() => unreg());
+  const jsonEscaped = JSON.stringify(secretVal).slice(1, -1);
   const jsonWrapped = jsonEscaped.slice(0, 10) + "\n" + jsonEscaped.slice(10);
 
   const doc = await act(hub, "write", {
-    where: "core:/notes/wrapped-redaction.md",
-    text: "Wrapped B64:\n" + wrappedB64 + "\nWrapped JSON:\n" + jsonWrapped,
-    why: "wrapped secret test"
+    where: "core:/notes/wrapped-json-redaction.md",
+    text: "Wrapped JSON:\n" + jsonWrapped,
+    why: "wrapped json secret test"
   }, USER_TERM);
   assert.equal(doc.state, "head");
-  const saved = (await view(hub, "artifact", { what: "core:/notes/wrapped-redaction.md" }, USER_TERM)).text;
-  assert.ok(!saved.includes(wrappedB64), "wrapped-base64 secret must be redacted in doVerb(write)");
+  const saved = (await view(hub, "artifact", { what: "core:/notes/wrapped-json-redaction.md" }, USER_TERM)).text;
   assert.ok(!saved.includes(jsonWrapped), "wrapped JSON-escaped secret must be redacted in doVerb(write)");
   assert.doesNotMatch(saved, /998877665544/);
 });
@@ -1094,9 +1160,7 @@ test("DEFECT-ADV-14 Adv-7B-owner: owner-only guardModel='on' gate rejects non-ow
   assert.equal(hub.setting("guardModel"), "beside", "changing guardModelId must reset guardModel to beside");
 });
 
-test("DEFECT-ADV-15a Adv-7C-owner: owner/lead agent.leave --now on draining ('leaving') posts ends post immediately and releases bound doing & verify tasks idempotently", {
-  skip: "Verified product defect on main (modules/post/tenure.mjs:89, modules/message/send.mjs:282): agent.leave --now on a sole draining post fails with 403 not every reader can still see this message when sending handover tell() and rolls back"
-}, async t => {
+test("Adv-7C-owner: owner/lead agent.leave --now on draining ('leaving') posts ends post immediately and releases bound doing & verify tasks idempotently", async t => {
   const hub = kernel(t);
   await hub.start();
   openZone(hub, "core", { title: "Core" });

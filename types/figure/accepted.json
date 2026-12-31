@@ -1,0 +1,9 @@
+{
+  "board": "figure",
+  "id": "accepted",
+  "format": 1,
+  "title": "Accepted",
+  "zh": "通过的任务",
+  "about": "Net verified tasks accepted in the window.",
+  "differs": "Counts accepted minus reopened tasks."
+}

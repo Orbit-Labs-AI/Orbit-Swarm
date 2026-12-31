@@ -6,7 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import pkg from "../package.json" with { type: "json" };
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
-import { registerRoot } from "../surface/installation.mjs";
+import { registerRoot, reportHubReady, reportWatchFailure, reportWatchProgress } from "./install-state.mjs";
 import * as host from "../host/process.mjs";
 import { latestVerifiedBackup } from "./backup.mjs";
 import { writeCrashFile } from "./crash.mjs";
@@ -21,7 +21,6 @@ import { bootID, identity, occupiedShiftFolders } from "../host/identity.mjs";
 import { readJsonSafe, writeJsonAtomic } from "./release.mjs";
 import { lastCompleteStep } from "./steps.mjs";
 import { freeze, isManagedShift } from "../host/freeze.mjs";
-import { reportHubReady, reportWatchFailure, reportWatchProgress } from "../surface/switch.mjs";
 import { readEmergencyHalt, writeEmergencyHalt as writeEmergencyHaltFile } from "./halt-file.mjs";
 
 export { acquireLock, checkIntegrityChild, processLock, startFallbackPage } from "./doctor.mjs";

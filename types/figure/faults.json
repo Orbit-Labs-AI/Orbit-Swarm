@@ -1,0 +1,9 @@
+{
+  "board": "figure",
+  "id": "faults",
+  "format": 1,
+  "title": "Faults",
+  "zh": "故障",
+  "about": "Fault frequency and open incidents by class and cause.",
+  "differs": "Measures system trouble incidence."
+}

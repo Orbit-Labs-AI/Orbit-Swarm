@@ -47,13 +47,14 @@ function identity(hub, who, now) {
     if (agent && device.kind !== "program" && (device.kind !== "node" || session.end !== end)) throw denied();
   } else if (agent && session.end) throw denied();
   const blocks = criticalAside(hub);
+  let callerBlock = null;
   if (blocks) {
-    if (blocks.persons.has(person)) throw oldFieldProblem(blocks.persons.get(person));
-    if (end && blocks.devices.has(end)) throw oldFieldProblem(blocks.devices.get(end));
-    if (session?.origin === "program" && blocks.programs.has(session.name)) throw oldFieldProblem(blocks.programs.get(session.name));
-    if (session && blocks.posts.has(session.name)) throw oldFieldProblem(blocks.posts.get(session.name));
+    if (blocks.persons.has(person)) callerBlock = blocks.persons.get(person);
+    else if (end && blocks.devices.has(end)) callerBlock = blocks.devices.get(end);
+    else if (session?.origin === "program" && blocks.programs.has(session.name)) callerBlock = blocks.programs.get(session.name);
+    else if (session && blocks.posts.has(session.name)) callerBlock = blocks.posts.get(session.name);
   }
-  return { caller: { ...who, name, person, trust, proof: human ? who.proof : null }, human, outside, guest, session, blocks };
+  return { caller: { ...who, name, person, trust, proof: human ? who.proof : null }, human, outside, guest, session, blocks, callerBlock };
 }
 
 export function personCaller(hub, person, end, name = person) {
@@ -211,12 +212,12 @@ export function bindBoundedScope(caller, scope, actor = {}) {
 }
 
 function buildScope(hub, info, { now, sources = new Map(), heldOwner = info.session?.name, allowEnded = false, extraNames = [] } = {}) {
-  const { caller, session, guest, outside, human, blocks = criticalAside(hub) } = info;
+  const { caller, session, guest, outside, human, blocks = criticalAside(hub), callerBlock = null } = info;
   const owner = caller.person === "user", reach = new Map(), names = new Set([caller.name, ...extraNames]);
   const all = owner && human && !outside;
   const tree = blocks || !all ? new Map(hub.tables.zone ? hub.store.all("SELECT * FROM zone").map(z => [z.id, z]) : []) : null;
   const blockedZones = blockedZonesFor(blocks, tree, caller.person);
-  if (all) return { caller, all, human, reach, names, global: 5, ...(blockedZones && { blockedZones }), ...(blocks && { criticalBlocks: blocks }) };
+  if (all) return { caller, all, human, reach, names, global: 5, ...(blockedZones && { blockedZones }), ...(blocks && { criticalBlocks: blocks }), ...(callerBlock && { callerBlock }) };
   const grants = new Map(owner ? [] : hub.store.all("SELECT zone,level FROM granted WHERE person=? AND (until IS NULL OR until>?)",
     caller.person, now).map(g => [g.zone, g.level]));
   const paths = new Map(["*", ...tree.keys()].map(id => [id, ancestors(tree, id === "*" ? null : id)]));
@@ -269,7 +270,7 @@ function buildScope(hub, info, { now, sources = new Map(), heldOwner = info.sess
       return Boolean(path && !path.boundary && [...path.chain].some(z => (grants.get(z) ?? 0) >= 4));
     }
   } : null;
-  return { caller, all, reach, names, global, shelf, human, sources, canFinish, rootPlan, rootLead: !!(held?.hasRootLead && !held.invalid && !outside), ...(blockedZones && { blockedZones }), ...(blocks && { criticalBlocks: blocks }) };
+  return { caller, all, reach, names, global, shelf, human, sources, canFinish, rootPlan, rootLead: !!(held?.hasRootLead && !held.invalid && !outside), ...(blockedZones && { blockedZones }), ...(blocks && { criticalBlocks: blocks }), ...(callerBlock && { callerBlock }) };
 }
 
 /** Internal read-only scope for rendering the initial task brief of an unconfirmed handover successor. */
@@ -302,17 +303,19 @@ export function access(hub, who, sources) {
 }
 
 /** Whether NOW still holds all that BEFORE did. A session that opened or a right that was added takes nothing away from anybody. */
-export const holds = (before, now) => now.all || !before.all && now.global >= before.global &&
+export const holds = (before, now) => !now.callerBlock && !now.criticalBlocks?.global && (
+  now.all && (!now.blockedZones?.size || Boolean(before.blockedZones) && [...now.blockedZones.keys()].every(z => before.blockedZones.has(z)))
+  || !before.all && now.global >= before.global &&
   [...before.reach].every(([zone, level]) => (now.reach.get(zone) ?? 0) >= level) && before.names.isSubsetOf(now.names) && (!before.shelf || !!now.shelf) &&
-  (!before.rootPlan || now.rootPlan?.task === before.rootPlan.task);
+  (!before.rootPlan || now.rootPlan?.task === before.rootPlan.task));
 
 const zoneOf = where => typeof where === "string" ? where : where?.zone;
 const ATTACHED = "*/attached";
 /** Where the right to an entry of the library is asked for. On the shelf of the whole swarm, what a person attached is a place of its own: the owner's agents may read it, and nothing beside it. */
 export const placeOf = entry => entry.zone ?? (entry.fold?.startsWith("/attached/") ? ATTACHED : "*");
 
-export function allows({ all, reach, caller, global, shelf, human, blockedZones, criticalBlocks }, right, where) {
-  if (criticalBlocks?.global) return false;
+export function allows({ all, reach, caller, global, shelf, human, blockedZones, criticalBlocks, callerBlock }, right, where) {
+  if (callerBlock || criticalBlocks?.global) return false;
   if (right === "own") return human && caller.as == null && caller.trust !== "outside" && (where?.person ?? "user") === caller.person;
   const min = levels.indexOf(right), zone = zoneOf(where);
   if (zone && zone !== "*" && blockedZones?.has(zone)) return false;
@@ -340,10 +343,11 @@ export function heldRight(a, zone) {
 
 export function need(hub, who, right, where) {
   const a = access(hub, who), zone = zoneOf(where);
+  if (a.callerBlock) throw oldFieldProblem(a.callerBlock);
   if (a.criticalBlocks?.global) throw oldFieldProblem(a.criticalBlocks.global);
   if (zone && zone !== "*" && a.blockedZones?.has(zone)) throw oldFieldProblem(a.blockedZones.get(zone));
   if (allows(a, right, where)) return;
-  if (!a.human && ["admin", "own"].includes(right)) throw fail(403, "only a person does this");
+  if (!a.human && ["admin", "own"].includes(right)) throw problemOf("person", "only a person does this");
   if (right === "own") {
     if (zone && zone !== "*" && !allows(a, "see", zone)) throw fail(404, `there is no zone ${zone}`);
     throw fail(403, "only its owner can do this");

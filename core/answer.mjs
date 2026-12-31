@@ -1,5 +1,5 @@
 import { hash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { REFUSAL_BOARDS_ZH, REFUSALS } from "./refusals.mjs";
 import { clock } from "./text.mjs";
 import { sentence } from "./words.mjs";
 
@@ -70,26 +70,19 @@ export function remoteProblem(body, status) {
 }
 
 const REFUSAL_TOKENS = new Set(["id", "n", "board", "kind"]);
-const REFUSAL_BOARDS_ZH = Object.freeze({ task: "任务", notice: "通知", message: "消息", context: "资料", role: "角色", check: "检查", figure: "指标" });
 
 let zhRefusals;
 function refusalsZh() {
   if (zhRefusals) return zhRefusals;
-  zhRefusals = [];
-  try {
-    const text = readFileSync(new URL("../web/hub-words.js", import.meta.url), "utf8");
-    const match = /const REFUSALS = `([\s\S]*?)`;/.exec(text);
-    if (!match) return zhRefusals;
-    const bare = s => s.trim().replace(/[.。]$/, "");
-    const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    zhRefusals = match[1].trim().split("\n").map(line => {
-      const [pattern, , zh] = line.replaceAll("⏎", "\n").split(" | ");
-      if (!pattern || !zh) return null;
-      const keys = [];
-      const re = new RegExp("^" + esc(bare(pattern)).replace(/\\\{(\w+)\\\}/g, (_, k) => (keys.push(k), REFUSAL_TOKENS.has(k) ? "([^\\s]+)" : "(.+?)")) + "$");
-      return { pattern: bare(pattern), keys, re, zh, score: pattern.replace(/\{\w+\}/g, "").length };
-    }).filter(Boolean).sort((a, b) => b.score - a.score);
-  } catch {}
+  const bare = s => s.trim().replace(/[.。]$/, "");
+  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  zhRefusals = REFUSALS.trim().split("\n").map(line => {
+    const [pattern, , zh] = line.replaceAll("⏎", "\n").split(" | ");
+    if (!pattern || !zh) return null;
+    const keys = [];
+    const re = new RegExp("^" + esc(bare(pattern)).replace(/\\\{(\w+)\\\}/g, (_, k) => (keys.push(k), REFUSAL_TOKENS.has(k) ? "([^\\s]+)" : "(.+?)")) + "$");
+    return { pattern: bare(pattern), keys, re, zh, score: pattern.replace(/\{\w+\}/g, "").length };
+  }).filter(Boolean).sort((a, b) => b.score - a.score);
   return zhRefusals;
 }
 

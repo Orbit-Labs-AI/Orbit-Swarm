@@ -440,6 +440,17 @@ export class Ledger {
       if (dry && error === line) return "done";
       if (error.code !== "LEDGER_CONFLICT") throw error;
       this.conflict = error.message;
+      if (!dry && !hub.closing && !hub.store?.readOnly && /wrong home or writer|conflicting attachment turn/i.test(error.message)) {
+        const tableMatch = /wrong home or writer for (\w+)/i.exec(error.message);
+        const target = tableMatch ? "table/" + tableMatch[1] : "store/" + (this.id ?? "here");
+        try {
+          hub.emit("data.writer", {
+            ref: target, by: "hub", level: 3, class: "data", code: "second.writer", thing: target,
+            text: `Rejected unauthorized write from ${line.from}: ${error.message}`,
+            data: { from: line.from, table: tableMatch?.[1] ?? null, reason: error.message, code: "second.writer" }
+          });
+        } catch {}
+      }
       return "fork";
     }
   }

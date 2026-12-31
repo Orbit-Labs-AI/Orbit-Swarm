@@ -146,8 +146,19 @@ export function addresses(hub, q = "", caller) {
         return hub.tables.granted.all("WHERE person=? AND (until IS NULL OR until>?)", id, hub.now())
           .some(g => g.zone === "*" || myZones.has(g.zone));
       };
+      const addAddress = (address, title, readers) => {
+        if (!address || listed.has(address)) return;
+        listed.add(address);
+        rows.push({ address, title, readers });
+      };
       for (const p of hub.tables.person.all("WHERE state='open' ORDER BY id")) {
         if (seesPerson(p.id)) addPerson(p.id, p.title);
+        const agents = hub.tables.session.all("WHERE ended IS NULL AND after IS NULL AND (person=? OR substr(name,1,?)=?)", p.id, p.id.length + 1, p.id + "/")
+          .filter(s => allowed(hub, caller, s));
+        if (!agents.length) continue;
+        addAddress("@" + p.id + "/*", p.title, agents.length);
+        const names = new Set(agents.map(s => s.root ?? s.name));
+        for (const name of names) addAddress("@" + p.id + "/" + name, p.title, 1);
       }
     }
   }
@@ -176,6 +187,17 @@ export function readers(hub, address, caller) {
     if (!allowed(hub, caller, s, "see")) unknown();
     deny(`you may read ${s.zone} but not write to it`);
   }
+  const personAgents = (id, segment) => {
+    const all = session.all("WHERE person=?", id);
+    if (segment === "*") return all.filter(live);
+    const matches = all.filter(s => s.name === segment || s.root === segment || s.before === segment);
+    const tips = new Map();
+    for (const s of matches) {
+      const tip = live(s) ? s : successor(hub, s.name);
+      if (tip && live(tip) && (tip.person ?? null) === id) tips.set(tip.name, tip);
+    }
+    return [...tips.values()];
+  };
   let found, fallback;
   if (name === "all") {
     if (!leads(caller)) deny("@all is for whoever leads the swarm");
@@ -184,8 +206,15 @@ export function readers(hub, address, caller) {
   else if (name === "lead") found = [leadOf(hub)];
   else if (name === "user" || name === "hub" || name === "guest" || person && !zone) found = [{ name }];
   else if (direct) found = [heir(hub, direct)];
-  else if (person && role === "*") found = members(hub, "*").filter(s => s.name.startsWith(place + "/") && allowed(hub, caller, s));
-  else if (task != null) {
+  else if (person && role === "*") {
+    const owned = personAgents(place, "*");
+    const named = members(hub, "*").filter(s => s.name.startsWith(place + "/"));
+    found = [...new Map([...owned, ...named].map(s => [s.name, s])).values()].filter(s => allowed(hub, caller, s));
+  } else if (person && role) {
+    const owned = personAgents(place, role);
+    if (!owned.length) unknown();
+    found = owned;
+  } else if (task != null) {
     const work = hub.tables.task.first("WHERE number = ?", task);
     if (work && allowed(hub, caller, work)) {
       found = [work.owner, work.verifier].map(id => successor(hub, id)).filter(Boolean);

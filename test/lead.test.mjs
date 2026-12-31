@@ -949,6 +949,46 @@ test("F-03 zone.moved re-applies previously local valid edges split across hubs 
   }
 });
 
+test("DELTA-03 reapplySplitEdges keeps dependent task non-startable while split edge is in state 'asked'", async t => {
+  const { hubs: [a, b] } = grid(t, ["a", "b"]);
+  const { moveHome, finishMove } = await import("../core/home.mjs");
+  const { connectEdges, reapplySplitEdges } = await import("../modules/task/edges.mjs");
+  const { startable } = await import("../modules/task.mjs");
+  const sync = () => {
+    for (const line of a.ledger.follow("a", b.ledger.seq("a"))) b.ledger.offer(line);
+    for (const line of b.ledger.follow("b", a.ledger.seq("b"))) a.ledger.offer(line);
+    for (const line of a.ledger.follow(a.ledger.group, b.ledger.seq(a.ledger.group))) b.ledger.offer(line, { decided: true });
+  };
+  await a.live.helm.tick();
+  a.after = () => {};
+  b.after = () => {};
+  await a.ledger.numbers.refill();
+  await a.do("zone.open", { words: ["za"], options: { home: "a" } });
+  copy(a, b);
+  await a.do("zone.open", { words: ["zb"], options: { home: "a" } });
+  copy(a, b);
+  await b.ledger.numbers.refill();
+  a.tx(() => {
+    addTask(a, { id: "za-1", zone: "za", title: "Prereq in za", state: "ready" }, "user");
+    addTask(a, { id: "zb-2", zone: "zb", title: "Dependent in zb", state: "waiting" }, "user");
+    connectEdges(a, [{ task: "zb-2", needs: "za-1", why: "must wait" }]);
+  });
+  assert.deepEqual(startable(a).map(x => x.id), ["za-1"]);
+  sync();
+  const moved = await moveHome(a, "zb", "b", { lag: 0, by: "user" });
+  await finishMove(a, moved);
+  sync();
+  // zone.moved hook automatically re-applied the split edge into state='asked' (or calling reapplySplitEdges directly does)
+  if (b.store.value("SELECT state FROM edge WHERE task='zb-2' AND needs='za-1'") === "valid") {
+    assert.equal(b.tx(() => reapplySplitEdges(b, { movedZone: "zb" })), 1);
+  }
+  assert.equal(b.store.value("SELECT state FROM edge WHERE task='zb-2' AND needs='za-1'"), "asked");
+  assert.deepEqual(startable(b).map(x => x.id), ["za-1"], "zb-2 must remain non-startable while edge.state === 'asked'");
+  // Even if zb-2 were marked ready, give() must also reject assigning it while edge is 'asked'
+  b.tables.task.set("zb-2", { state: "ready" });
+  assert.throws(() => b.tx(() => b.modules.task.give(b, { task: "zb-2", what: "work", session: "worker-1" }, { session: "worker-1" })), /prerequisite is not ready/);
+});
+
 test("R3 at:lead sends group changes to the consensus writer", async t => {
   const { hubs: [h] } = grid(t, ["a"]);
   await h.live.helm.tick();

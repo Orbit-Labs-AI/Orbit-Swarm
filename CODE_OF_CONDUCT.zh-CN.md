@@ -38,7 +38,7 @@
 
 ## 执行与举报
 
-如遇辱骂、骚扰或其他不可接受的行为，可通过 GitHub 私密安全通告向负责执行的社区负责人举报：[私下举报问题](https://github.com/Orbit-Labs-AI/Orbit-Swarm/security/advisories/new)（请在标题中注明为行为准则举报），或通过 GitHub 联系 `@Orbit-Labs-AI/maintainers` 中的仓库维护者。所有举报都会得到及时且公正的审查与调查。
+如遇辱骂、骚扰或其他不可接受的行为，可通过 GitHub 私密安全通告向负责执行的社区负责人举报：[私下举报问题](https://github.com/Orbit-Labs-AI/Orbit-Swarm/security/advisories/new)（请在标题中注明为行为准则举报），或通过 GitHub 联系仓库维护者 `@yhyfhgs`。所有举报都会得到及时且公正的审查与调查。
 
 所有社区负责人都有义务尊重任何事件举报人的隐私与安全。
 

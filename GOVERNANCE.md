@@ -2,24 +2,24 @@
 
 English | [简体中文](GOVERNANCE.zh-CN.md) | [Orbit Swarm](README.md)
 
-Orbit Swarm is an open-source project released under the [MIT License](LICENSE) and copyright Orbit Labs. This document defines who holds authority over repository changes, how breaking or protocol proposals are decided, how releases are signed, and how public repository hygiene is maintained.
+Orbit Swarm is an open-source project created and maintained by Haoyang Ye (`@yhyfhgs`) under Orbit Labs, released under the [MIT License](LICENSE) and copyright Haoyang Ye / Orbit Labs. This document defines who holds authority over repository changes, how breaking or protocol proposals are decided, how releases are signed, and how public repository hygiene is maintained.
 
 ## Roles and responsibilities
 
 | Role | Responsibility |
 | --- | --- |
 | Contributors | Submit issues, RFC proposals, documentation updates, tests, and pull requests following [CONTRIBUTING.md](CONTRIBUTING.md) |
-| Maintainers (`@Orbit-Labs-AI/maintainers`) | Triage issues, review and approve pull requests, enforce repository standards, approve external fork CI runs, and handle private security reports |
-| Code owners (`.github/CODEOWNERS`) | Provide mandatory approval for protected paths including `core/`, `modules/guard/`, `modules/member/`, `host/`, `.github/`, `install.sh`, `tools/pack.mjs`, `tools/sign.mjs`, `SECURITY*`, and `GOVERNANCE*` |
-| Release signing authority | Organization administrators who hold the offline Ed25519 release signing key in their local keychain and publish verified releases |
+| Project creator & lead maintainer (`Haoyang Ye`, `@yhyfhgs`) | Sets project direction, triages issues, reviews and approves pull requests, enforces repository standards, approves external fork CI runs, and handles private security reports |
+| Code owner (`@yhyfhgs`, `.github/CODEOWNERS`) | Provides mandatory approval for protected paths including `core/`, `modules/guard/`, `modules/member/`, `host/`, `.github/`, `install.sh`, `tools/pack.mjs`, `tools/sign.mjs`, `SECURITY*`, and `GOVERNANCE*` |
+| Release signing authority | Haoyang Ye (`@yhyfhgs`) and designated organization administrators who hold the offline Ed25519 release signing key in their local keychain and publish verified releases |
 
-Maintainer membership is managed through GitHub organization permissions under `Orbit-Labs-AI`. Adding or removing maintainers or code owners requires approval from existing organization administrators.
+Maintainer and code-owner membership is managed under `Orbit-Labs-AI` by project creator Haoyang Ye (`@yhyfhgs`) and existing organization administrators.
 
 ## Decision-making and RFC process
 
 1. **Routine changes and bug fixes:** Resolved directly through a focused pull request against `main` with tests and maintainer approval.
 2. **Breaking, protocol, or architectural proposals (RFC):** Any change that modifies the wire protocol (`Swarm-Version`), breaks CLI/HTTP contracts, alters the SQLite schema floor (`PRAGMA user_version`), adds or removes a registered module in `core/modules.mjs`, or changes trust/sandbox boundaries must begin with an issue using `.github/ISSUE_TEMPLATE/feature.yml`.
-3. **Review and consensus:** Minor proposals proceed after maintainer lazy consensus and resolved feedback. Breaking changes, security-boundary edits, migrations, and governance amendments require explicit approval from code owners in `@Orbit-Labs-AI/maintainers`.
+3. **Review and consensus:** Minor proposals proceed after maintainer lazy consensus and resolved feedback. Breaking changes, security-boundary edits, migrations, and governance amendments require explicit approval from code owner `@yhyfhgs` (or additional maintainers designated in `.github/CODEOWNERS`).
 4. **High-risk verification:** Changes touching `core/`, `modules/guard/`, `modules/member/`, `host/`, data migration, external network traffic, credentials, or release packaging/signing require independent review (and, in automated development, verification from a second model family separate from the author) before landing.
 
 ## Repository permissions and branch protection

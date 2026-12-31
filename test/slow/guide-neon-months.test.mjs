@@ -49,6 +49,7 @@ test("guide/server.md and wiki/08 running-for-months journey holds on a fresh bo
   const rootDir = path.join(base, "board"), home = path.join(base, "home"), second = path.join(base, "second");
   fs.mkdirSync(home, { recursive: true });
   fs.mkdirSync(second, { recursive: true });
+  fs.writeFileSync(path.join(second, ".swarm-mount"), "");
   const port = await freePort();
   const env = cleanEnv({ HOME: home, SWARM_HOME: home, SWARM_ROOT: rootDir, SWARM_PORT: String(port) });
   const zhEnv = { ...env, SWARM_LANG: "zh-CN", LANG: "zh_CN.UTF-8" };

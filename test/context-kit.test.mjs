@@ -313,3 +313,55 @@ test("S2-10 planner brief lists active offered harness models instead of none", 
   assert.match(text, /Models available now: play, play-review\./);
   assert.doesNotMatch(text, /Models available now: none/);
 });
+
+test("#36995 doVerb('write') preserves valid secret:<name> references in MCP server kits while still scrubbing real secrets", async t => {
+  const h = library(t);
+  const serverJson = JSON.stringify({
+    name: "docs",
+    command: "npx",
+    args: ["-y", "docs-mcp@1.0.0"],
+    env: { DOCS_KEY: "secret:docs" },
+    headers: { Authorization: "secret:docs-auth", "X-API-Key": "secret:x-key" }
+  });
+  const written = await h.do("write", { args: { where: "swarm:/kit/server/docs.json", text: serverJson, why: "add server" } }, local);
+  assert.equal(written.state, "head");
+  const stored = await h.read("artifact", { what: ["swarm:/kit/server/docs.json"] }, local);
+  assert.deepEqual(JSON.parse(stored.text).env, { DOCS_KEY: "secret:docs" });
+  assert.deepEqual(JSON.parse(stored.text).headers, { Authorization: "secret:docs-auth", "X-API-Key": "secret:x-key" });
+
+  const updatedJson = JSON.stringify({
+    name: "docs",
+    command: "npx",
+    args: ["-y", "docs-mcp@1.0.1"],
+    env: { DOCS_KEY: "secret:docs" }
+  });
+  const updated = await h.do("write", { args: { where: "A" + written.id, base: [1], text: updatedJson, why: "bump version" } }, local);
+  assert.equal(updated.state, "head");
+  assert.deepEqual(JSON.parse((await h.read("artifact", { what: ["A" + written.id] }, local)).text).env, { DOCS_KEY: "secret:docs" });
+
+  await assert.rejects(
+    h.do("write", {
+      args: {
+        where: "swarm:/kit/server/leaked.json",
+        text: JSON.stringify({ name: "leaked", command: "npx", args: ["sk-ant-1234567890abcdef"], env: { DOCS_KEY: "secret:docs" } }),
+        why: "real secret in args"
+      }
+    }, local),
+    /alter the file|sensitive/i
+  );
+
+  await assert.rejects(
+    h.do("write", {
+      args: {
+        where: "swarm:/kit/server/raw.json",
+        text: JSON.stringify({ name: "raw", command: "npx", env: { DOCS_KEY: "ghp_1234567890abcdef1234567890abcdef1234" } }),
+        why: "raw token in env"
+      }
+    }, local),
+    /DOCS_KEY/
+  );
+
+  const note = await h.do("write", { args: { where: "core:/notes/secret.md", text: "secret:my-real-value", why: "regular doc" } }, local);
+  assert.equal(note.state, "head");
+  assert.equal((await h.read("artifact", { what: ["core:/notes/secret.md"] }, local)).text, "secret:<secret>");
+});

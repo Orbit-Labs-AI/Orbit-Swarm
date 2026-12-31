@@ -327,7 +327,7 @@ function commitOrder(hub, opts, caller, text, zone, save) {
     }, actor);
 
     const seeded = seedPoints(hub, row.id, text, actor);
-    hub.count("human.ordered");
+    hub.count("human.ordered", 1, { zone: zone ?? undefined });
     hub.emit("request.taken", {
       ref: "task/" + row.id,
       zone,

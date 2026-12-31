@@ -148,6 +148,8 @@ export async function finishTake(hub, taken, caller) {
 }
 
 export function assign(hub, task, name, caller, { transfer, opening, syncPlace } = {}) {
+  if (hub.modules.human?.halted?.(hub, "task/" + task.id)?.length)
+    fail("state", "a person has paused this task; lift the pause before continuing");
   const s = hub.tables.session.get(name);
   if (!s || s.ended || s.after || s.era) {
     const canGive = may(hub, caller, "lead", task.zone);
@@ -161,6 +163,8 @@ export function assign(hub, task, name, caller, { transfer, opening, syncPlace }
   within(hub, s, task.zone);
   if (task.state === "verify") {
     const members = packOf(hub, task);
+    if (members.some(t => hub.modules.human?.halted?.(hub, "task/" + t.id)?.length))
+      fail("state", "a person has paused a task in this pack; lift the pause before continuing");
     if (members.some(t => t.state === "doing")) fail("state", "finish the rest of this pack before verifying");
     const pack = members.filter(t => t.state === "verify");
     if (pack.some(t => (t.private || s.person) && personOf(hub, t) !== (s.person || "user"))) fail("right", "this task needs a different worker");

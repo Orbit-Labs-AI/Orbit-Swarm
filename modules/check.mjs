@@ -28,7 +28,7 @@ const taskId = about => about?.startsWith("task/") ? about.slice(5) : undefined;
 const number = what => Number(String(what).replace(/^P/, ""));
 const fetch = (hub, id) => hub.tables.proof.get(number(id)) ?? unavailable();
 const answers = (hub, p) => hub.tables.verdict.all("WHERE proof = ? ORDER BY id", p.id);
-const emit = (hub, p, kind, data, by = "hub") => hub.emit(kind, { ref: "proof/" + p.id,
+const emit = (hub, p, kind, data, by = "hub", extra = {}) => hub.emit(kind, { ref: "proof/" + p.id, ...extra,
   ...(p.sheet.private ? { zone: null, by: p.person, data: { ...data, zone: p.zone } } : { zone: p.zone, by, data }) });
 
 function policy(hub, p) {
@@ -137,7 +137,8 @@ export function decide(hub, id, missingJudge) {
     const now = hub.now(), lacked = names.length ? names : null, verdicts = answers(hub, p);
     hub.tables.proof.set(p.id, { state, facts, ended: now, met: facts.met ?? null, score: facts.score ?? null, lacked, due: null });
     emit(hub, p, "proof." + state, { about: p.about, round: p.round, score: facts.score, lacked, why: missingJudge,
-      seconds: (now - p.at) / 1000, cost: verdicts.reduce((sum, v) => sum + (v.cost ?? 0), 0) });
+      seconds: (now - p.at) / 1000, cost: verdicts.reduce((sum, v) => sum + (v.cost ?? 0), 0), ...(state === "undecided" && { code: "undecided" }) },
+      "hub", state === "undecided" ? { class: "test", code: "undecided", thing: "proof/" + p.id } : {});
     learn(hub, p, state);
     if (p.about?.startsWith("check/")) {
       hub.touch(p.about);
@@ -273,6 +274,12 @@ export function record(hub, p, c, verdict) {
   if (verdict.facts?.review && verdict.why !== "thin") holdEvidence(hub, verdict, id);
   const { result, how, own, value, took, by } = verdict;
   emit(hub, p, "check.judged", { name: c.name, result, how, own, value, took }, by);
+  const scope = { zone: p.zone, private: Boolean(p.sheet?.private || c.private) };
+  hub.count("check.judged." + (result === "pass" ? "pass" : result === "fail" ? "fail" : "other"), 1, scope);
+  if (how === "command") {
+    const read = c.reader?.base ?? c.read ?? "exit";
+    hub.count("check.read." + (["cover", "dafny", "exit", "json", "junit", "lean", "own", "smt", "tests", "tla"].includes(read) ? read : "own"), 1, scope);
+  }
   return id;
 }
 

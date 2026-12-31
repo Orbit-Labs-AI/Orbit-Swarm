@@ -159,7 +159,17 @@ function reason(window,{ what }) {
 function typeWords(result, lang) {
   const zh = lang === "zh";
   if (result.held) return (zh ? "等待审核：" : "Waiting for review: ") + result.case;
-  if (result.types && !result.pack) return result.types.map(r => typeWords(r,lang)).join("\n");
+  if (result.types && !result.pack) {
+    const lines = result.types.map(r => typeWords(r,lang));
+    if (result.baseDiffs?.length) {
+      for (const d of result.baseDiffs) {
+        lines.push(zh
+          ? `内置父类型 ${d.type} 与包中版本不同（本机 v${d.localVersion}），已按本机版本重跑示例。`
+          : `Built-in base ${d.type} differs from the pack (local v${d.localVersion}); examples were re-checked against the local base.`);
+      }
+    }
+    return lines.join("\n");
+  }
   if (!result.form && !result.state) return JSON.stringify(result);
   const title = (zh && result.zh) || result.title || result.form?.title;
   const heading = [result.form?.type ?? label(result), result.state, title].filter(Boolean).join("  ");

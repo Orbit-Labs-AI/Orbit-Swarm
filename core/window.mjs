@@ -130,9 +130,80 @@ function open(hub, reach) {
   }
 }
 
+function ownerBlockedViews(hub, db) {
+  const covered = new Set();
+  const tables = hub.store.all(`SELECT name,type FROM pragma_table_list
+    WHERE schema='main' AND type IN ('table','virtual') AND name NOT LIKE 'sqlite_%'`);
+  const colsOf = new Map(tables.map(({ name }) => [name, hub.store.all(`PRAGMA table_info(${quote(name)})`).map(c => c.name)]));
+  const names = new Set(tables.map(t => t.name));
+  for (const { name, type } of tables) {
+    const table = quote(name);
+    const cols = colsOf.get(name);
+    const fields = cols.map(quote);
+    if (type === "virtual") fields.push("rowid AS rowid", table + " AS " + table, "rank AS rank");
+    let condition = "1";
+    if (name === "zone") condition = "id NOT IN (SELECT zone FROM blocked)";
+    else if (cols.includes("zone")) condition = "(zone IS NULL OR zone NOT IN (SELECT zone FROM blocked))";
+    else if (name === "halt") condition = "(scope IS NULL OR scope NOT IN (SELECT 'zone/' || zone FROM blocked))";
+    else if (cols.includes("entry") && names.has("artifact")) condition = "entry NOT IN (SELECT id FROM main.artifact WHERE zone IN (SELECT zone FROM blocked))";
+    else if (cols.includes("task") && names.has("task")) condition = "task NOT IN (SELECT id FROM main.task WHERE zone IN (SELECT zone FROM blocked))";
+    else if (cols.includes("message") && names.has("message")) condition = "message NOT IN (SELECT id FROM main.message WHERE zone IN (SELECT zone FROM blocked))";
+    else if (cols.includes("proof") && names.has("proof")) condition = "proof NOT IN (SELECT id FROM main.proof WHERE zone IN (SELECT zone FROM blocked))";
+    else if (cols.includes("run_id") && names.has("run")) condition = "run_id NOT IN (SELECT id FROM main.run WHERE zone IN (SELECT zone FROM blocked))";
+    else if (cols.includes("repo") && names.has("repo")) condition = "repo NOT IN (SELECT id FROM main.repo WHERE zone IN (SELECT zone FROM blocked))";
+    else if (name === "words" && names.has("found")) condition = "rowid NOT IN (SELECT id FROM main.found WHERE zone IN (SELECT zone FROM blocked))";
+    db.exec(`CREATE TEMP VIEW ${table} AS SELECT ${fields} FROM main.${table} WHERE ${condition}`);
+    covered.add(name);
+  }
+  return (op, name, field, schema, via) => {
+    if (op === sql.SQLITE_SELECT || op === sql.SQLITE_RECURSIVE || op === sql.SQLITE_FUNCTION) return sql.SQLITE_OK;
+    if (op === sql.SQLITE_READ && (schema === "temp" || covered.has(via) || !field && covered.has(name) ||
+        name === "json_each" || name === "json_tree")) return sql.SQLITE_OK;
+    return sql.SQLITE_DENY;
+  };
+}
+
+function openOwnerBlocked(hub, blockedZones) {
+  const db = new DatabaseSync(hub.store.source, { readOnly: true });
+  try {
+    db.exec("PRAGMA temp_store=MEMORY; PRAGMA trusted_schema=OFF; CREATE TEMP TABLE blocked(zone TEXT PRIMARY KEY) WITHOUT ROWID;");
+    using insert = db.prepare("INSERT INTO blocked VALUES(?)");
+    for (const zone of blockedZones.keys()) insert.run(zone);
+    const auth = ownerBlockedViews(hub, db), cache = new Map();
+    return {
+      identify() {},
+      statement(query) {
+        if (cache.has(query)) return cache.get(query);
+        if (namesSchema(query)) throw Error("a window cannot name a schema");
+        if (cache.size >= 128) {
+          const [key, first] = cache.entries().next().value;
+          first.close();
+          cache.delete(key);
+        }
+        db.setAuthorizer(auth);
+        try {
+          const statement = db.prepare(query);
+          cache.set(query, statement);
+          return statement;
+        } finally { db.setAuthorizer(null); }
+      },
+      close() {
+        for (const statement of cache.values()) statement.close();
+        db.close();
+      }
+    };
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
 function acquire(hub, a) {
   const windows = hub.live.windows ??= new Map();
-  const key = JSON.stringify([...a.reach].sort(([x], [y]) => x.localeCompare(y)));
+  const ownerBlocked = Boolean(a.all);
+  const key = ownerBlocked
+    ? "owner-blocked:" + JSON.stringify([...(a.blockedZones?.keys() ?? [])].sort())
+    : JSON.stringify([...a.reach].sort(([x], [y]) => x.localeCompare(y)));
   let entry = windows.get(key);
   if (entry) windows.delete(key);
   else {
@@ -141,7 +212,7 @@ function acquire(hub, a) {
       oldest.close();
       windows.delete(id);
     }
-    entry = open(hub, a.reach);
+    entry = ownerBlocked ? openOwnerBlocked(hub, a.blockedZones ?? new Map()) : open(hub, a.reach);
   }
   windows.set(key, entry);
   entry.lastUsed = hub.now();
@@ -208,7 +279,8 @@ export function through(hub, who) {
     }
     return a;
   }
-  if (current().all) return hub;
+  const initial = current();
+  if (initial.all && !initial.blockedZones?.size) return hub;
   const statement = query => acquire(hub, current()).statement(query);
   function administration() {
     const { global, human } = current();
@@ -244,7 +316,7 @@ export function through(hub, who) {
     get timings() { return current().global === 5 ? structuredClone(hub.timings) : new Map(); },
     zoneHome(id) {
       const a = current();
-      if (!id || (!a.all && !a.reach.has(id))) return;
+      if (!id || a.blockedZones?.has(id) || (!a.all && !a.reach.has(id))) return;
       return hub.live.helm?.homeOf("zone/" + id);
     },
     visibleLinks: () => hub.modules.board.links(hub,
@@ -273,7 +345,7 @@ export function through(hub, who) {
       if (hub.modules.message.relayBook(hub, caller, entry, n))
         return hub.modules.context.readRelay(hub, caller, entry, n, part);
     },
-    owner: false, store, objects: visibleObjects(hub, store, { agent: !current().human }), now: hub.now, events: new Table(store, "event", event),
+    get owner() { return Boolean(current().all); }, store, objects: visibleObjects(hub, store, { agent: !current().human }), now: hub.now, events: new Table(store, "event", event),
     tables: Object.fromEntries(Object.entries(hub.tables).map(([name, table]) => [name, new Table(store, name, table)])),
     modules: hub.modules, reads: hub.reads, rows: hub.rows, handles: hub.handles,
     ledger: hub.ledger && { id: hub.ledger.id }, get settings() { return current().global === 5 ? hub.settings : new Map(); },

@@ -299,3 +299,47 @@ export const build = {
   t.after(async () => { await h2.close(); store2.close(); });
   assert.match(h2.resting.get("m2"), /books.dup/);
 });
+
+test("F-07 figure board loads built-ins from types/figure/*.json, lists via type.list --board figure, and allows free goal/by override with AND-narrowed only", async t => {
+  const ctx = await fullHub(t);
+  const { hub } = ctx;
+  await hub.do("zone.open", { args: { id: "core", title: "Core" } }, local);
+
+  const figDir = path.resolve(import.meta.dirname, "../types/figure");
+  const jsonFiles = fs.readdirSync(figDir).filter(f => f.endsWith(".json")).sort();
+  assert.equal(jsonFiles.length, 26, "all 26 built-in figure definitions live as JSON under types/figure/");
+
+  const listed = hub.read("types", { board: "figure", all: true, limit: 100 }, local);
+  assert.equal(listed.rows.length, 26);
+  assert.ok(listed.rows.some(r => r.id === "flow" && r.board === "figure"));
+
+  const bugtime = {
+    board: "figure", id: "bugtime", base: "flow", format: 1,
+    title: "Bug lead time", zh: "缺陷用时",
+    about: "Time for bug fixes.", differs: "Filters flow to bugs.",
+    rules: { only: 'type == "fix" and "bug" in tags', by: "zone", goal: "value <= 14400000" }
+  };
+  await hub.do("type.add", { args: { file: { name: "bugtime.json", text: JSON.stringify(bugtime) } } }, local);
+
+  // Per types.md: only narrows via AND, while by and goal are free (child may override goal freely, e.g. 8h for large bugs).
+  const largeBug = {
+    board: "figure", id: "large-bug", base: "bugtime", format: 1,
+    title: "Large bug lead time", zh: "大型缺陷用时",
+    about: "Time for large bug fixes.", differs: "Narrows to size l with its own 8h goal and model split.",
+    rules: { only: 'size == "l"', by: "model", goal: "value <= 28800000" }
+  };
+  const addedChild = await hub.do("type.add", { args: { file: { name: "large-bug.json", text: JSON.stringify(largeBug) } } }, local);
+  assert.equal(addedChild.state, "valid");
+
+  const base = ctx.now - 2 * DAY;
+  addCourse(hub, { id: "T10", zone: "core", type: "fix", size: "l", tags: ["bug"], begun: base, ended: base + 6 * HOUR });
+  addCourse(hub, { id: "T11", zone: "core", type: "fix", size: "s", tags: ["bug"], begun: base, ended: base + 2 * HOUR });
+
+  const shown = await hub.read("figures", { names: "large-bug", zone: "core", since: base - HOUR, until: ctx.now, step: "day" }, local);
+  assert.equal(shown.figures.length, 1);
+  assert.equal(shown.figures[0].n, 1, "only narrows with AND (large bugs only)");
+  assert.equal(shown.figures[0].value, 6 * HOUR);
+  assert.equal(shown.figures[0].goal.rule, "value <= 28800000", "goal overrides parent freely without AND");
+  assert.equal(shown.figures[0].goal.met, true, "6h meets child's 8h goal even though it exceeds parent's 4h goal");
+  assert.equal(shown.figures[0].goal.kept, 1);
+});

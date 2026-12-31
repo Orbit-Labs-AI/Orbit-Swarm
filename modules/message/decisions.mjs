@@ -1,4 +1,5 @@
 import { reviewGuest, send, tell } from "./send.mjs";
+import { scopeOfMessage } from "./types.mjs";
 import { pendingReview } from "../../core/call.mjs";
 import { fail } from "../../core/answer.mjs";
 import { canReceive, destinations, parse as parseAddress, route } from "../../core/address.mjs";
@@ -156,5 +157,5 @@ export function erase(hub, id, why) {
     catch {}
   }
   hub.touch("message/" + id);
-  hub.count("message.erased");
+  hub.count("message.erased", 1, scopeOfMessage(hub, row));
 }

@@ -45,8 +45,9 @@ export async function checkIntegrityChild(dbFile = DB, { full = false, objects =
       fs.copyFileSync(file, target);
       fs.copyFileSync(wal, target + "-wal");
     }
-    const db = new DatabaseSync(target, { readOnly: true, timeout: 5000 });
+    let db = null;
     try {
+      db = new DatabaseSync(target, { readOnly: true, timeout: 5000 });
       const rows = db.prepare("PRAGMA " + pragma).all();
       const values = rows.map(r => Object.values(r)[0]);
       let ok = values.length === 1 && values[0] === "ok";
@@ -83,8 +84,10 @@ export async function checkIntegrityChild(dbFile = DB, { full = false, objects =
       }
       const last = ok && sequence === "true" ? db.prepare("SELECT coalesce(max(seq),0) AS n FROM event").get().n : undefined;
       process.stdout.write(JSON.stringify({ ok, check, last }));
+    } catch (err) {
+      process.stdout.write(JSON.stringify({ ok: false, check: err?.errstr || err?.message || String(err) }));
     } finally {
-      db.close();
+      try { db?.close(); } catch {}
       if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
     }
   `;
@@ -95,7 +98,8 @@ export async function checkIntegrityChild(dbFile = DB, { full = false, objects =
     });
     return JSON.parse(stdout);
   } catch (error) {
-    return { ok: false, timedOut: error.killed, check: error.stderr?.trim() || error.message };
+    const line = error.stderr?.split(/\r?\n/).map(s => s.trim()).find(s => s && !s.startsWith("[eval") && !s.startsWith("at "));
+    return { ok: false, timedOut: error.killed, check: line || error.message };
   }
 }
 

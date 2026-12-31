@@ -2117,7 +2117,7 @@ test("Book/Team: chapter sealing & reopening (keep open tasks & --keep items, --
 // TAGGED PRODUCT DEFECT REPROS (Design-Book contracts awaiting product fixes)
 // ============================================================================
 
-test.skip("DEFECT REPRO [kit-server-secret-ref]: doVerb('write') mangles secret:<name> in /kit/server/*.json before kitFields runs (core/access.mjs:268-288 -> core/scrub.mjs:50)", async t => {
+test("FIX #36995 [kit-server-secret-ref]: doVerb('write') preserves secret:<name> in /kit/server/*.json while still scrubbing real secrets", async t => {
   // Design Book (library.md): writing an MCP server kit file containing env/headers "secret:<name>" via doVerb("write")
   // runs guard check() with where="write" and no secretRefs, rewriting "secret:docs" -> "secret:<secret>" in args.text
   // before write() runs, causing kitFields() (modules/context/kit.mjs:51) to reject valid server files with 422!
@@ -2131,7 +2131,7 @@ test.skip("DEFECT REPRO [kit-server-secret-ref]: doVerb('write') mangles secret:
   assert.equal(srv.state, "head");
 });
 
-test.skip("DEFECT REPRO [library-rate-limit-429]: 10-min create/edit caps return 422 content instead of 429 much and emit no coordinator notice (modules/context/fresh.mjs:44,56)", async t => {
+test("Book/Library: 10-min create/edit caps return 429 much and notify the zone coordinator", async t => {
   // Design Book (library.md): exceeding 60 creates or 30 edits-of-others in 10 minutes
   // should return 429 much and notify coordinator; currently modules/context/fresh.mjs:44 throws 422 content with 0 notices.
   const hub = kernel(t);
@@ -2149,7 +2149,7 @@ test.skip("DEFECT REPRO [library-rate-limit-429]: 10-min create/edit caps return
   assert.ok(waiting(hub, coord.name).length >= 1, "coordinator must be notified when agent hits 10-min create limit");
 });
 
-test.skip("DEFECT REPRO [leaving-now-tell-403]: agent.leave --now on an already-leaving sole post fails 403 right (modules/post/tenure.mjs:85-89)", async t => {
+test("FIX #36997 [leaving-now-tell-403]: agent.leave --now on an already-leaving sole post succeeds cleanly", async t => {
   // Design Book (team.md): leaveOne() unassigns bound doing tasks BEFORE calling message.tell(..., { zone: p.zone }),
   // clearing leavingRight while p.state is already 'leaving' (postRight=0), so message delivery rejects 403 right!
   const hub = kernel(t);

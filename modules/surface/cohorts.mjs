@@ -1,7 +1,7 @@
 import { hash } from "node:crypto";
 import { digest } from "../../core/call.mjs";
 import { fail } from "../../core/answer.mjs";
-import { guide, skills } from "../../surface/guides.mjs";
+import { guide, skills } from "../../core/guides.mjs";
 import { wilson } from "../stats/quality.mjs";
 
 export const cohortSQL = `CREATE TABLE IF NOT EXISTS skill_call (

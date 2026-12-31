@@ -13,8 +13,6 @@ import { CODE } from "../../core/paths.mjs";
 import { connect } from "../../surface/client.mjs";
 
 const SWARM_BIN = path.join(CODE, "bin", "swarm");
-// Allocate from upper end of 5460-5469 first so concurrent fast suite (5460-5464) avoids races
-const PORT_POOL = [5469, 5468, 5467, 5466, 5465, 5464, 5463, 5462, 5461, 5460];
 const FORBIDDEN_PORTS = new Set([4724, 4801, 4802, 4730, 4731, 4732, 4733, 4734, 4735, 4736, 4737, 4738, 4739, 4740, 4741]);
 const reservedPorts = new Set();
 
@@ -51,21 +49,7 @@ async function waitFor(fn, label = "condition", ms = 20000, step = 100) {
 }
 
 async function allocPort(ports) {
-  for (const candidate of PORT_POOL) {
-    if (reservedPorts.has(candidate)) continue;
-    reservedPorts.add(candidate);
-    const free = await new Promise(resolve => {
-      const s = net.createServer();
-      s.once("error", () => resolve(false));
-      s.listen(candidate, "127.0.0.1", () => s.close(() => resolve(true)));
-    });
-    if (free) {
-      ports.push(candidate);
-      return candidate;
-    }
-    reservedPorts.delete(candidate);
-  }
-  for (let tries = 0; tries < 20; tries++) {
+  for (let tries = 0; tries < 30; tries++) {
     const port = await new Promise((resolve, reject) => {
       const probe = net.createServer();
       probe.once("error", reject);

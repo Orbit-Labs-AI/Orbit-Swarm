@@ -8,12 +8,66 @@ import { active, find, nameOf, symptoms } from "./behind.mjs";
 import { notifyChief, step, help, delays, humanAction, timer, watchForRelapse, escalate, respond } from "./response.mjs";
 
 const STORM_SAMPLES_PER_MIN = 10;
-const DEFAULT_CODE_BY_KIND = Object.freeze({
+
+export const KIND_TO_CODE = Object.freeze({
+  "session.still": "still",
+  "session.stuck": "empty.turns",
   "session.lost": "ended",
   "session.failed": "start.failed",
-  "session.still": "still",
-  "session.stuck": "empty.turns"
+  "session.refused": "declined",
+  "session.waiting": "failing",
+  "session.interrupted": "failing",
+  "session.blocked": "still",
+  "limit.empty": "empty",
+  "limit.hit": "empty",
+  "limit.low": "burning",
+  "run.lost": "run.lost",
+  "run.unknown": "undecided",
+  "proof.undecided": "undecided",
+  "check.shaky": "shaky",
+  "repo.red": "trunk.red",
+  "repo.diverged": "moved",
+  "repo.locked": "locked",
+  "repo.left": "tree.left",
+  "repo.failed": "push.refused",
+  "hub.away": "slept",
+  "hub.clock": "clock.jump",
+  "hub.crash": "crash",
+  "hub.loop": "avalanche",
+  "hub.heavy": "slower",
+  "hub.wal": "wal.grows",
+  "hub.disk": "disk.short",
+  "hub.corrupt": "damaged",
+  "hub.overdue": "missing",
+  "hub.front": "front.away",
+  "hub.backup": "backup.offsite",
+  "data.missing": "object.missing",
+  "peer.drift": "copies.differ",
+  "peer.split": "two.boards",
+  "peer.gap": "ledger.gap",
+  "machine.behind": "copy.behind",
+  "machine.full": "cpu.short",
+  "machine.leftover": "leftover",
+  "machine.port": "port.taken",
+  "network.broken": "line.broken",
+  "network.unsteady": "line.unsteady",
+  "network.away": "net.away",
+  "network.cert": "certificate.ending",
+  "network.version": "version.old",
+  "access.refused": "refused",
+  "access.flood": "flood",
+  "access.secret": "secret.seen",
+  "guard.held": "held.run",
+  "guard.worse": "guard.worse",
+  "notice.disputed": "not.you",
+  "message.waiting": "waiting",
+  "message.chatter": "chatter",
+  "type.aside": "type.unreadable"
 });
+
+export function resolveCode(e) {
+  return e?.code ?? e?.data?.code ?? KIND_TO_CODE[e?.kind] ?? "unknown";
+}
 
 const RULES = [
   ["machine", /^machine\./, /ENOSPC|no space left|disk (?:is )?full|out of memory/i, "The machine is out of resources"],
@@ -58,7 +112,7 @@ export function causeOf(e, ctx) {
       scope: ctx.scope ?? "zone",
       class: e.class,
       thing: e.thing ?? e.data.thing,
-      code: e.code ?? e.data?.code ?? DEFAULT_CODE_BY_KIND[e.kind] ?? "unknown"
+      code: resolveCode(e)
     });
   }
   if (e.kind === "session.unreachable") return "pane/" + nameOf(e.ref, "session");
@@ -91,14 +145,14 @@ function allowFullEvidence(hub, id, at) {
 export function observe(hub, e, stored = true) {
   if (e.kind === "alert.held" || e.kind === "alert.told") return;
   if (e.kind === "task.held" && e.data?.how === "undecided") return;
-  if (e.kind === "hub.heavy" && e.data?.step && Number.isFinite(e.data.ms)) return;
+  if (e.kind === "hub.heavy" && !e.code && !e.data?.code && e.data?.step && Number.isFinite(e.data.ms)) return;
   if (e.kind === "hub.fault" && e.data?.step && Object.hasOwn(errors, e.data.code) && errors[e.data.code].status < 500) return;
   const { trouble } = hub.tables;
   const ctx = context(hub, e);
   const { session, task, zone, work, person, scope } = ctx;
   const cause = causeOf(e, ctx);
   const thing = thingOf(e);
-  const code = e.code ?? e.data?.code ?? DEFAULT_CODE_BY_KIND[e.kind] ?? "unknown";
+  const code = resolveCode(e);
 
   function link(id, full = true) {
     const fields = { trouble: id, code, thing };
@@ -106,8 +160,10 @@ export function observe(hub, e, stored = true) {
     if (stored) hub.events.set(e.seq, fields);
     Object.assign(e, fields);
   }
-  hub.count("fault." + e.class);
-  if (code === "unknown") hub.count("fault.unknown");
+  const faultZone = e.zone ?? zone ?? undefined;
+  const faultPrivate = Boolean(work?.private || e.data?.private || scope?.startsWith("private:"));
+  hub.count("fault." + e.class, 1, { zone: faultZone, private: faultPrivate });
+  if (code === "unknown") hub.count("fault.unknown", 1, { zone: faultZone, private: faultPrivate });
 
   if (work?.spec?.trouble) {
     const root = trouble.first("WHERE era IS NULL AND id = ?", work.spec.trouble);

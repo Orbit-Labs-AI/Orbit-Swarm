@@ -288,6 +288,7 @@ export function blockedZonesFor(blocks, tree, person) {
 export function checkOpAside(hub, fn, scope, { args = {}, place, isWrite = false, name } = {}) {
   const opName = name ?? fn?.name ?? "";
   if (UPGRADE_SAFE_OPS.has(opName) || UPGRADE_SAFE_OPS.has(fn?.command)) return;
+  if (scope?.callerBlock) throw oldFieldProblem(scope.callerBlock);
   const blocks = scope?.criticalBlocks ?? criticalAside(hub);
   if (!blocks) return;
   if (blocks.global) throw oldFieldProblem(blocks.global);

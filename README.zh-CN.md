@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="package.json"><img alt="版本 0.1.0" src="https://img.shields.io/badge/version-0.1.0-c4963a?style=flat-square"></a>
+  <a href="package.json"><img alt="版本 0.1.0-rc.1" src="https://img.shields.io/badge/version-0.1.0--rc.1-c4963a?style=flat-square"></a>
   <a href="#安装"><img alt="支持 macOS 和 Linux" src="https://img.shields.io/badge/platforms-macOS%20%7C%20Linux-4a5560?style=flat-square"></a>
   <a href="#它是怎样构成的"><img alt="不依赖 npm 包" src="https://img.shields.io/badge/npm%20dependencies-none-4a5560?style=flat-square"></a>
   <a href="LICENSE"><img alt="MIT 许可证" src="https://img.shields.io/badge/license-MIT-4a5560?style=flat-square"></a>
@@ -18,7 +18,7 @@
 
 [English](README.md) | 简体中文
 
-[安装](#安装) · [文档](docs/README.zh-CN.md) · [教程](docs/README.zh-CN.md#教程) · [Wiki](docs/README.zh-CN.md#wiki) · [模块](docs/modules.md) · [命令](docs/commands.md) · [发布说明](docs/release/0.1.0.zh-CN.md) · [求助](docs/wiki/11-when-something-fails.zh-CN.md)
+[安装](#安装) · [文档](docs/README.zh-CN.md) · [教程](docs/README.zh-CN.md#教程) · [Wiki](docs/README.zh-CN.md#wiki) · [模块](docs/modules.md) · [命令](docs/commands.md) · [发布说明](docs/release/0.1.0-rc.1.zh-CN.md) · [求助](docs/wiki/11-when-something-fails.zh-CN.md)
 
 在同一个代码库里并行打开 Claude Code、Codex 和 Pi，协调负担全落在你身上：你需要在终端之间搬运结论，两个 Agent 改了同一个文件要到合并时才暴露，宣称完成的工作没有人检查，回来时另一个 Agent 还卡在权限弹窗上等待确认。
 

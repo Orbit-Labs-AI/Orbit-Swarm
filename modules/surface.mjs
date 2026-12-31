@@ -1,19 +1,40 @@
+import { spawn } from "node:child_process";
 import { hash, randomBytes, randomUUID } from "node:crypto";
-import { createScreenBridge } from "../surface/screen.mjs";
+import path from "node:path";
+import { createScreenBridge } from "./surface/screen.mjs";
 import { cohortSQL, openedSkills } from "./surface/cohorts.mjs";
-import { guide, skills } from "../surface/guides.mjs";
-import { OFFLINE_COMMANDS } from "../surface/program.mjs";
+import { guide, skills } from "../core/guides.mjs";
+import { OFFLINE_COMMANDS } from "../core/offline-commands.mjs";
 import { taken } from "../core/address.mjs";
 import { checkFilters } from "./view.mjs";
 import { login } from "../core/door.mjs";
 import { rememberRevokedPin } from "../core/browser.mjs";
-import { PORT } from "../core/paths.mjs";
+import { CODE, PORT } from "../core/paths.mjs";
 import { fail } from "../core/answer.mjs";
 import { accessReviewAdvice } from "../core/restore.mjs";
 import { blockedAdvice } from "../core/watch-policy.mjs";
 import { atTerminal, levels, may } from "../core/rights.mjs";
 import { observe, misses, missSQL } from "./surface/misses.mjs";
 export { observe };
+let drillRunner = null;
+export function registerDrill(fn) { drillRunner = typeof fn === "function" ? fn : null; }
+function runSkillDrill(spec, signal) {
+  if (drillRunner) return drillRunner(spec, signal);
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [path.join(CODE, "surface", "drill.mjs")], {
+      stdio: ["pipe", "pipe", "pipe"], signal
+    });
+    let out = "", err = "";
+    child.stdout.on("data", chunk => { out += chunk; });
+    child.stderr.on("data", chunk => { err += chunk; });
+    child.on("error", reject);
+    child.on("close", code => {
+      if (code !== 0) return reject(new Error(err.trim() || "skill drill exited with code " + code));
+      try { resolve(JSON.parse(out)); } catch (e) { reject(e); }
+    });
+    child.stdin.end(JSON.stringify(spec ?? {}));
+  });
+}
 
 const day = 86400000;
 const offline = () => fail("place", "this command runs at the terminal, not on the hub");
@@ -143,9 +164,10 @@ function set(hub, args, who) {
         fail("usage", "use one line of at most {limit} characters", { limit: line });
       parsed = parsed.trim();
     }
-    validate?.(parsed);
+    validate?.(parsed, who, hub);
   }
   hub.setTo(name, parsed, zone);
+  hub.settings.get(name).afterSet?.(hub, parsed, who, zone);
   const result = hub.setting(name, zone);
   hub.emit("setting.changed", { by: who.name, zone, level: 1, data: { name, what: hub.settings.get(name).say } });
   return { name, value: result, say: name + " = " + JSON.stringify(result) };
@@ -177,8 +199,7 @@ export const surface = {
   events: { "setting.changed": { keep: "year" } },
   jobs: {
     "drill.skill": { at: "here", died: "repeat", tries: [], most: 1, limit: 300000, async run(_hub, job, signal) {
-      const { drill } = await import("../surface/drill.mjs");
-      return drill(job.data, signal);
+      return runSkillDrill(job.data, signal);
     } }
   },
   verbs: {

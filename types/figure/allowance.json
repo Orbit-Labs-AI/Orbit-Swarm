@@ -1,0 +1,9 @@
+{
+  "board": "figure",
+  "id": "allowance",
+  "format": 1,
+  "title": "Allowance",
+  "zh": "额度",
+  "about": "Remaining allowance and hours until depletion.",
+  "differs": "Forecasts account quota headroom."
+}

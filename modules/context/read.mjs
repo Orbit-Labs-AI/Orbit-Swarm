@@ -1,6 +1,6 @@
 import { fail } from "../../core/answer.mjs";
 import { leaving } from "../../core/leaving.mjs";
-import { guide, skills } from "../../surface/guides.mjs";
+import { guide, skills } from "../../core/guides.mjs";
 import { language, words as guardWords } from "../../core/guard-words.mjs";
 import { read as exposed } from "../../core/origin.mjs";
 import { may as permitted, placeOf } from "../../core/rights.mjs";

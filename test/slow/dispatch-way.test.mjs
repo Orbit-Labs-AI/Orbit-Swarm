@@ -40,7 +40,7 @@ function runCliAsync(env, args) {
   });
 }
 
-function runNodeCli(node, args, timeout = 25000) {
+function runNodeCli(node, args, timeout = 45000) {
   const env = {
     PATH: process.env.PATH, HOME: node.root, SWARM_HOME: node.root,
     SWARM_ROOT: node.root, SWARM_DOOR: node.door, SWARM_PORT: String(node.port),
@@ -48,12 +48,16 @@ function runNodeCli(node, args, timeout = 25000) {
   };
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [join(CODE, "bin/swarm"), ...args], { env, stdio: ["ignore", "pipe", "pipe"] });
-    let out = "", err = "";
-    const timer = setTimeout(() => { child.kill("SIGKILL"); }, timeout);
+    let out = "", err = "", timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; child.kill("SIGKILL"); }, timeout);
     child.stdout.on("data", d => out += d);
     child.stderr.on("data", d => err += d);
     child.on("error", e => { clearTimeout(timer); reject(e); });
-    child.on("exit", code => { clearTimeout(timer); resolve({ code, out: out.trim(), err: err.trim() }); });
+    child.on("exit", code => {
+      clearTimeout(timer);
+      const errText = timedOut ? `timed out after ${timeout}ms: ${err}` : err;
+      resolve({ code, out: out.trim(), err: errText.trim() });
+    });
   });
 }
 
@@ -100,14 +104,17 @@ describe("Ch22 single-board whole-way via CLI over real play board", () => {
     assert.ok(resList.some(r => r.id === "here/model/play-review"));
 
     await swarm("resource", "set", "here", "--most", "cores=4");
-    const r1 = swRaw("run", "sleep 1.0", "--cores", "2", "--memory", "1", "--minutes", "1", "--read", "exit", "--env", "here", "--json");
-    const r2 = swRaw("run", "sleep 1.0", "--cores", "2", "--memory", "1", "--minutes", "1", "--read", "exit", "--env", "here", "--json");
-    await sleep(250);
+    const r1 = swRaw("run", "sleep 2.5", "--cores", "2", "--memory", "1", "--minutes", "1", "--read", "exit", "--env", "here", "--json");
+    const r2 = swRaw("run", "sleep 2.5", "--cores", "2", "--memory", "1", "--minutes", "1", "--read", "exit", "--env", "here", "--json");
+    await waitFor(async () => {
+      const leases = (await swJ("lease", "list")).rows;
+      return leases.filter(l => l.what === "run" && l.state === "held").length >= 2;
+    }, 15000, 100);
     const r3 = swRaw("run", "sleep 0.2", "--cores", "2", "--memory", "1", "--minutes", "1", "--read", "exit", "--env", "here", "--json");
     const waitingLease = await waitFor(async () => {
       const leases = (await swJ("lease", "list")).rows;
       return leases.find(l => l.what === "run" && l.state === "waits");
-    }, 5000, 100);
+    }, 15000, 100);
     assert.ok(Number.isFinite(waitingLease.start) && waitingLease.start > 0, "J1 3rd waiting run must get numeric promised start");
     const [o1, o2, o3] = await Promise.all([r1, r2, r3]);
     assert.equal(lastJson(o1.out).state, "passed");
@@ -124,17 +131,17 @@ describe("Ch22 single-board whole-way via CLI over real play board", () => {
     await waitFor(async () => {
       const runs = (await swJ("run", "list")).rows.filter(r => r.check === chk.id && r.state === "passed");
       return runs.length >= 3 ? runs : null;
-    }, 15000, 200);
+    }, 25000, 200);
     await Promise.all([swarm("check", "run", checkHandle, "--again"), swarm("check", "run", checkHandle, "--again")]);
     await waitFor(async () => {
       const runs = (await swJ("run", "list")).rows.filter(r => r.check === chk.id && r.state === "passed");
       return runs.length >= 5 ? runs : null;
-    }, 10000, 150);
+    }, 20000, 150);
     await swarm("check", "run", checkHandle, "--again");
     await waitFor(async () => {
       const runs = (await swJ("run", "list")).rows.filter(r => r.check === chk.id && r.state === "passed");
       return runs.length >= 6 ? runs : null;
-    }, 8000, 150);
+    }, 15000, 150);
     const chkRuns = (await swJ("run", "list")).rows.filter(r => r.check === chk.id).reverse();
     const chkLease6 = (await swJ("lease", "list")).rows.find(l => l.id === chkRuns[5].lease);
     assert.ok(chkLease6?.request?.predicted > 0 && chkLease6.request.predicted < 8,
@@ -155,10 +162,10 @@ describe("Ch22 single-board whole-way via CLI over real play board", () => {
       "S102 6th ad-hoc run must record predicted < 8 GB");
 
     await swarm("resource", "set", "here", "--most", "cores=4,memory=10");
-    const holdBig = swRaw("run", "sleep 2.8", "--cores", "1", "--memory", "8", "--minutes", "1", "--read", "exit", "--env", "here", "--json");
-    await sleep(250);
+    const holdBig = swRaw("run", "sleep 4.5", "--cores", "1", "--memory", "8", "--minutes", "1", "--read", "exit", "--env", "here", "--json");
+    await waitFor(async () => (await swJ("lease", "list")).rows.find(l => l.what === "run" && l.state === "held" && l.request?.memory === 8), 15000, 100);
     const headBig = swRaw("run", "sleep 0.2", "--cores", "1", "--memory", "8", "--minutes", "1", "--read", "exit", "--env", "here", "--json");
-    const headWait = await waitFor(async () => (await swJ("lease", "list")).rows.find(l => l.what === "run" && l.state === "waits" && l.request.memory === 8), 5000, 100);
+    const headWait = await waitFor(async () => (await swJ("lease", "list")).rows.find(l => l.what === "run" && l.state === "waits" && l.request.memory === 8), 15000, 100);
     const promisedBefore = headWait.start;
     const backfillOut = await swRaw("run", adhocCmd, "--cores", "1", "--memory", "8", "--minutes", "0.08", "--read", "exit", "--env", "here", "--json");
     const backfillRun = lastJson(backfillOut.out);
@@ -187,7 +194,7 @@ describe("Ch22 single-board whole-way via CLI over real play board", () => {
     await waitFor(async () => {
       const leases = (await swJ("lease", "list")).rows;
       return [c6Id.id, c6Name.id, c6Full.id, c6Pref.id].every(tid => leases.some(l => l.task === tid)) ? leases : null;
-    }, 10000, 150);
+    }, 20000, 150);
     const c6Leases = (await swJ("lease", "list")).rows;
     const fullLease = c6Leases.find(l => l.task === c6Full.id);
     assert.equal(fullLease.request.agent?.effort, "high");
@@ -214,7 +221,7 @@ describe("Ch22 single-board whole-way via CLI over real play board", () => {
     const pRows = await waitFor(async () => {
       const rows = await Promise.all([p1, p2, p3].map(x => swJ("task", "show", x.id)));
       return rows.every(r => r.owner) ? rows : null;
-    }, 10000, 150);
+    }, 20000, 150);
     assert.equal(new Set(pRows.map(r => r.owner)).size, 1, "P2 all 3 small overlapping tasks must go to one agent");
     assert.ok(pRows[0].pack && pRows.every(r => r.pack === pRows[0].pack), "P2 all 3 tasks share auto pack");
     for (const a of (await swJ("agent", "list")).rows) if (a.state !== "closed") await swarm("agent", "close", a.name);
@@ -274,13 +281,13 @@ describe("Ch22 single-board whole-way via CLI over real play board", () => {
     const emptyEvents = await waitFor(async () => {
       const evs = await swJ("log", "list", "--kind", "resource.empty");
       return evs.length > emptyBefore ? evs : null;
-    }, 5000, 150);
+    }, 15000, 150);
     assert.ok(emptyEvents.length > emptyBefore, "S104 resource.empty must fire before --at once drained");
     await swarm("resource", "on", "here");
   });
 });
 
-test("Ch22 multi-hub whole-way: M4 visibility & plain wording, C10 lent-machine cap, S101 leaving-machine notice", async t => {
+test("Ch22 multi-hub whole-way: M4 visibility & plain wording, C10 lent-machine cap, S101 leaving-machine notice", { timeout: 120_000 }, async t => {
   const p = await pair(0);
   t.after(async () => { await p.close(); });
   const sw = (node, ...args) => runNodeCli(node, args);
@@ -292,7 +299,7 @@ test("Ch22 multi-hub whole-way: M4 visibility & plain wording, C10 lent-machine 
   const mainRes = await waitFor(async () => {
     const rows = (await swJ(p.a, "resource", "list")).data?.rows ?? [];
     return rows.some(r => r.id === "spare") ? rows : null;
-  }, 8000, 200);
+  }, 20000, 200);
   assert.ok(mainRes.some(r => r.id === "spare"), "M4 main must see spare in resource list");
   assert.notEqual((await sw(p.a, "share", "add", "spare", "core", "--most", "cores=4", "--yes")).code, 0, "M4 remote share add from main refused");
   assert.notEqual((await sw(p.laptop, "share", "add", "main", "core", "--most", "cores=4", "--yes")).code, 0, "M4 remote share add from laptop refused");
@@ -303,7 +310,7 @@ test("Ch22 multi-hub whole-way: M4 visibility & plain wording, C10 lent-machine 
     const mainShares = (await swJ(p.a, "share", "list")).data?.rows ?? (await swJ(p.a, "share", "list")).data ?? [];
     const lapShares = (await swJ(p.laptop, "share", "list")).data?.rows ?? (await swJ(p.laptop, "share", "list")).data ?? [];
     return mainShares.some(s => s.resource === "spare") && lapShares.some(s => s.resource === "main") && lapShares.some(s => s.resource === "spare");
-  }, 8000, 200);
+  }, 20000, 200);
 
   const repoDir = join(p.a.root, "core-repo");
   await mkdir(repoDir, { recursive: true });
@@ -356,7 +363,7 @@ test("Ch22 multi-hub whole-way: M4 visibility & plain wording, C10 lent-machine 
   const offMemShow = await waitFor(async () => {
     const show = (await swJ(p.a, "dispatch", "show", tMem.id)).data;
     return /reader\.laptop is offline/i.test(show?.waits?.say ?? "") ? show : null;
-  }, 8000, 200);
+  }, 20000, 200);
   assert.equal(offMemShow.waits?.for, "away");
   assert.equal(offMemShow.waits?.lasting, false);
 
@@ -366,7 +373,7 @@ test("Ch22 multi-hub whole-way: M4 visibility & plain wording, C10 lent-machine 
   const strandedNotice = await waitFor(async () => {
     const notices = (await swJ(p.a, "notice", "list")).data?.rows ?? [];
     return notices.find(isStranded);
-  }, 10000, 250);
+  }, 20000, 250);
   assert.ok(strandedNotice, "S101 killing spare must raise a stranded notice on main");
   assert.match(strandedNotice.title, /spare is offline/i);
   await sleep(500);

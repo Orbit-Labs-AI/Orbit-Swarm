@@ -1,4 +1,5 @@
 import { taskOf } from "../task.mjs";
+import { weightOf } from "../task/graph.mjs";
 import { fail } from "./types.mjs";
 
 export const TERMINAL_MARKS = new Set(["later", "already", "no", "same", "note", "impossible"]);
@@ -80,13 +81,27 @@ function evidence(hub, tasks) {
   return { proof, cost, result: tasks.find(t => t.state === "done" && t.spec?.result)?.spec.result ?? null, see };
 }
 
+function descendantsOf(byParent, id) {
+  const out = [], stack = [...(byParent.get(id) ?? [])], seen = new Set([id]);
+  while (stack.length) {
+    const task = stack.pop();
+    if (!task || seen.has(task.id)) continue;
+    seen.add(task.id);
+    out.push(task);
+    stack.push(...(byParent.get(task.id) ?? []));
+  }
+  return out;
+}
+
 export function pointsOf(hub, ref, { state: filter, details = true } = {}) {
   const { id } = typeof ref === "string" ? hub.tables.task.get(ref) ?? taskOf(hub, ref) : ref;
   const rows = hub.store.all("SELECT * FROM point WHERE request=? ORDER BY n,v", id);
   if (!rows.length) return [];
-  const versions = Map.groupBy(rows, p => p.n);
+  const versions = Map.groupBy(rows, p => p.n), all = tasksOfRequest(hub, id);
+  const byId = new Map(all.map(task => [task.id, task])), byParent = Map.groupBy(all.filter(task => task.parent), task => task.parent);
+  const children = task => byParent.get(task.id) ?? [], isModule = task => children(task).length > 0;
   const current = new Map(), earlier = new Set(), asked = openQuestions(hub, id);
-  for (const task of tasksOfRequest(hub, id)) {
+  for (const task of all) {
     if (task.state === "dropped") continue;
     const linked = new Set();
     for (const { n, v } of covers(task)) {
@@ -101,14 +116,31 @@ export function pointsOf(hub, ref, { state: filter, details = true } = {}) {
 
   const out = [];
   for (const n of [...versions.keys()].sort(numeric.compare)) {
-    const history = versions.get(n), p = history.at(-1), tasks = current.get(n) ?? [];
+    const history = versions.get(n), p = history.at(-1), covered = current.get(n) ?? [];
+    const leaves = new Map(), gates = new Map();
+    const addGate = task => {
+      if (task && task.state !== "dropped" && task.id !== id && task.kind !== "request" && isModule(task)) gates.set(task.id, task);
+    };
+    for (const task of covered) {
+      if (isModule(task)) {
+        addGate(task);
+        for (const descendant of descendantsOf(byParent, task.id))
+          if (!isModule(descendant) && descendant.state !== "dropped") leaves.set(descendant.id, descendant);
+      } else if (task.state !== "dropped") leaves.set(task.id, task);
+      for (let ancestor = task.parent && byId.get(task.parent); ancestor && ancestor.id !== id; ancestor = ancestor.parent && byId.get(ancestor.parent))
+        addGate(ancestor);
+    }
+    const scoring = [...leaves.values()];
+    const currentTasks = [...new Map([...scoring, ...gates.values()].map(task => [task.id, task])).values()];
     const state = computePointState({ point: p, hasOpenNotice: asked.has(n) || asked.has(n + "@" + p.v),
-      currentTasks: tasks, hadCoverage: earlier.has(n) });
+      currentTasks, hadCoverage: earlier.has(n) });
     if (filter?.length && !filter.includes(state)) continue;
+    const allWeight = scoring.reduce((sum, task) => sum + weightOf(task), 0);
+    const doneWeight = scoring.reduce((sum, task) => sum + (task.state === "done" ? weightOf(task) : 0), 0);
     if (!details) { out.push({ ...p, state }); continue; }
     out.push({
-      ...p, state, tasks: tasks.map(t => t.id), all: tasks.length, done: tasks.filter(t => t.state === "done").length,
-      ...evidence(hub, tasks), other: p.instead,
+      ...p, state, tasks: scoring.map(t => t.id), all: allWeight, done: doneWeight,
+      ...evidence(hub, covered), other: p.instead,
       was: history.slice(0,-1).map(({ v, words, mark, at }) => ({ v, words, mark, at }))
     });
   }

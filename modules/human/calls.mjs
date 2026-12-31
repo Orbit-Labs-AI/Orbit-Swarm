@@ -106,7 +106,7 @@ function debit(hub, person, { now, callId = randomUUID(), forceUrgent = false })
     recordCall(hub, n, person, now);
     if (urgent) hub.store.run("INSERT OR REPLACE INTO bell_urgent(person,notice,rev) VALUES(?,?,?)", person, n.id, n.rev);
   }
-  hub.count("human.called");
+  hub.count("human.called", 1, { zone: plan.notices[0]?.zone ?? undefined });
   hub.emit("notice.called", { ref: "person/" + person, by: "hub",
     data: { person, callId, localDay: day, n: noticeIds.length, urgent } });
   return { called: true, callId, urgent, localDay: day, noticeIds, devices };

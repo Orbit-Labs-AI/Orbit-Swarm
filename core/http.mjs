@@ -29,7 +29,18 @@ export class Program {
     const seen = [];
     const walk = dir => { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const file = path.join(dir, e.name); if (e.isDirectory()) walk(file); else if (TYPES[path.extname(e.name)]) seen.push(file); } };
     walk(folder);
-    for (const file of seen.sort()) this.#files.set("/" + path.relative(folder, file), { type: TYPES[path.extname(file)], body: fs.readFileSync(file) });
+    for (const file of seen.sort()) {
+      const rel = "/" + path.relative(folder, file);
+      let body = fs.readFileSync(file);
+      if (rel.endsWith(".js")) {
+        const text = body.toString("utf8");
+        if (text.includes("../core/refusals.mjs")) body = Buffer.from(text.replaceAll("../core/refusals.mjs", "./refusals.js"));
+      }
+      this.#files.set(rel, { type: TYPES[path.extname(file)], body });
+    }
+    if (this.#files.has("/hub-words.js")) {
+      this.#files.set("/refusals.js", { type: TYPES[".js"], body: fs.readFileSync(new URL("./refusals.mjs", import.meta.url)) });
+    }
     this.version = hash("sha256", [...this.#files].map(([name, { body }]) => name + hash("sha256", body, "hex")).join("\n"), "hex").slice(0, 12);
     const named = end => [...this.#files.keys()].filter(name => name.endsWith(end));
     this.scripts = this.reach("/app.js");
@@ -99,6 +110,32 @@ export function limiter({ perTen = 240, filesPerTen = 2000, totalPerTen = 6000, 
       return true;
     }
   };
+}
+
+export function recordFlood(hub, peer, path = "/", now = hub.now()) {
+  if (!hub || hub.closing || hub.store?.readOnly || hub.rest) return null;
+  const key = String(peer ?? "unknown");
+  const floods = hub.live.floods ??= new Map();
+  let state = floods.get(key);
+  if (!state || now - state.lastSeen > 600_000) {
+    state = { firstAt: now, lastSeen: now, lastEmitAt: -Infinity, count: 0 };
+    floods.set(key, state);
+  }
+  state.lastSeen = now;
+  state.count++;
+  const sustainedMs = now - state.firstAt;
+  const escalated = sustainedMs >= 600_000;
+  if (now - state.lastEmitAt < 60_000 && !(escalated && !state.escalated)) return null;
+  state.lastEmitAt = now;
+  if (escalated) state.escalated = true;
+  try {
+    return hub.emit("access.flood", {
+      ref: "device/" + key, by: "hub", level: escalated ? 3 : 2,
+      class: "access", code: "flood", thing: "device/" + key,
+      text: `Request rate from ${key} exceeded protection limits (${state.count} blocked).`,
+      data: { peer: key, path, count: state.count, sustainedMs, code: "flood" }
+    });
+  } catch { return null; }
 }
 
 export function pageServer(hub, { program, owner, host, pages = owner, guests = false, screenOptions }) {
@@ -182,7 +219,10 @@ export function pageServer(hub, { program, owner, host, pages = owner, guests = 
     if (req.url.split("?")[0] === "/api/stream") {
       // two for a device that comes from outside; at home as many windows as a browser has lines for
       const tab = new URL(req.url, "http://swarm").searchParams.get("tab");
-      if (!limit.stream(req.visitor ?? req.socket.remoteAddress, res, external ? caller.end ?? caller.page : undefined, tab)) return res.writeHead(429).end();
+      if (!limit.stream(req.visitor ?? req.socket.remoteAddress, res, external ? caller.end ?? caller.page : undefined, tab)) {
+        recordFlood(hub, req.visitor ?? req.socket.remoteAddress, "/api/stream");
+        return res.writeHead(429).end();
+      }
       active.add(res);
       res.once("close", () => active.delete(res));
     }
@@ -191,7 +231,10 @@ export function pageServer(hub, { program, owner, host, pages = owner, guests = 
 
   const server = http.createServer(async (req, res) => {
     const path = req.url.split("?")[0];
-    if (external && !limit.allows(req.visitor ?? req.socket.remoteAddress, assets.has(path))) return res.writeHead(429).end();
+    if (external && !limit.allows(req.visitor ?? req.socket.remoteAddress, assets.has(path))) {
+      recordFlood(hub, req.visitor ?? req.socket.remoteAddress, path);
+      return res.writeHead(429).end();
+    }
     if (external ? !host || req.headers.host?.toLowerCase() !== host.toLowerCase() : !isAtHome(req)) {
       return external ? missing(res) : res.writeHead(403).end();
     }

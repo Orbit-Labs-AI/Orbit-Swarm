@@ -1150,3 +1150,52 @@ test("health().loop reports live event-loop lagP99Ms and slowSteps from hub.timi
   assert.ok(h.loop.lagP99Ms > 0, "lagP99Ms must report non-zero loop delay after 65ms block, got " + h.loop.lagP99Ms);
   assert.ok(h.loop.slowSteps >= 1, "slowSteps must reflect measured slow steps, got " + h.loop.slowSteps);
 });
+
+test("S84 server.show health loop reports real lag and names main-thread steps over 250 ms", async t => {
+  const hub = kernel(t);
+  await hub.start();
+  hub.measure("slow.heavy.probe", () => {
+    const end = performance.now() + 300;
+    while (performance.now() < end) {}
+  });
+  await new Promise(r => setTimeout(r, 30));
+  const h = hub.read("health");
+  assert.ok(h.loop.lagP99Ms > 0, "server.show health lagP99Ms must exceed zero after a stall, got " + h.loop.lagP99Ms);
+  assert.ok(h.loop.slowSteps >= 1, "server.show health slowSteps must count the slow step, got " + h.loop.slowSteps);
+  const heavy = hub.events.first("WHERE kind='hub.heavy' AND json_extract(data,'$.step')='slow.heavy.probe'");
+  assert.ok(heavy, "a step over 250 ms is named in hub.heavy");
+  assert.ok(heavy.data.ms >= 250, "named step records its duration, got " + heavy.data.ms);
+});
+
+test("DELTA-06 event-loop lag monitor detects quiet-period stalls and rolls/resets after spike", async t => {
+  const hub = kernel(t);
+  let steady = 1000;
+  hub.clock.steady = () => steady;
+  await hub.start();
+  await new Promise(r => setTimeout(r, 40));
+
+  // Simulate a quiet-period synchronous stall (120ms) with zero hub events emitted
+  const end = performance.now() + 120;
+  while (performance.now() < end) {}
+  await new Promise(r => setTimeout(r, 70));
+  const duringSpike = hub.modules.watch.health(hub).loop.lagP99Ms;
+  assert.ok(duringSpike >= 60, "expected quiet-period stall to register in lagP99Ms, got " + duringSpike);
+
+  // Advance steady clock by 2 windows (>120s) and allow healthy samples to collect -> lagP99Ms must decay
+  steady += 130_000;
+  hub.live.loopDelay.roll();
+  await new Promise(r => setTimeout(r, 320));
+  const afterRecovery = hub.modules.watch.health(hub).loop.lagP99Ms;
+  assert.ok(afterRecovery < duringSpike, `expected lagP99Ms to decay after rolling window (was ${duringSpike}, still ${afterRecovery})`);
+});
+
+test("DELTA-10b EMPTY_BLOCKS.tasks is frozen on projected notices", async t => {
+  const hub = kernel(t);
+  await hub.start();
+  const raised = hub.modules.human.raise(hub, { type: "question", zone: "core", title: "Check freeze", why: "verify", propose: "ok" });
+  const list = hub.read("notices", { state: "open" });
+  const row = list.rows.find(r => r.id === raised.id);
+  assert.ok(row?.blocks);
+  assert.equal(Object.isFrozen(row.blocks), true);
+  assert.equal(Object.isFrozen(row.blocks.tasks), true);
+});

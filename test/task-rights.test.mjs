@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { kernel, root, person, speaker } from "./kernel.mjs";
 import { local } from "../core/rights.mjs";
 import { openZone } from "../modules/zone.mjs";
-import { addTask, close, handIn, move, task } from "../modules/task.mjs";
+import { addTask, close, handIn, move, startable, task } from "../modules/task.mjs";
 import { controls } from "../modules/task/sheet.mjs";
 import { readyWhen } from "../modules/task/watch.mjs";
 
@@ -80,14 +80,14 @@ test("F2 task hold by a person cannot be undone by the author or a different wor
   await hub.do("task.hold", { args: { id, why: "pause" } }, local);
   await assert.rejects(hub.do("task.free", { args: { id } }, worker), /person|halt|paused/);
   await assert.rejects(hub.do("task.free", { args: { id } }, member(hub, "alice", 3)), /owner|lead/);
-  assert.equal(hub.tables.task.get(id).state, "held");
+  assert.equal(hub.tables.task.get(id).state, "doing", "a human pause leaves the task state unchanged");
   await hub.do("task.free", { args: { id } }, local);
   assert.equal(hub.tables.task.get(id).state, "doing");
   assert.equal(hub.tables.task.get(id).owner, worker.name);
   assert.equal(hub.modules.human.halted(hub, "task/" + id).length, 0);
 });
 
-test("F2 freeing a paused planner or verifier makes the slot assignable again", async t => {
+test("F2 pausing a planner or verifier keeps its state and slot intact", async t => {
   const hub = kernel(t);
   for (const [role, slot, state] of [["plan", "owner", "doing"], ["verify", "verifier", "verify"]]) {
     const { id } = addTask(hub, { title: role, kind: role === "plan" ? "request" : "build", zone: "core", [slot]: role, state }, "user");
@@ -95,16 +95,37 @@ test("F2 freeing a paused planner or verifier makes the slot assignable again", 
     await hub.do("task.hold", { args: { id, why: "wait" } });
     hub.reactions.settle();
     assert.equal(hub.tables.session.get(role).state, "held");
+    assert.equal(hub.tables.task.get(id).state, state);
     await hub.do("task.free", { args: { id } });
     const freed = hub.tables.task.get(id);
-    assert.equal(freed.state, role === "plan" ? "ready" : "verify");
-    assert.equal(freed[slot], null);
+    assert.equal(freed.state, state);
+    assert.equal(freed[slot], role === "verify" ? null : role, "releasing a paused verification needs a fresh tester");
   }
+});
+
+test("F2 a pause writes one halt row, leaves descendants alone and blocks starts, takes, gives and moves", async t => {
+  const hub = kernel(t);
+  openZone(hub, "core", {}, "user");
+  const req = addTask(hub, { zone: "core", title: "Req", kind: "request", state: "doing" }, "user");
+  const mod = addTask(hub, { zone: "core", title: "Mod", kind: "module", parent: req.id, state: "doing" }, "user");
+  const child = addTask(hub, { zone: "core", title: "Child", parent: mod.id, state: "ready" }, "user");
+  const worker = speaker(hub, person(hub, "ada", { zone: "core" }));
+  await hub.do("task.hold", { args: { id: req.id, why: "stop" } }, local);
+  assert.deepEqual([req, mod, child].map(t => hub.tables.task.get(t.id).state), ["doing", "doing", "ready"]);
+  assert.deepEqual(hub.store.all("SELECT scope FROM halt").map(h => h.scope), ["task/" + req.id]);
+  assert.equal(startable(hub).some(t => t.id === child.id), false, "paused descendants cannot begin");
+  await assert.rejects(hub.do("task.take", { args: { id: child.id } }, worker), /paused/);
+  await assert.rejects(hub.do("task.give", { args: { id: child.id, to: "@" + worker.name } }, local), /paused/);
+  assert.throws(() => hub.modules.task.move(hub, child.id, "doing", "user", { owner: worker.name }), /paused/);
+  await hub.do("task.free", { args: { id: req.id } }, local);
+  assert.equal(hub.modules.human.halted(hub, "task/" + req.id).length, 0);
+  assert.equal(startable(hub).some(t => t.id === child.id), true, "releasing the pause restores readiness");
 });
 
 test("F2 dropping paused work retires only its own hold", async t => {
   const hub = kernel(t);
   const { id } = addTask(hub, { zone: "core", title: "Obsolete" }, "user");
+  const before = hub.tables.task.get(id).state;
   await hub.do("task.hold", { args: { id, why: "pause" } }, local);
   member(hub, "alice", 4);
   const lead = person(hub, "chief", { person: "alice", zone: "core", role: "coord", state: "idle" });
@@ -112,7 +133,7 @@ test("F2 dropping paused work retires only its own hold", async t => {
     hub.tables.post.add({ session: lead.name, zone: "core", role: "coord", state: "held", since: hub.now() });
   const actor = { name: lead.name, person: "alice", role: "coord", trust: "member", zone: "core" };
   await assert.rejects(hub.do("task.drop", { args: { id, why: "not needed" } }, actor), /only a person/);
-  assert.equal(hub.tables.task.get(id).state, "held");
+  assert.equal(hub.tables.task.get(id).state, before);
   assert.equal(hub.modules.human.halted(hub, "task/" + id).length, 1);
   hub.modules.human.halt(hub, "zone/core", { why: "maintenance" }, local);
   await hub.do("task.drop", { args: { id, why: "not needed" } }, local);
@@ -126,7 +147,7 @@ test("F2 the assigned person can hold work submitted by another person", async t
   const actor = { ...member(hub, "alice", 3), proof: "device" };
   move(hub, id, "doing", "user", { owner: actor.name });
   await hub.do("task.hold", { args: { id, why: "break" } }, actor);
-  assert.equal(hub.tables.task.get(id).state, "held");
+  assert.equal(hub.tables.task.get(id).state, "doing");
   assert.equal(hub.modules.human.halted(hub, "task/" + id)[0].by, actor.name);
 });
 

@@ -1,5 +1,7 @@
 import { fail, page, rowLimit } from "../../core/answer.mjs";
 import { pointsOf } from "../human/progress.mjs";
+import { weightOf } from "./graph.mjs";
+import { halted } from "../human/halt-scope.mjs";
 import { times as mailTimes } from "../../core/mail-store.mjs";
 import { allows } from "../../core/rights.mjs";
 import { short, some } from "../../core/text.mjs";
@@ -26,6 +28,7 @@ const edgesOf = (hub, id) => hub.store.all("SELECT needs, why FROM edge WHERE ta
 export const graphOf = (hub, where = "1", ...values) => graphRows(hub, `era IS NULL AND (${where})`, values);
 
 export const explicit = "e.state = 'valid'";
+export const blocking = "e.state IN ('valid', 'asked')";
 
 function graphRows(hub, where, values, limit, order = limit == null ? "number" : "number DESC", index = "") {
   const page = `ORDER BY ${order}${limit == null ? "" : " LIMIT ?"}`;
@@ -146,6 +149,7 @@ function requestRead(hub, t) {
 
 const rowOf = (t, needs, { owner }, hub) => {
   const held = Boolean(t.held) && !owner;
+  const paused = Boolean(hub && halted(hub, "task/" + t.id).some(h => h.scope === "task/" + t.id));
   const req = !held && hub ? requestRead(hub, t) : null;
   return {
     id: t.id, n: t.number, machine: t.machine, zone: t.zone ?? undefined, kind: t.kind, title: held ? null : t.title, zh: held ? undefined : t.zh ?? (owner ? t.spec?.zh : undefined), state: t.state, p: t.priority, pack: t.pack ?? undefined, parent: t.parent ?? undefined,
@@ -156,6 +160,7 @@ const rowOf = (t, needs, { owner }, hub) => {
     v: t.spec?.v ?? 1, tags: held ? undefined : t.spec?.tags ?? [], request: t.request ?? undefined, key: t.key ?? undefined,
     owner: t.owner ?? undefined, verifier: t.verifier ?? undefined, needs, tries: t.tries || undefined, size: t.size ?? undefined, created: t.created, changed: t.changed,
     started: t.started ?? undefined, finished: t.finished ?? undefined, saved: t.saved ?? undefined, passed: t.spec?.verdict?.passed, pr: t.spec?.pr, held: held || undefined,
+    ...(paused && { paused: true }),
     ...(req ?? {})
   };
 };
@@ -429,8 +434,8 @@ export function taskReads(startable) {
           const progress = { all: 0, done: 0, tasks: {} };
           for (const part of partsOf(byParent, t.id)) {
             if (byParent.has(part.id) || ["request", "module"].includes(part.kind) || part.state === "dropped") continue;
-            progress.all++;
-            if (part.state === "done") progress.done++;
+            progress.all += weightOf(part);
+            if (part.state === "done") progress.done += weightOf(part);
             progress.tasks[part.state] = (progress.tasks[part.state] ?? 0) + 1;
           }
           return { ...rowOf(t, t.needs, view, hub), progress };

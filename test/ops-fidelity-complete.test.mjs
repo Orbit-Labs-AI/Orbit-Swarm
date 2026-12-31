@@ -268,9 +268,7 @@ test("Ch16 install.md: install.sh preflight, --boot refusal, --detach preservati
   assert.ok(fs.existsSync(extraRoot));
 });
 
-test("DEFECT-OPS-03 Ch16 install.md: default uninstall preserves data, refuses dirty git without --force bypass, and emits structured inventory", {
-  skip: "Open product defect (OPS-03, surface/uninstall.mjs:136,149) verified failing on main 95ff8024; activate once own/neon-fix-ops-release lands"
-}, async t => {
+test("Ch16 install.md (OPS-03): default uninstall preserves data, refuses dirty git without --force bypass, and emits structured inventory", async t => {
   const defer = useLifo(t);
 
   // Dirty git refusal even under default data-preservation AND even when --force is passed
@@ -323,9 +321,7 @@ test("DEFECT-OPS-03 Ch16 install.md: default uninstall preserves data, refuses d
   assert.equal(hasKeychainInventory, true, "inventory must list keychain entries (OPS-03)");
 });
 
-test("DEFECT-OPS-01/02 Ch16 install.md: release workflow sets --official makers and exportBundle rejects incomplete bundles", {
-  skip: "Open product defect (OPS-01/OPS-02, .github/workflows/release.yml:45, surface/bundle.mjs:124) verified failing on main 95ff8024; activate once own/neon-fix-ops-release lands"
-}, async t => {
+test("Ch16 install.md (OPS-01/OPS-02): release workflow sets --official makers and exportBundle rejects incomplete bundles", async t => {
   const defer = useLifo(t);
   const workflow = fs.readFileSync(path.join(CODE, ".github", "workflows", "release.yml"), "utf8");
   assert.match(workflow, /pack\.mjs[^\n]*--official/, "official release workflow must pass --official to tools/pack.mjs (OPS-01)");
@@ -361,7 +357,7 @@ test("DEFECT-OPS-01/02 Ch16 install.md: release workflow sets --official makers 
   fs.writeFileSync(path.join(mirror, "SHA256SUMS"), `${tarSha}  ${tarName}\n`);
 
   await assert.rejects(
-    exportBundle({ destDir: dest, from: mirror, channel: "stable", trust: { trustedKeys: [{ epoch: 1, pubkey_b64: key.pubkey_b64 }] } }),
+    exportBundle({ destDir: dest, from: mirror, channel: "stable", embeddedKeys: [{ epoch: 1, pubkey_b64: key.pubkey_b64 }] }),
     err => /target|platform|pi|incomplete|missing|install\.sh/i.test(err.message),
     "exportBundle must refuse incomplete bundles missing 4 targets or built-in Pi (OPS-02)"
   );
@@ -371,9 +367,7 @@ test("DEFECT-OPS-01/02 Ch16 install.md: release workflow sets --official makers 
 // PART B: CH 18 (keeper.md) — CORRUPTION, READ-ONLY GATE & ACCESS REVIEW
 // ============================================================================
 
-test("DEFECT-OPS-07a Ch18 keeper.md: checkDatabase on corrupted DB writes state/corrupt.json, names newest backup, and signals keeper read mode", {
-  skip: "Open product defect (OPS-07, modules/watch/maintenance.mjs:483-501) verified failing on main 95ff8024; activate once own/neon-fix-ops-safety lands"
-}, async t => {
+test("Ch18 keeper.md (OPS-07a): checkDatabase on corrupted DB writes state/corrupt.json, names newest backup, and signals keeper read mode", async t => {
   const defer = useLifo(t);
   const dir = makeTempDir(defer, "db-corrupt");
   const stateDir = path.join(dir, "state");
@@ -398,11 +392,7 @@ test("DEFECT-OPS-07a Ch18 keeper.md: checkDatabase on corrupted DB writes state/
   corruptSqlitePayload(dbFile);
 
   const sentMessages = [];
-  const origSend = process.send;
-  process.send = msg => { sentMessages.push(msg); return true; };
-  defer(() => { process.send = origSend; });
-
-  const result = await checkDatabase(hub, true, { nightly: true });
+  const result = await checkDatabase(hub, true, { nightly: true, requestRestart: msg => sentMessages.push(msg) });
   assert.equal(result.ok, false);
   assert.equal(result.newestBackup, snap.name);
 
@@ -413,9 +403,7 @@ test("DEFECT-OPS-07a Ch18 keeper.md: checkDatabase on corrupted DB writes state/
   assert.ok(sentMessages.some(m => m && m.again === "read"), "checkDatabase failure must signal keeper { again: 'read' } (OPS-07)");
 });
 
-test("DEFECT-OPS-07b Ch18 keeper.md: read-only mode allows local owner reads only, rejects writes, rejects non-owner reads, and rejects non-local member traffic in read/rest modes", {
-  skip: "Open product defect (OPS-07, core/access.mjs:214-251, modules/member/line.mjs) verified failing on main 95ff8024; activate once own/neon-fix-ops-safety lands"
-}, async t => {
+test("Ch18 keeper.md (OPS-07b): read-only mode allows local owner reads only, rejects writes, rejects non-owner reads, and rejects non-local member traffic in read/rest modes", async t => {
   const defer = useLifo(t);
   const dir = makeTempDir(defer, "readonly-gate");
   const stateDir = path.join(dir, "state");
@@ -516,9 +504,7 @@ test("DEFECT-OPS-07b Ch18 keeper.md: read-only mode allows local owner reads onl
   finally { hub.mode = prevMode; hub.rest = prevRest; }
 });
 
-test("DEFECT-OPS-08 Ch18 keeper.md: post-restore access-review blocks member node and program lines until --approve, then resumes cleanly", {
-  skip: "Open product defect (OPS-08, modules/member/line.mjs:142,197) verified failing on main 95ff8024; activate once own/neon-fix-ops-safety lands"
-}, async t => {
+test("Ch18 keeper.md (OPS-08): post-restore access-review blocks member node and program lines until --approve, then resumes cleanly", async t => {
   const defer = useLifo(t);
   const srcDir = makeTempDir(defer, "ar-src");
   const dstDir = makeTempDir(defer, "ar-dst");
@@ -672,9 +658,7 @@ test("Ch23 trouble.md: watchWindow 3g formula, 12-class 85-code bilingual catalo
   assert.equal(dedup.deduplicated, true);
 });
 
-test("DEFECT-OPS-04 Ch23 trouble.md: live Trouble enforces isNeverRetried and holds sent:maybe/yes external effects without auto-retry", {
-  skip: "Open product defect (OPS-04, modules/trouble/response.mjs:511,582) verified failing on main 95ff8024; activate once own/neon-fix-ops-trouble lands"
-}, async t => {
+test("Ch23 trouble.md (OPS-04): live Trouble enforces isNeverRetried and holds sent:maybe/yes external effects without auto-retry", async t => {
   const hub = kernel(t);
   await hub.start();
   openZone(hub, "core", {}, "user");
@@ -700,7 +684,7 @@ test("DEFECT-OPS-04 Ch23 trouble.md: live Trouble enforces isNeverRetried and ho
 
   const uncertainCases = [
     { kind: "session.waiting", class: "provider", code: "failing", thing: "provider/billing@here", data: { sent: "maybe" } },
-    { kind: "repo.push", class: "repository", code: "push.refused", thing: "repo/core-push", data: { sent: "maybe", task: taskRes.id } },
+    { kind: "repo.failed", class: "repository", code: "push.refused", thing: "repo/core-push", data: { sent: "maybe", task: taskRes.id } },
     { kind: "hub.fault", class: "hub", code: "unknown", thing: "deploy/prod", data: { sent: "yes" } }
   ];
   for (const u of uncertainCases) {
@@ -715,9 +699,7 @@ test("DEFECT-OPS-04 Ch23 trouble.md: live Trouble enforces isNeverRetried and ho
   }
 });
 
-test("DEFECT-OPS-06 Ch23 trouble.md: live session recovery enters watched with 3g window and verified helper repair closes to solved", {
-  skip: "Open product defect (OPS-06, modules/trouble/repair.mjs:439,484) verified failing on main 95ff8024; activate once own/neon-fix-ops-trouble lands"
-}, async t => {
+test("Ch23 trouble.md (OPS-06): live session recovery enters watched with 3g window and verified helper repair closes to solved", async t => {
   const hub = kernel(t);
   await hub.start();
   openZone(hub, "core", {}, "user");
@@ -752,7 +734,7 @@ test("DEFECT-OPS-06 Ch23 trouble.md: live session recovery enters watched with 3
   assert.ok(watchedDuration >= 29 * 60_000 && watchedDuration <= 31 * 60_000, `3g watch window (~30m) expected, got ${watchedDuration}ms (OPS-06)`);
 
   hub.clock.advance(watchedDuration + 1000);
-  await hub.tick();
+  hub.reactions.settle();
   const closed = hub.tables.trouble.get(beforeProof.id);
   assert.equal(closed.state, "solved");
   assert.ok(closed.solved != null);
@@ -777,13 +759,11 @@ test("DEFECT-OPS-06 Ch23 trouble.md: live session recovery enters watched with 3
   const helperRow = hub.tables.trouble.first("WHERE cause=?", "test-helper-watch-1");
   assert.equal(helperRow.state, "watched", "verified helper repair on test trouble must enter watched (OPS-06)");
   hub.clock.advance((helperRow.due - hub.now()) + 1000);
-  await hub.tick();
+  hub.reactions.settle();
   assert.equal(hub.tables.trouble.get(helperRow.id).state, "solved");
 });
 
-test("DEFECT-RETRY-FLOOR Ch23 trouble.md: manual trouble.retry enforces provider data.until Retry-After floor on non-gated/retrySpec troubles", {
-  skip: "Open product defect (modules/trouble.mjs:365, modules/trouble/response.mjs:520,552) verified failing on main 95ff8024; activate once own/ds-fix-boards-retry lands"
-}, async t => {
+test("DEFECT-RETRY-FLOOR Ch23 trouble.md: manual trouble.retry enforces provider data.until Retry-After floor on non-gated/retrySpec troubles", async t => {
   const hub = kernel(t);
   await hub.start();
   openZone(hub, "core", {}, "user");
@@ -807,9 +787,7 @@ test("DEFECT-RETRY-FLOOR Ch23 trouble.md: manual trouble.retry enforces provider
   assert.ok(customAfter.due != null && customAfter.due >= customUntil, `manual trouble.retry must keep due >= until (${customUntil}), got ${customAfter.due}`);
 });
 
-test("DEFECT-OPS-09 Ch23 trouble.md: all 85 Design-Book fault codes have real producers in production source code", {
-  skip: "Open product defect (OPS-09, 41 book codes lacking producers on main 95ff8024); activate once own/neon-fix-ops-codes lands"
-}, () => {
+test("DEFECT-OPS-09 Ch23 trouble.md: all 85 Design-Book fault codes have real producers in production source code", () => {
   const scanDirs = ["core", "modules", "harness", "surface", "host", "bin"];
   let corpus = "";
   const walk = dir => {
@@ -875,9 +853,7 @@ test("Ch19 figures.md: explicit telemetry isolated/private exclusion, power-of-2
   assert.equal(telemetryEndpointOf({}, {}), null);
 });
 
-test("DEFECT-OPS-28 Ch19 figures.md: implicit hub.emit / trouble admission in isolated zones and private tasks never leaks into telemetry tally", {
-  skip: "Open product defect (OPS-28, modules/trouble/admission.mjs:103, modules/telemetry.mjs:396) verified failing on main 95ff8024; activate once own/ds-fix-guard-telemetry lands"
-}, async t => {
+test("DEFECT-OPS-28 Ch19 figures.md: implicit hub.emit / trouble admission in isolated zones and private tasks never leaks into telemetry tally", async t => {
   const hub = kernel(t);
   await hub.start();
   const endpoint = "https://telemetry.example.invalid/telemetry";
@@ -1314,15 +1290,38 @@ test("Ch18/Ch19 OPS Policies: 12h memory leak, 14/3/1d cert reminders, scaling a
   assert.ok(reconcileNextBook(hub, { now: hub.now() }) != null);
 });
 
-test("DEFECT-Q98 Ch18 keeper.md: server.key --now and --cutover --disconnect must persist local front.own on paired clusters (helm.propose rollback)", {
-  skip: "S1 product defect (finding quality-98, core/move.mjs:373): deviceWrite()->helm.propose() rolls back local front/server_key_state tables on paired clusters so TLS key never rotates; reported to @lead and @neon-fix-ops-safety"
-}, async t => {
-  const { pair } = await import("./pair.mjs");
-  const cluster = await pair(0, { demo: true });
-  t.after(() => cluster.close());
-  const before = await cluster.a.client.do("server.key", {});
-  const emerg = await cluster.a.client.do("server.key", { now: true });
-  const after = await cluster.a.client.do("server.key", {});
-  assert.notEqual(emerg.currentKeyId, before.current?.keyId);
-  assert.equal(after.current?.keyId, emerg.currentKeyId, "front.own must persist rotated key on paired cluster");
+test("Ch18 keeper.md (quality-98/#37015): server.key --now and --cutover --disconnect persist local front.own when helm.propose rolls back local tables", async t => {
+  const hub = kernel(t);
+  await hub.start();
+  hub.tx(() => {
+    hub.tables.device.add({ id: "peer-dev", at: hub.now(), kind: "node", person: "user", state: "open", pin: "f".repeat(64) });
+  });
+  // Simulate clustered Raft helm.propose: captures only group table writes (device/invite) and rolls back local tables
+  hub.ledger ??= { id: "primary", capture: fn => fn() };
+  hub.live.helm = {
+    async propose(fn) {
+      let out;
+      const snap = {
+        front: hub.tables.front.get(1),
+        keyState: hub.tables.server_key_state.get(1),
+        fp: hub.store.value("SELECT value FROM setting WHERE name='server.fingerprint'")
+      };
+      out = hub.tx(fn);
+      // Restore local tables to emulate Raft propose() rolling back non-group writes
+      hub.tx(() => {
+        if (snap.front) hub.tables.front.put(snap.front); else hub.store.run("DELETE FROM front");
+        if (snap.keyState) hub.tables.server_key_state.put(snap.keyState); else hub.store.run("DELETE FROM server_key_state");
+        if (snap.fp != null) hub.store.run("INSERT OR REPLACE INTO setting VALUES ('server.fingerprint', ?)", snap.fp);
+      });
+      return out;
+    }
+  };
+  const staged = await rotateServerKey(hub, { next: true }, local, { distribute: async () => {} });
+  const cut = await rotateServerKey(hub, { cutover: true, disconnect: true }, local, { now: hub.now() + 31 * 86_400_000 });
+  assert.equal(cut.ok, true);
+  assert.equal(hub.tables.front.get(1).own.pin, staged.pins[1], "local front.own must persist nextPin after --cutover --disconnect on clustered hub");
+  const emerg = await rotateServerKey(hub, { now: true }, local);
+  assert.equal(emerg.ok, true);
+  assert.equal(hub.tables.front.get(1).own.pin, emerg.fingerprint, "local front.own must persist rotated key after --now on clustered hub");
+  assert.notEqual(emerg.fingerprint, staged.pins[1]);
 });

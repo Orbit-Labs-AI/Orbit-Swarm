@@ -2,24 +2,24 @@
 
 [English](GOVERNANCE.md) | 简体中文 | [Orbit Swarm](README.zh-CN.md)
 
-Orbit Swarm 是依据 [MIT 许可证](LICENSE) 开源的项目，版权归 Orbit Labs 所有。本文规定仓库变更的决策权限、破坏性变更与协议提案流程、发布签名授权，以及公开仓库卫生规范。
+Orbit Swarm 是由 Haoyang Ye（`@yhyfhgs`）在 Orbit Labs 下创建并主导维护的开源项目，依据 [MIT 许可证](LICENSE) 发布，版权归 Haoyang Ye / Orbit Labs 所有。本文规定仓库变更的决策权限、破坏性变更与协议提案流程、发布签名授权，以及公开仓库卫生规范。
 
 ## 角色与职责
 
 | 角色 | 职责 |
 | --- | --- |
 | 贡献者 | 按 [CONTRIBUTING.zh-CN.md](CONTRIBUTING.zh-CN.md) 提交 Issue、RFC 提案、文档改进、测试与合并请求 |
-| 维护者（`@Orbit-Labs-AI/maintainers`） | 分诊 Issue、评审并批准合并请求、维护仓库规范、放行外部 Fork 的 CI 运行，以及处理私密安全报告 |
-| 代码所有者（`.github/CODEOWNERS`） | 对受保护路径提供必选批准，包括 `core/`、`modules/guard/`、`modules/member/`、`host/`、`.github/`、`install.sh`、`tools/pack.mjs`、`tools/sign.mjs`、`SECURITY*` 与 `GOVERNANCE*` |
-| 发布签名授权人 | 在本机钥匙串中持有离线 Ed25519 发布签名私钥、负责发布经核验版本的组织管理员 |
+| 项目创建者与首席维护者（`Haoyang Ye`，`@yhyfhgs`） | 负责项目方向决策、分诊 Issue、评审并批准合并请求、维护仓库规范、放行外部 Fork 的 CI 运行，以及处理私密安全报告 |
+| 代码所有者（`@yhyfhgs`，`.github/CODEOWNERS`） | 对受保护路径提供必选批准，包括 `core/`、`modules/guard/`、`modules/member/`、`host/`、`.github/`、`install.sh`、`tools/pack.mjs`、`tools/sign.mjs`、`SECURITY*` 与 `GOVERNANCE*` |
+| 发布签名授权人 | 在本机钥匙串中持有离线 Ed25519 发布签名私钥、负责发布经核验版本的 Haoyang Ye（`@yhyfhgs`）及获授权组织管理员 |
 
-维护者名单通过 `Orbit-Labs-AI` 的 GitHub 组织权限管理。增减维护者或代码所有者须经现有组织管理员批准。
+维护者与代码所有者名单由项目创建者 Haoyang Ye（`@yhyfhgs`）及现有组织管理员通过 `Orbit-Labs-AI` 组织权限管理。
 
 ## 决策与 RFC 流程
 
 1. **常规改动与缺陷修复：** 通过聚焦单一主题的合并请求直接提交至 `main`，附带测试并经维护者批准后合入。
 2. **破坏性变更、协议或架构提案（RFC）：** 任何修改通信协议（`Swarm-Version`）、破坏 CLI/HTTP 契约、提升 SQLite 架构版本下限（`PRAGMA user_version`）、在 `core/modules.mjs` 中增删注册模块，或改变信任与沙盒边界的改动，均须先使用 `.github/ISSUE_TEMPLATE/feature.yml` 提交 Issue 提案。
-3. **评审与共识：** 小型提案在维护者惰性共识及讨论收敛后推进。破坏性变更、安全边界改动、数据迁移以及治理条款修订必须获得 `@Orbit-Labs-AI/maintainers` 代码所有者的明确批准。
+3. **评审与共识：** 小型提案在维护者惰性共识及讨论收敛后推进。破坏性变更、安全边界改动、数据迁移以及治理条款修订必须获得代码所有者 `@yhyfhgs`（或 `.github/CODEOWNERS` 中指定的其他维护者）的明确批准。
 4. **高风险验证：** 涉及 `core/`、`modules/guard/`、`modules/member/`、`host/`、数据迁移、外部网络通信、凭据或发布打包与签名的改动，合入前必须经过独立评审（在自动化协作流程中须由与作者不同的另一模型家族验证）。
 
 ## 仓库权限与分支保护

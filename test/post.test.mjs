@@ -4,6 +4,7 @@ import { kernel, person, root, stop } from "./kernel.mjs";
 import { paired } from "./paired.mjs";
 import { addTask, move } from "../modules/task.mjs";
 import { post as sendMsg } from "../modules/message.mjs";
+import { voice } from "../core/mail.mjs";
 import { openZone } from "../modules/zone.mjs";
 import {
   end, expireSuccession, lineage, members, postRight, posts,
@@ -402,4 +403,81 @@ test("pure decideApprovals matches specification truth table across all 192 comb
       assert.equal(out.code, "right");
     }
   }
+});
+
+test("post.ended transfers only the ended post's unread role mail and never to its sender", async t => {
+  const hub = kernel(t);
+  openZone(hub, "core", {}, "user");
+  openZone(hub, "docs", {}, "user");
+  const sender = openSession(hub, "ada", { zone: "core", role: "build" });
+  const ben = openSession(hub, "ben", { zone: "core", role: "build" });
+  hub.tables.post.add({ session: "ben", zone: "docs", role: "build", state: "held", since: hub.now() });
+  const from = { name: sender.name, person: "user", trust: "swarm", zone: "core" };
+  const personal = hub.tx(() => sendMsg(hub, { type: "question", from, to: ["@ben"], zone: "core", text: "Personal for ben" })).id;
+  const coreMail = hub.tx(() => sendMsg(hub, { type: "question", from, to: ["@core/build"], zone: "core", text: "Core build mail" })).id;
+  const docsMail = hub.tx(() => sendMsg(hub, { type: "question", from, to: ["@docs/build"], zone: "docs", text: "Docs build mail" })).id;
+  hub.reactions.settle();
+  // Cora joins the docs role after the message, so she is an eligible substitute who does not have it yet.
+  openSession(hub, "cora", { zone: "docs", role: "build" });
+  hub.tx(() => hub.modules.post.end(hub, "ben", { post: "docs/build", now: true, why: "moved on" }));
+  hub.reactions.settle();
+  const receipts = id => hub.store.all("SELECT reader, via, instead FROM receipt WHERE message=? ORDER BY reader, instead", id);
+  assert.deepEqual(receipts(personal).map(x => [x.reader, x.instead]), [["ben", null]], "personal mail stays with ben");
+  assert.deepEqual(receipts(coreMail).map(x => [x.reader, x.instead]), [["ben", null]], "mail for a kept post stays with ben");
+  assert.deepEqual(hub.store.all("SELECT reader, via, instead FROM receipt WHERE message=? AND instead IS NOT NULL", docsMail)
+    .map(x => [x.reader, x.via, x.instead]), [["cora", "@docs/build", "ben"]], "only ended-post mail passes to its substitute");
+  assert.ok(!receipts(personal).some(x => x.reader === "ada") && !receipts(coreMail).some(x => x.reader === "ada") && !receipts(docsMail).some(x => x.reader === "ada"),
+    "the sender never receives its own message");
+  const unread = hub.store.all("SELECT message FROM unread WHERE reader='ben'").map(x => x.message);
+  assert.ok(unread.includes(personal) && unread.includes(coreMail) && !unread.includes(docsMail));
+  assert.equal(voice(hub, coreMail, "ben"), "ben", "voice on the kept post remains");
+  assert.equal(voice(hub, docsMail, "ben"), undefined, "voice leaves with the substituted receipt");
+  assert.equal(voice(hub, docsMail, "cora"), "ben", "the substitute carries the original reader's voice");
+});
+
+test("#36997 agent.leave --now and post expiry succeed on a sole draining or expired post without 403", async t => {
+  const h = kernel(t);
+  let now = 2_000_000;
+  h.now = () => now;
+  openZone(h, "core", {}, "user");
+  openZone(h, "secret", { isolated: true }, "user");
+
+  openSession(h, "drainer", { zone: "core", role: "build" });
+  const t1 = addTask(h, { id: "t-drain-1", zone: "core", title: "Bound work", state: "doing", owner: "drainer" }, "user");
+  const drain = await h.do("agent.leave", { words: ["@drainer", "core/build", "start drain"] });
+  assert.equal(drain.state, "leaving");
+  const forced = await h.do("agent.leave", { words: ["@drainer", "core/build", "force now"], options: { now: true } });
+  assert.equal(forced.state, "ended");
+  assert.equal(h.tables.task.get(t1.id).state, "ready");
+  assert.equal(h.tables.task.get(t1.id).owner, null);
+  const handover = h.tables.message.first("ORDER BY id DESC");
+  assert.match(handover.text, /handover/i);
+  assert.equal(handover.zone, null);
+
+  openSession(h, "exp-held", { zone: "core", role: "build" });
+  h.store.run("UPDATE post SET until=?, wake=? WHERE session='exp-held' AND zone='core'", now + 1000, now + 1000);
+  const t2 = addTask(h, { id: "t-exp-held", zone: "core", title: "Expiring held", state: "doing", owner: "exp-held" }, "user");
+
+  openSession(h, "exp-leaving", { zone: "core", role: "build" });
+  h.store.run("UPDATE post SET until=?, wake=? WHERE session='exp-leaving' AND zone='core'", now + 1000, now + 1000);
+  const t3 = addTask(h, { id: "t-exp-leaving", zone: "core", title: "Expiring leaving", state: "doing", owner: "exp-leaving" }, "user");
+  await h.do("agent.leave", { words: ["@exp-leaving", "core/build", "drain before expiry"] });
+
+  now += 2000;
+  for (const who of ["exp-held", "exp-leaving"]) {
+    const row = h.tables.post.first("WHERE session=? AND zone='core'", who);
+    h.tx(() => h.modules.post.due["post.expire"].run(h, row));
+    assert.equal(h.tables.post.first("WHERE session=? AND zone='core'", who).state, "ended");
+  }
+  assert.equal(h.tables.task.get(t2.id).state, "ready");
+  assert.equal(h.tables.task.get(t3.id).state, "ready");
+
+  openSession(h, "iso-drainer", { zone: "secret", role: "build", boundary: "secret" });
+  const tIso = addTask(h, { id: "t-iso-drain", zone: "secret", title: "Secret work", state: "doing", owner: "iso-drainer" }, "user");
+  const msgCountBefore = h.store.value("SELECT count(*) FROM message WHERE zone IS NULL");
+  await h.do("agent.leave", { words: ["@iso-drainer", "secret/build", "drain"] });
+  await h.do("agent.leave", { words: ["@iso-drainer", "secret/build", "force now"], options: { now: true } });
+  assert.equal(h.tables.task.get(tIso.id).state, "ready");
+  assert.equal(h.tables.session.get("iso-drainer").state, "closed");
+  assert.equal(h.store.value("SELECT count(*) FROM message WHERE zone IS NULL"), msgCountBefore, "isolated handover must never leak into a zone-less message");
 });

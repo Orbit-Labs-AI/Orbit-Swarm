@@ -43,7 +43,7 @@ function latest(hub, request, n, base) {
 
 function announce(hub, kind, { request, n, v, mark }, by, zone, extra) {
   hub.emit("point." + kind, { ref: `point/${request}/${n}`, zone, by, data: { request, n, v, mark, ...extra } });
-  hub.count("human.point." + (mark || "open"));
+  hub.count("human.point." + (mark || "open"), 1, { zone: zone ?? undefined });
 }
 
 export function seedPoints(hub, request, text, by, { startIndex = 0 } = {}) {
@@ -356,7 +356,7 @@ export function pointAccept(hub, request, pinned, caller, excluding = new Set())
       hub.store.run("UPDATE point SET accepted=? WHERE request=? AND n=? AND v=?", hub.now(), request, n, v);
       accepted.push({ n, v });
     }
-    if (accepted.length) hub.count("human.point.accepted", accepted.length);
+    if (accepted.length) hub.count("human.point.accepted", accepted.length, { zone: hub.tables.task?.get?.(request)?.zone ?? undefined });
     return accepted;
   });
 }

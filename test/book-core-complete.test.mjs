@@ -325,6 +325,46 @@ test("Book/Kernel: 4-tier event retention, detail 30d truncation, head monotonic
   assert.equal(store.value("SELECT count(*) FROM event WHERE kind='ret.ever'"), 1);
 });
 
+test("DELTA-05 real hub thin() recomputes bytes after ignorePrograms without shrinking budget and emits declared log.short with {n, days}", async t => {
+  const hub = kernel(t);
+  let now = Date.UTC(2027, 0, 15, 12, 0);
+  hub.now = () => now;
+  await hub.start();
+
+  // Part A: 120 expired large events pinned by a lagging active program reader push bytes over budget,
+  // but once ignorePrograms drops them, bytes are well below budget so thin budget must NOT shrink.
+  hub.tables.program.add({
+    name: "bot1", title: "Bot 1", person: "user", zones: ["core"], level: 1,
+    since: now, until: now + 600 * DAY, state: "open"
+  });
+  hub.commit(() => {
+    for (let i = 0; i < 120; i++) hub.emit("note", { ref: "r/old-" + i, by: "hub", text: "p".repeat(500) });
+  });
+  hub.store.run("INSERT OR REPLACE INTO reader(name,seq,at) VALUES ('program bot1', 0, ?)", now);
+  hub.reactions.settle();
+
+  now += 410 * DAY;
+  hub.store.run("UPDATE reader SET at=? WHERE name='program bot1'", now);
+  hub.setTo("logMost", 0.00003); // ~32 KB budget; 120 * 500B > 60 KB before drop, < 5 KB after drop
+  await thin(hub);
+  assert.equal(hub.store.value("SELECT made FROM reader WHERE name='thin budget'"), undefined,
+    "thin() must not shrink annual retention when ignorePrograms brings bytes under budget");
+  assert.equal(hub.store.value("SELECT count(*) FROM event WHERE kind='log.short'"), 0);
+
+  // Part B: Unexpired large events stay over budget -> real hub (with full MODULES) emits declared log.short cleanly
+  hub.commit(() => {
+    for (let i = 0; i < 120; i++) hub.emit("note", { ref: "r/fresh-" + i, by: "hub", text: "f".repeat(500) });
+  });
+  hub.reactions.settle();
+  await thin(hub);
+  assert.equal(hub.store.value("SELECT made FROM reader WHERE name='thin budget'"), 360);
+  const shortEvt = hub.events.first("WHERE kind='log.short' ORDER BY seq DESC");
+  assert.ok(shortEvt, "real hub must record log.short without throwing");
+  assert.equal(shortEvt.data.n, 360);
+  assert.equal(shortEvt.data.days, 360);
+  assert.match(shortEvt.text, /360 days/);
+});
+
 test("Book/Kernel: Clock separates monotonic durations from wall-clock deadlines across wall jump (>2s) and sleep (>5s)", async t => {
   const t0 = Date.UTC(2027, 0, 15, 10, 0, 0);
   const { hub, store, addNow, addMono } = makeHub(t, { clock: t0 });
@@ -1504,17 +1544,26 @@ test("Book/Machines: unknown security-critical column in aside fails closed with
   assert.ok(hub.read("tasks", { zone: "core" }).rows.some(r => r.id === t1.id));
 });
 
-test("DEFECT-F09 Book/Layers: core/keep.mjs must not import upward from surface/", {
-  skip: "Known product defect (F-09, core/keep.mjs:9,23): core/keep.mjs imports registerRoot/reportHubReady from ../surface/ violating downward-only layering in layers.md"
-}, () => {
+test("FIX F-09 Book/Layers: core/keep.mjs must not import upward from surface/", () => {
   const src = fs.readFileSync(path.resolve(import.meta.dirname, "../core/keep.mjs"), "utf8");
   assert.equal(/from\s+["']\.\.\/surface\//.test(src), false);
 });
 
-test("DEFECT-F12 Book/Guard: guardModel='on' requires owner (not other admin) and changing guardModelId resets mode to beside", {
-  skip: "Known product defect (F-12, modules/guard.mjs:13): guardModel lacks owner-only enforcement and model-version reset to beside per guard.md §请模型帮忙判断"
-}, async () => {
-  assert.fail("Pending fix for F-12");
+test("DEFECT-F12 Book/Guard: guardModel='on' requires owner (not other admin) and changing guardModelId resets mode to beside", async t => {
+  const hub = kernel(t);
+  await hub.start();
+  hub.tables.person.add({ id: "alice", title: "Alice", state: "open", by: "user", at: hub.now(), salt: "sa" });
+  hub.tables.granted.add({ person: "alice", zone: "*", level: 5, by: "user", at: hub.now() });
+  const admin = { name: "alice", person: "alice", role: "member", trust: "member", proof: "device" };
+  await assert.rejects(
+    () => act(hub, "set", { name: "guardModel", value: "on" }, admin),
+    err => (err.code ?? err.error) === "right"
+  );
+  await act(hub, "set", { name: "guardModel", value: "on" }, OWNER);
+  assert.equal(hub.setting("guardModel"), "on");
+  await act(hub, "set", { name: "guardModelId", value: "jev-1.17.0" }, OWNER);
+  assert.equal(hub.setting("guardModelId"), "jev-1.17.0");
+  assert.equal(hub.setting("guardModel"), "beside");
 });
 
 test("DEFECT-F15 Book/Rights: 403 right refusal in visible zone should include ready-to-run swarm member request command", {
@@ -1523,9 +1572,7 @@ test("DEFECT-F15 Book/Rights: 403 right refusal in visible zone should include r
   assert.fail("Pending fix for F-15");
 });
 
-test("DEFECT-NEW-01 Book/Guard: 7-day held-message expiry must mark hold case expired instead of rolling back due guard.case", {
-  skip: "Genuine product defect reported to @lead: modules/guard/cases.mjs:173 calls message keeper drop (modules/message/send.mjs:489) which throws 'that message cannot be withdrawn' when message expired first, rolling back hold->expired and sticking due guard.case"
-}, async t => {
+test("DEFECT-NEW-01 Book/Guard: 7-day held-message expiry must mark hold case expired instead of rolling back due guard.case", async t => {
   const hub = kernel(t);
   await hub.start();
   openZone(hub, "core", { title: "Core" });

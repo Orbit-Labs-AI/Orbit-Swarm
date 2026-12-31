@@ -1,0 +1,9 @@
+{
+  "board": "figure",
+  "id": "flow",
+  "format": 1,
+  "title": "Lead time",
+  "zh": "从提出到合入",
+  "about": "Median duration and stage shares of finished tasks.",
+  "differs": "Measures end-to-end task lead time."
+}

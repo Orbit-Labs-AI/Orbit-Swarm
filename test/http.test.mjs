@@ -6,6 +6,7 @@ import { stream, channel } from "../core/stream.mjs";
 import { openZone } from "../modules/zone.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import path from "node:path";
 import http from "node:http";
 import net from "node:net";
 import { EventEmitter, once } from "node:events";
@@ -378,4 +379,16 @@ test("S60 away.seen reaches the same person's open SSE stream live and never lea
   userOut.end();
   aliceOut.end();
   await shut();
+});
+
+test("F-09 Program serves core/refusals.mjs as /refusals.js and rewrites hub-words.js import for browsers", async () => {
+  const program = new Program(path.resolve(import.meta.dirname, "../web"));
+  const hubWords = await program.get("/hub-words.js");
+  const refusals = await program.get("/refusals.js");
+  assert.ok(hubWords && refusals);
+  const hubWordsText = hubWords.body.toString("utf8");
+  assert.ok(hubWordsText.includes('./refusals.js'), "browser bundle must import ./refusals.js");
+  assert.ok(!hubWordsText.includes('../core/refusals.mjs'), "browser bundle must not reference ../core/refusals.mjs");
+  assert.ok(program.scripts.includes("/refusals.js"), "/refusals.js must be reachable in app script graph");
+  assert.ok(program.staticAllowlist.includes(`/w/${program.version}/refusals.js`));
 });

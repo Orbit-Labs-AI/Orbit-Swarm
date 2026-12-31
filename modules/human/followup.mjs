@@ -67,7 +67,7 @@ export function noticeBack(hub, ref, question, caller) {
     post(hub, { from: { name: by, role: "user", zone: n.zone }, to: [n.by], zone: n.zone,
       kind: "question", urgent: true, text: `Follow-up on N${n.id} (${n.title}): ${text}` });
     announce(hub, "back", n, by, n.by);
-    hub.count("human.back");
+    hub.count("human.back", 1, { zone: n.zone ?? undefined });
     return { id: n.id, state: "back", pausedRemaining };
   });
 }
@@ -139,7 +139,7 @@ export function noticeSeen(hub, ids, caller) {
         ON CONFLICT(notice,person,end) DO UPDATE SET rev=excluded.rev, at=excluded.at`, n.id, person, end, n.rev, at);
       if (n.form === "read" && n.state === "open" && n.to.includes(person)) {
         save(hub, n, { seen: n.seen ?? at, state: "settled", settled: at, how: "seen" });
-        hub.count("human.settled.seen");
+        hub.count("human.settled.seen", 1, { zone: n.zone ?? undefined });
         hub.emit("notice.settled", { ref: "notice/" + n.id, zone: n.zone, by: person, data: { type: n.type, to: n.to, how: "seen", by: person } });
       } else if (n.seen == null) hub.tables.notice.set(n.id, { seen: at });
       marked.push({ id: n.id, rev: n.rev });

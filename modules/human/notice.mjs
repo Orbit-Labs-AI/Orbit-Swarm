@@ -142,7 +142,7 @@ export function expireOne(hub, n, why) {
     ...(n.type === "access" && { class: "access" }),
     data: { type: n.type, to: n.to, why }
   });
-  hub.count("human.gone");
+  hub.count("human.gone", 1, { zone: n.zone ?? undefined });
   return { id: n.id, state: "gone", why };
 }
 
@@ -204,7 +204,7 @@ export function computeMay(n, type, hub = null) {
 const details = ["options", "recommend", "because", "propose", "parts", "silence", "files", "link", "second",
   "ask", "prior", "pinnedPoints", "suggestStanding", "offlineNote", "checked", "repair"];
 const viewer = ({ person, name, owner }) => person ?? name ?? (owner ? "user" : undefined);
-const EMPTY_BLOCKS = Object.freeze({ now: 0, behind: 0, tasks: [] });
+const EMPTY_BLOCKS = Object.freeze({ now: 0, behind: 0, tasks: Object.freeze([]) });
 function project(hub, row, view, full = false, cache = null) {
   let type;
   if (cache) {

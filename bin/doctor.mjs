@@ -92,11 +92,26 @@ async function contents({ objectsDir, stateDir }, ms) {
     : answer("ok", checked ? `verified ${checked} object(s)` : "no stored objects to verify");
 }
 
-function backup({ stateDir, backupDir, now }) {
+function boardAgeHours({ stateDir, dbFile, now, firstEventAt }) {
+  const file = dbFile ?? path.join(stateDir, "board.db");
+  const stat = fs.statSync(file, { throwIfNoEntry: false });
+  if (!stat) return 0;
+  let oldest = stat.birthtimeMs > 0 ? Math.min(stat.birthtimeMs, stat.mtimeMs) : stat.mtimeMs;
+  if (Number.isFinite(firstEventAt) && firstEventAt > 0) oldest = Math.min(oldest, firstEventAt);
+  return Math.max(0, (now - oldest) / hour);
+}
+
+function backup(env) {
+  const { stateDir, backupDir, now, hubAlive, requireBackup } = env;
+  const maxAge = Number(env.setting?.("backupMaxAge") ?? env.backupMaxAge) || 26;
   const dir = backupDir ?? path.join(stateDir, "backups");
-  if (!fs.existsSync(dir)) return answer("ok", "no backups yet");
-  const entries = fs.readdirSync(dir).filter(f => !f.startsWith(".")).sort();
-  if (!entries.length) return answer("ok", "no backups yet");
+  const entries = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => !f.startsWith(".")).sort() : [];
+  if (!entries.length) {
+    const overdue = Boolean(requireBackup) || (Boolean(hubAlive) && boardAgeHours(env) >= maxAge);
+    return overdue
+      ? answer("look", "no backups found", "swarm server backup")
+      : answer("ok", "no backups yet");
+  }
   const last = entries.at(-1), full = path.join(dir, last);
   let stat;
   try { stat = fs.statSync(full); }
@@ -108,7 +123,7 @@ function backup({ stateDir, backupDir, now }) {
     if (!manifest?.tried?.ok) return answer("broken", `latest backup ${last} did not pass verification`);
   }
   const age = (now - stat.mtimeMs) / hour;
-  return answer(age > 26 ? "look" : "ok", `latest backup is ${Math.round(age)} h old${age > 26 ? " (> 26 h)" : ""}`);
+  return answer(age > maxAge ? "look" : "ok", `latest backup is ${Math.round(age)} h old${age > maxAge ? ` (> ${maxAge} h)` : ""}`);
 }
 
 function repositories({ repos = [], now }) {
@@ -511,7 +526,21 @@ export async function diagnose(paths, { agent, fix, port, containmentAvailable, 
   const current = ready[0].value;
   const boundRepos = Array.isArray(ready[2].value) ? ready[2].value.map(r => r.user_path).filter(Boolean) : [];
   const activeSessions = new Set((ready[3].value?.rows ?? []).filter(s => s.ended == null).map(s => s.name));
-  return await runDoctor({ ...options, offline: false, hubAlive: true, mode: current?.mode, repos: boundRepos,
+  const backupWatch = current?.housekeeping?.watches?.find(w => w.name === "backup");
+  let firstEventAt = null;
+  if (fs.existsSync(boardDb)) {
+    try {
+      const db = new DatabaseSync(boardDb, { readOnly: true, timeout: 0 });
+      try {
+        const row = db.prepare("SELECT min(at) AS at FROM event WHERE at > 0").get();
+        if (Number.isFinite(row?.at) && row.at > 0) firstEventAt = row.at;
+      } finally { db.close(); }
+    } catch { /* ignore unreadable or minimal schema */ }
+  }
+  const requireBackup = Boolean(
+    current?.backup?.tried || (current?.up ?? 0) >= 26 * 3600 || backupWatch?.overdue || (backupWatch?.fails ?? 0) > 0
+  );
+  return await runDoctor({ ...options, offline: false, hubAlive: true, requireBackup, firstEventAt, mode: current?.mode, repos: boundRepos,
     deadlineMs: Math.max(0, deadline - performance.now()),
     probeHub: async () => ({ ok: true, version: (await health).version, rest: current.mode === "rest" }),
     checkLeftovers: async () => {
@@ -588,6 +617,7 @@ function zhDoctorSay(raw) {
     [/^no stored objects to verify$/, "暂无已存对象需要校验"],
     [/^verified (\d+) object\(s\)$/, "已校验 $1 个对象"],
     [/^no backups yet$/, "尚未生成备份（可运行 swarm server backup）"],
+    [/^no backups found$/, "尚未生成备份（可运行 swarm server backup）"],
     [/^latest backup (.+) is unreadable: (.+)$/, (_, name, why) => `最近一次备份 ${name} 无法读取：${why}`],
     [/^latest backup (.+) is corrupt: (.+)$/, (_, name, why) => `最近一次备份 ${name} 已损坏：${why}`],
     [/^latest backup (.+) did not pass verification$/, (_, name) => `最近一次备份 ${name} 未通过校验`],

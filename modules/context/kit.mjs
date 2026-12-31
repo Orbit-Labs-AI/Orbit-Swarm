@@ -5,7 +5,7 @@ import { trialResults } from "./skill.mjs";
 import { hash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { guide as sourceOf, skills } from "../../surface/guides.mjs";
+import { guide as sourceOf, skills } from "../../core/guides.mjs";
 import { AGENTS, guide } from "../../core/paths.mjs";
 import { compile } from "../../core/rule.mjs";
 import { KIT_PROMPT_MAX, KIT_SKILL_DESC_MAX, KIT_SKILL_INDEX_MAX, promptSize, serverDigest, serverSecrets, skillIndexSize, validateKitSizes } from "../../harness/kit.mjs";

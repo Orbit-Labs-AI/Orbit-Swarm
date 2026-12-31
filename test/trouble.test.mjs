@@ -955,3 +955,20 @@ test("#36951 repair notices normalize steps to objects, keep bilingual metadata,
   assert.match(leadFull.repair.whyZh, /负责人无法重新上线/);
   assert.equal(leadFull.steps[0].en, "Unread messages will pass to the new lead.");
 });
+
+test("S107 manual trouble retry keeps the provider Retry-After floor", async t => {
+  const { hub } = terminal(t);
+  person(hub, "Astra", { state: "waiting", zone: "core" });
+  const recover = t.mock.method(hub.modules.session, "recover", () => {});
+  const until = hub.now() + 120000;
+  const { trouble } = hub.emit("session.waiting", { level: 2, ref: "session/Astra", zone: "core", text: "Service is rate limiting", class: "provider", code: "overloaded", data: { until, sent: "no" } });
+  hub.reactions.settle();
+  assert.equal(hub.tables.trouble.get(trouble).state, "retrying");
+  await hub.do("trouble.retry", { words: [String(trouble)] });
+  const row = hub.tables.trouble.get(trouble);
+  assert.equal(row.state, "retrying");
+  assert.ok(row.due >= until, "manual retry must not move due before the provider floor");
+  assert.equal(hub.dueAt("trouble " + trouble), row.due);
+  assert.equal(recover.mock.callCount(), 0, "no early session recovery");
+});
+

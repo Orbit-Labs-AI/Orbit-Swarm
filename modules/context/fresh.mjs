@@ -1,4 +1,5 @@
 import { chiefOf, leadOf, participant } from "../../core/address.mjs";
+import { problemOf } from "../../core/answer.mjs";
 import { through } from "../../core/window.mjs";
 import { scan } from "../../core/guard.mjs";
 import { posix } from "node:path";
@@ -45,6 +46,15 @@ const ref = row => "artifact/" + row.id;
 const placeOf = (hub, zone) => hub.live.helm?.writer?.(zone ?? "", hub.ledger?.vector()) ?? hub.ledger?.writer("artifact", { zone: zone ?? null }) ?? hub.ledger?.id ?? "here";
 const repoOf = (hub, zone) => hub.modules.zone.chain(zone).reverse().map(id => hub.tables.zone.get(id)?.project?.repo).find(Boolean);
 
+const rateNotice = Symbol("orbit.context.rateNotice");
+
+export function sendRateNotice(hub, error) {
+  const notify = error?.[rateNotice];
+  if (!notify || hub.store?.inTransaction) return;
+  delete error[rateNotice];
+  try { notify(); } catch { /* ignore notification failures */ }
+}
+
 export function charge(hub, entry, actor, kind, { before, after, why } = {}) {
   const created = kind === "create", author = created ? actor.name
     : hub.store.value('SELECT "by" FROM version WHERE entry=? ORDER BY n LIMIT 1', entry.id);
@@ -53,7 +63,17 @@ export function charge(hub, entry, actor, kind, { before, after, why } = {}) {
     const limit = created ? 60 : 30;
     const n = hub.store.value("SELECT count(*) FROM file_action WHERE actor=? AND charged=? AND at>?", actor.name,
       created ? "new" : "other", hub.now() - 10 * minute);
-    if (n >= limit) fail("at most " + limit + (created ? " new entries" : " changes to others' entries") + " in ten minutes; ask your coordinator");
+    if (n >= limit) {
+      const err = problemOf("much", "at most " + limit + (created ? " new entries" : " changes to others' entries") + " in ten minutes; ask your coordinator");
+      const chief = entry.zone ? chiefOf(hub, entry.zone) : leadOf(hub);
+      if (chief?.name && chief.name !== actor.name && hub.modules.message?.tell) {
+        const text = hub.setting("userLanguage") === "zh"
+          ? `${actor.name} 在 10 分钟内达到资料库限额（${limit} 次${created ? "新建" : "修改他人条目"}），请核对。`
+          : `${actor.name} hit the 10-minute library limit (${limit} ${created ? "new entries" : "changes to others' entries"}).`;
+        err[rateNotice] = () => hub.modules.message.tell(hub, chief.name, text, { zone: entry.zone });
+      }
+      throw err;
+    }
   }
   hub.tables.file_action.add({ entry: entry.id, zone: entry.zone, actor: actor.name, kind, before, after, why, at: hub.now(),
     charged: counts ? created ? "new" : "other" : null });
@@ -247,7 +267,8 @@ export function change(hub, args, caller) {
     requireChange(hub, entry, caller);
     return changeType(hub, entry, type, caller, result => Object.keys(rest).length ? change(hub, { what, ...rest }, { ...caller, commit: undefined }) : result);
   }
-  return (caller.commit ?? (fn => hub.tx(fn)))(() => {
+  try {
+    return (caller.commit ?? (fn => hub.tx(fn)))(() => {
     const entries = targets(hub, key, caller), results = [];
     for (const a of entries) {
       requireChange(hub, a, caller);
@@ -280,6 +301,10 @@ export function change(hub, args, caller) {
     }
     return results;
   });
+  } catch (error) {
+    sendRateNotice(hub, error);
+    throw error;
+  }
 }
 
 const pending = (hub, a) => hub.store.value("SELECT 1 FROM version WHERE entry=? AND state='beside'", a.id);
@@ -289,17 +314,22 @@ const needed = (hub, a) => hub.store.value(
   || hub.store.value("SELECT 1 FROM kit_use WHERE entry=?", a.id);
 
 export function drop(hub, { what, why, anyway }, caller) {
-  return hub.tx(() => targets(hub, address(what, caller.zone), caller).map(a => {
-    requireChange(hub, a, caller);
-    if (!why?.trim()) fail("say why the file goes");
-    if (pending(hub, a)) fail("settle pending changes before dropping this file");
-    if (!anyway && needed(hub, a))
-      fail("an entry or kit still needs this file");
-    charge(hub, a, caller, "drop", { before: where(a), why });
-    hub.tables.artifact.set(a.id, { gone: hub.now(), due: null });
-    hub.emit("context.dropped", { zone: a.zone, ref: ref(a), by: caller.name, data: { path: where(a), why } });
-    return { id: a.id, path: where(a), dropped: true };
-  }));
+  try {
+    return hub.tx(() => targets(hub, address(what, caller.zone), caller).map(a => {
+      requireChange(hub, a, caller);
+      if (!why?.trim()) fail("say why the file goes");
+      if (pending(hub, a)) fail("settle pending changes before dropping this file");
+      if (!anyway && needed(hub, a))
+        fail("an entry or kit still needs this file");
+      charge(hub, a, caller, "drop", { before: where(a), why });
+      hub.tables.artifact.set(a.id, { gone: hub.now(), due: null });
+      hub.emit("context.dropped", { zone: a.zone, ref: ref(a), by: caller.name, data: { path: where(a), why } });
+      return { id: a.id, path: where(a), dropped: true };
+    }));
+  } catch (error) {
+    sendRateNotice(hub, error);
+    throw error;
+  }
 }
 
 export async function release(hub, { what, to, why }, caller) {

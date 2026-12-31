@@ -131,7 +131,7 @@ export function watchHealth(hub, zone) {
   if (wake === prior?.wake && signature === prior?.signature) return;
   table.put({ zone, wake, signature });
   if (!signature || signature === prior?.signature) return;
-  hub.count("zone.unhealthy");
+  hub.count("zone.unhealthy", 1, { zone });
   hub.emit("zone.unhealthy", { ref: "zone/" + zone, zone, by: "hub", level: 1,
     data: { zone, kinds, ratio: agents.ratio, agents: agents.total, backlog: backlog.unanswered + backlog.beside } });
 }

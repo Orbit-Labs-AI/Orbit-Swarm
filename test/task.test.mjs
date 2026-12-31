@@ -39,7 +39,10 @@ test("a failed task returns with its reason and no stale tester; the third retur
   await assert.rejects(hub.do("task.hand", { words: [id] }, author), /held/);
   const [issue] = hub.read("troubles", { class: "test" }).rows;
   assert.equal(issue.task, id);
-  assert.deepEqual(startable(hub).map(t => [t.id, t.kind, t.priority]), [[issue.helper, "fix", 0]]);
+  assert.equal(issue.code, "tries.used");
+  assert.equal(issue.state, "helped");
+  assert.equal(hub.tables.trouble.get(issue.id).due, null);
+  assert.deepEqual(startable(hub), []);
 });
 
 test("a personal choice stays readable and only settlement releases the waiting task", t => {

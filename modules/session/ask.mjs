@@ -202,8 +202,23 @@ export function answer(hub, name, id, choice, caller, send, { why, permit } = {}
       choice, caller.name, at, permit ?? null, name, s.shift, id);
     send({ do: "answer", id: JSON.parse(row.native), choice: choice === "no" ? "no" : "once", why });
     const next = pending(hub, name, s.shift)[0] ?? null;
-    hub.emit(choice === "no" ? "session.refused" : "session.allowed", { ref: "session/" + name, zone: s.zone,
-      by: caller.name, data: { who: name, ask: id, what: "permission", for: choice, permit } });
+    if (choice === "no") {
+      const now = hub.now();
+      const prior = hub.store.value(
+        "SELECT count(*) FROM event WHERE kind='session.refused' AND ref=? AND at>=?",
+        "session/" + name, now - 600_000
+      ) ?? 0;
+      const hitDenied = prior + 1 >= 5;
+      hub.emit("session.refused", {
+        ref: "session/" + name, zone: s.zone, by: caller.name,
+        ...(hitDenied && { level: 2, class: "refusal", code: "denied", thing: "session/" + name,
+          text: `Session ${name} was denied permissions ${prior + 1} times within 10 minutes.` }),
+        data: { who: name, ask: id, what: "permission", for: choice, permit, ...(hitDenied && { count: prior + 1, code: "denied" }) }
+      });
+    } else {
+      hub.emit("session.allowed", { ref: "session/" + name, zone: s.zone,
+        by: caller.name, data: { who: name, ask: id, what: "permission", for: choice, permit } });
+    }
     return { id, permit, next };
   });
 }

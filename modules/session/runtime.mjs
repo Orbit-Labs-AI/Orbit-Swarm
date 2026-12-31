@@ -320,7 +320,20 @@ async function prepare(hub, s, row, signal) {
     })();
     const plan = await hub.modules.env.make(hub, { session: { ...s, dir: folder }, shift: row, cwd: here, door, lease, kit, store: placeObjects, write: app.write }, signal);
     const host = hub.live.serverHost ??= createServerHost(hub);
-    await host.startForShift({ session: s.name, shift: row.n, zone: s.zone, person: s.person, cwd: here, servers: kit.bridged });
+    try {
+      await host.startForShift({ session: s.name, shift: row.n, zone: s.zone, person: s.person, cwd: here, servers: kit.bridged });
+    } catch (kitError) {
+      const kitName = kit.bridged?.[0]?.name ?? s.harness;
+      try {
+        hub.emit("session.failed", {
+          ref: "session/" + s.name, zone: s.zone, by: "hub", level: 3,
+          class: "crash", code: "kit.broken", thing: "kit/" + kitName,
+          text: `Kit component ${kitName} failed to start for ${s.name}: ${mask(kitError.message || String(kitError))}`,
+          data: { who: s.name, kit: kitName, code: "kit.broken" }
+        });
+      } catch {}
+      throw kitError;
+    }
     return { cwd: plan.cwd, folder, kit, door, lease, limits: { ...limits, ...app.options }, program: app.program,
       wrap: plan.wrap, env: { ...env, ...plan.vars, ...app.env, ...modelEnv } };
   } catch (error) {
@@ -376,12 +389,48 @@ export function report(hub, s, r, row) {
   if (r.ask !== undefined) fields.ask = r.ask;
   if (r.ended || r.final) fields.ask = null;
   if (r.ended?.how === "done" && !r.faults.length) {
-    fields.noted = { ...s.noted, failures: 0, until: null };
+    const emptyTurn = !(r.said && r.said.trim()) && !r.step?.text;
+    const emptyAnswers = emptyTurn ? (s.noted?.emptyAnswers ?? 0) + 1 : 0;
+    fields.noted = { ...s.noted, failures: 0, until: null, emptyAnswers };
     fields.why = null;
     if (!row.request?.trial) hub.count("turn.done", 1, { zone: s.zone });
     if (s.task) hub.modules.task?.clearStartFailures?.(hub, s.task);
+    if (!row.request?.trial && emptyAnswers >= 2) {
+      const machine = s.machine ?? localMachine(hub);
+      hub.emit("session.waiting", {
+        ref: "session/" + s.name, zone: s.zone, by: "hub", level: 2,
+        class: "provider", code: "answer.empty", thing: `provider/${s.harness}@${machine}`,
+        text: `${s.name} received ${emptyAnswers} consecutive empty turns from ${s.harness}.`,
+        data: { who: s.name, harness: s.harness, emptyAnswers, code: "answer.empty" }
+      });
+    }
+  } else if (r.ended?.how === "refused") {
+    if (!row.request?.trial) hub.count("turn.failed", 1, { zone: s.zone });
+    hub.emit("session.refused", {
+      ref: "session/" + s.name, zone: s.zone, by: s.name, level: 2,
+      class: "refusal", code: "declined", thing: "session/" + s.name,
+      text: r.ended.text ? mask(r.ended.text) : `Model declined the request for ${s.name}.`,
+      data: { who: s.name, harness: s.harness, model: s.model, code: "declined" }
+    });
   } else if (!row.request?.trial && (r.ended?.how === "fault" || r.faults.length > 0)) {
     hub.count("turn.failed", 1, { zone: s.zone });
+  }
+  if (!row.request?.trial && r.odd > 0) {
+    const tracker = (hub.live.harnessLines ??= new Map());
+    const stat = tracker.get(s.harness) ?? { odd: 0, total: 0, reported: false };
+    stat.odd += r.odd;
+    stat.total += r.odd + r.turns + (r.said ? 1 : 0) + (r.step ? 1 : 0) + r.states.length + r.faults.length;
+    tracker.set(s.harness, stat);
+    if (stat.total >= 20 && stat.odd / stat.total > 0.01 && !stat.reported) {
+      stat.reported = true;
+      const machine = s.machine ?? localMachine(hub);
+      hub.emit("session.waiting", {
+        ref: "session/" + s.name, zone: s.zone, by: "hub", level: 3,
+        class: "provider", code: "format.new", thing: `harness/${s.harness}@${machine}`,
+        text: `Harness ${s.harness} emitted ${stat.odd} unrecognized lines out of ${stat.total} (>1%).`,
+        data: { who: s.name, harness: s.harness, odd: stat.odd, total: stat.total, code: "format.new" }
+      });
+    }
   }
   if (r.said) fields.facts = { ...s.facts, said: mask(r.said).slice(-2000) };
   if (r.faults.length) {
@@ -617,10 +666,11 @@ async function release(hub, row) {
     hub.emit("session.gone", { ref: "session/" + s.name, zone: s.zone, data: { who: s.name } });
     return;
   }
-  if (row.why === "handover" || pendingSuccessor) {
+  if (pendingSuccessor) {
     hub.modules.session.handoff(hub, s.name);
     return;
   }
+  if (row.why === "handover" && !s.noted?.pendingGo) return;
   if (s.noted?.pendingGo && !s.ended && !s.held && !s.after) {
     const { text, more } = s.noted.pendingGo;
     hub.tables.session.set(s.name, { noted: { ...s.noted, pendingGo: null } });
@@ -634,6 +684,7 @@ async function release(hub, row) {
       hub.after(() => { try { hub.modules.session.go(hub, s.name, "T" + work.number + " was released. Continue from where you stopped."); } catch {} });
     }
   }
+  if (!row.request?.trial) checkMemoryKill(hub, s, row);
   if (s.state === "lost" && !row.request?.trial && s.noted?.pendingRecover) {
     const { pendingRecover: _pr, ...noted } = s.noted;
     hub.tables.session.set(s.name, { noted });
@@ -674,6 +725,36 @@ function handleAllowanceFault(hub, name, until) {
     } catch {}
   }
   armAllowanceRetry(hub, name, until);
+}
+
+export function checkMemoryKill(hub, s, row) {
+  if (!hub || !s || !row || hub.closing || hub.store?.readOnly || hub.rest) return null;
+  const isSigkill = row.code === 137 || row.code === -9 || row.signal === "SIGKILL" || /SIGKILL|signal\s+9/i.test(String(row.why ?? ""));
+  if (!isSigkill) return null;
+  const latest = hub.store.get("SELECT free, memory, pressure FROM sample WHERE machine='here' ORDER BY at DESC LIMIT 1");
+  const underPressure = Boolean(hub.live.machine?.memory) || (latest && ((latest.pressure ?? 1) > 1 || (latest.memory > 0 && latest.free / latest.memory < 0.2)));
+  if (!underPressure) return null;
+  return hub.emit("session.lost", {
+    ref: "session/" + s.name, zone: s.zone, by: "hub", level: 2,
+    class: "crash", code: "killed.memory", thing: "session/" + s.name,
+    text: `Session ${s.name} was killed by SIGKILL under memory pressure.`,
+    data: { who: s.name, code: "killed.memory", exitCode: row.code ?? null, pressure: latest?.pressure ?? null }
+  });
+}
+
+export function checkStreamSlow(hub, s, { firstByteMs = 0, silentMs = 0 } = {}) {
+  if (!hub || !s || hub.closing || hub.store?.readOnly || hub.rest) return null;
+  if (firstByteMs < 120_000 && silentMs < 60_000) return null;
+  const machine = s.machine ?? localMachine(hub);
+  const thing = `provider/${s.harness}@${machine}`;
+  return hub.emit("session.waiting", {
+    ref: "session/" + s.name, zone: s.zone, by: "hub", level: 2,
+    class: "provider", code: "slow", thing,
+    text: firstByteMs >= 120_000
+      ? `Provider ${s.harness} gave no first token for ${Math.round(firstByteMs / 1000)} s.`
+      : `Provider ${s.harness} stream went silent for ${Math.round(silentMs / 1000)} s.`,
+    data: { who: s.name, harness: s.harness, firstByteMs, silentMs, code: "slow" }
+  });
 }
 
 export function runtime(hub) {

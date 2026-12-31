@@ -117,6 +117,6 @@ export async function trial(hub, type, window, { now = () => performance.now(), 
     }
     if (++seen % 32 === 0) await pause();
   }
-  hub.count?.("type.tried");
+  hub.count?.("type.tried", 1, { zone: type?.scope || undefined });
   return result;
 }

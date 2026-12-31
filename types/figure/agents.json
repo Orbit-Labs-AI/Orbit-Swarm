@@ -1,0 +1,9 @@
+{
+  "board": "figure",
+  "id": "agents",
+  "format": 1,
+  "title": "Agents",
+  "zh": "Agent",
+  "about": "Time agents spend working, waiting, blocked or idle.",
+  "differs": "Tracks agent time allocation."
+}

@@ -71,7 +71,22 @@ export function projectWindow(hub, row, now = hub.now()) {
     slope = shortWin ? 1 / 2_000_000 : 1 / 10_000_000;
   }
   const used = Math.min(1, Math.max(row.used, row.used + tokens * slope));
-  return { ...row, used, observedUsed: row.used, estimated: true };
+  let projectedTrail = trail;
+  if (used > row.used) {
+    const hasRecent = trail.some(([at]) => now - at < 1.5 * HOUR && now - at > 0.25 * HOUR);
+    if (hasRecent) {
+      projectedTrail = [...trail, [now, used]];
+    } else {
+      const anchor = Math.max(row.at, now - (1.5 * HOUR - MINUTE));
+      const anchorTokens = anchor > row.at ? usageTokensBetween(hub, row.account, row.at, anchor) : 0;
+      const rawAnchorUsed = Math.min(used, Math.max(row.used, row.used + anchorTokens * slope));
+      const anchorUsed = rawAnchorUsed < used
+        ? rawAnchorUsed
+        : row.used + (used - row.used) * ((anchor - row.at) / Math.max(1, now - row.at));
+      projectedTrail = [...trail, [anchor, anchorUsed], [now, used]];
+    }
+  }
+  return { ...row, used, observedUsed: row.used, trail: projectedTrail, estimated: true };
 }
 
 /** When a window will be used up if it goes on like in the last hour and a half; nothing when it is renewed before. */
@@ -95,7 +110,13 @@ export function noted(hub, account, windows, at = hub.now()) {
         ref: "account/" + account, by: "hub", level: resets && step === steps.at(-1) ? 2 : 1,
         data: { service: serviceOf(account), until: resets, percent: Math.round(used * 100), window }
       });
-      if (used < 1) hub.modules.learn.shortage(hub, account, resets, forecast({ used, resets, trail }, at));
+      if (used < 1) {
+        const projected = forecast({ used, resets, trail }, at);
+        hub.modules.learn.shortage(hub, account, resets, projected);
+        if (projected && resets && projected < resets - 30 * MINUTE) {
+          checkAllowanceBurn(hub, account, { used, resets, projected, window }, at);
+        }
+      }
       if (used >= 1) empty(hub, account, resets);
       else if (renewed || (known?.used ?? 0) >= 1) back(hub, account);
     }
@@ -111,8 +132,38 @@ function empty(hub, account, until, s) {
   if (known?.until === until) return;
   hub.store.run("INSERT INTO outage (account, since, until) VALUES (?,?,?) ON CONFLICT(account) DO UPDATE SET until = excluded.until", account, hub.now(), until);
   hub.emit("limit.empty", { ref: "account/" + account, by: "hub", level: 2, zone: s?.zone,
-    data: { service: serviceOf(account), at: clock(until, hub.now()), until, session: s?.name, task: s?.task } });
+    class: "allowance", code: "empty",
+    data: { service: serviceOf(account), at: clock(until, hub.now()), until, session: s?.name, task: s?.task, code: "empty" } });
 }
+export function checkAllowanceBurn(hub, account, { used, resets, projected, window } = {}, now = hub.now()) {
+  if (!hub.store || !hub.store.value("SELECT 1 FROM sqlite_master WHERE type='table' AND name='usage'")) return null;
+  const from = now - 90 * MINUTE;
+  const startHour = Math.floor(from / HOUR) * HOUR;
+  const rows = hub.store.all(
+    `SELECT session, zone, sum(coalesce(input,0) + coalesce(output,0) + coalesce(read,0) + coalesce(write,0)) AS tokens
+     FROM usage WHERE account = ? AND hour >= ? AND session IS NOT NULL AND session != ''
+     GROUP BY session ORDER BY tokens DESC`,
+    account, startHour
+  );
+  const total = rows.reduce((sum, r) => sum + (r.tokens ?? 0), 0);
+  if (total <= 0 || !rows.length) return null;
+  const top = rows[0];
+  const share = top.tokens / total;
+  if (share <= 0.5) return null;
+  const thing = "account/" + account;
+  const recent = hub.store.value(
+    "SELECT 1 FROM event WHERE kind='limit.low' AND code='burning' AND thing=? AND at>? LIMIT 1",
+    thing, now - 30 * MINUTE
+  );
+  if (recent) return null;
+  return hub.emit("limit.low", {
+    ref: thing, zone: top.zone ?? null, by: "hub", level: 2,
+    class: "allowance", code: "burning", thing,
+    text: `Account ${account} is burning allowance quickly: ${top.session} accounts for ${Math.round(share * 100)}% of recent usage.`,
+    data: { account, session: top.session, share: Number(share.toFixed(2)), used, projected, resets, window, code: "burning" }
+  });
+}
+
 function back(hub, account) {
   const changed = hub.store.run("DELETE FROM outage WHERE account = ?", account).changes;
   hub.emit("limit.back", { ref: "account/" + account, by: "hub", level: 1, data: { service: serviceOf(account), renewed: !!changed } });

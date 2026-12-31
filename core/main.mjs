@@ -233,7 +233,22 @@ export async function begin({
   const page = port === null ? undefined : pageServer(hub, { program: new Program(web), owner: true });
   if (page) {
     opening.defer(page.shut);
-    await once(page.server.listen(port, "127.0.0.1"), "listening");
+    try {
+      await once(page.server.listen(port, "127.0.0.1"), "listening");
+    } catch (error) {
+      if (error?.code === "EADDRINUSE" && !readOnly && !hub.closing) {
+        const machine = hub.ledger?.id ?? "here";
+        try {
+          hub.emit("machine.port.taken", {
+            ref: "machine/" + machine, by: "hub", level: 3, class: "machine", code: "port.taken",
+            thing: "machine/" + machine,
+            text: `Port ${port} is already in use on ${machine}.`,
+            data: { port, code: "port.taken" }
+          });
+        } catch {}
+      }
+      throw error;
+    }
     hub.live.port = page.server.address()?.port ?? null;
   }
 
@@ -281,13 +296,16 @@ export async function begin({
         data: { after: "start", mode, expectedBoard: hw.expected, actualBoard: hw.actual }
       });
     } else if (hw.status === "gap") {
+      const machine = hub.ledger?.id ?? "here";
       hub.emit("hub.started", {
         by: "hub",
-        ref: "machine/server",
-        level: 2,
+        ref: "machine/" + machine,
+        level: 3,
         class: "data",
+        code: "disk.lies",
+        thing: "store/" + machine,
         text: `durable sequence (${hw.actual}) is behind last heartbeat (${hw.expected}) by ${hw.missing}`,
-        data: { after: "crash", mode, gap: hw.missing }
+        data: { after: "crash", mode, gap: hw.missing, durableSeq: hw.actual, heartbeatSeq: hw.expected, code: "disk.lies" }
       });
     } else {
       const { priorStarted, savedAlive, lastEventAt } = preStart;

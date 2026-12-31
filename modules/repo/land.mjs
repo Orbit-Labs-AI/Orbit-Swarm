@@ -43,7 +43,7 @@ export async function assemble(store, tip, units, { policy, ssh } = {}) {
         await scan(store, { base: commit, commit: part.commit }, { ...policy, areas: item.areas, ref: "task/" + item.task, reviewed: [item] });
       } catch (error) {
         if (error.code !== "content") throw error;
-        failure = { why: "gate_blocked", detail: error.message };
+        failure = { why: "gate_blocked", detail: error.message, secretLeak: Boolean(error.secretLeak), file: error.file ?? null, pushed: Boolean(error.pushed) };
         break;
       }
       joined.push({ ...item, prefix_commit: part.commit, prefix_tree: part.tree, landed_base: commit, files: part.files });
@@ -108,8 +108,8 @@ async function publish(store, row, io) {
   if (!facts?.tip || facts.status === "unknown") return row;
   if (facts.tip === row.tip && facts.status === "absent") {
     if (row.protected && (!facts.strict || !facts.gated)) return { ...row, state: "held", why: "Exact candidate protection required" };
-    if (!await io.valid(row)) return { ...row, state: "superseded" };
     if (io.halted?.()) return { ...row, paused: true };
+    if (!await io.valid(row)) return { ...row, state: "superseded" };
     await io.push(row);
     facts = await io.remote(row);
   }

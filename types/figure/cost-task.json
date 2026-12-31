@@ -1,0 +1,9 @@
+{
+  "board": "figure",
+  "id": "cost-task",
+  "format": 1,
+  "title": "Cost per task",
+  "zh": "单任务花费",
+  "about": "Average spend per accepted task.",
+  "differs": "Measures cost divided by accepted tasks."
+}

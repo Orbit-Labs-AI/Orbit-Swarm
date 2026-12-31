@@ -142,6 +142,67 @@ function substituteVia(hub, via, next) {
   return next.zone && next.role ? "@" + next.zone + "/" + next.role : "@" + next.name;
 }
 
+const postAddress = (zone, role) => zone ? "@" + zone + "/" + role : "@" + role;
+
+function unreadReceipts(hub, name) {
+  const names = lineage(hub, name);
+  if (!names.length) return [];
+  const rows = hub.tables.message.all(`JOIN unread u ON u.message=message.id
+    WHERE u.reader IN (${names.map(() => "?").join(",")}) ORDER BY at,machine,id`, ...names);
+  const seen = new Set(), out = [];
+  for (const row of rows) {
+    const key = row.id + "|" + row.reader;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(row);
+  }
+  return out;
+}
+
+function roleAddress(hub, via) {
+  const raw = String(via ?? "").replace(/^@/, "");
+  const at = raw.indexOf("/");
+  if (at < 1) return null;
+  const place = raw.slice(0, at), role = raw.slice(at + 1);
+  if (!place || !role || role === "*" || raw.startsWith("here/")) return null;
+  if (place !== "*" && hub.tables.person?.get(place)) return null;
+  return { place, role, address: "@" + raw };
+}
+
+function knownReaders(hub, id) {
+  return new Set(hub.store.all("SELECT reader FROM receipt WHERE message=?", id).map(r => r.reader));
+}
+
+function postSince(hub, name, { zone, role }) {
+  const now = hub.now();
+  const row = zone
+    ? hub.tables.post.first("WHERE session=? AND role=? AND state='held' AND (until IS NULL OR until>?) AND (zone=? OR substr(zone,1,?)=?) ORDER BY since,zone",
+      name, role, now, zone, zone.length + 1, zone + ".")
+    : hub.tables.post.first("WHERE session=? AND role=? AND state='held' AND (until IS NULL OR until>?) AND zone='' ORDER BY since", name, role, now);
+  return row?.since;
+}
+
+function roleHolders(hub, address, { known, sender, oldName, zone, role, requirePost = false }) {
+  const found = [];
+  for (const reader of readers(hub, address, { name: "hub", role: "hub" })) {
+    if (reader.fallback || reader.name === sender || reader.name === oldName || known.has(reader.name)) continue;
+    const session = hub.tables.session.get(reader.name);
+    if (!session || session.ended != null || session.after) continue;
+    const since = role && zone != null ? postSince(hub, session.name, { zone, role }) : undefined;
+    if (requirePost && since == null) continue;
+    found.push({ session, since: since ?? session.since, via: reader.via });
+  }
+  found.sort((a, b) => a.since - b.since || a.session.name.localeCompare(b.session.name));
+  return found;
+}
+
+function transfer(hub, row, { via, next, peer }) {
+  if (!next || next.name === row.sender || next.name === row.reader) return;
+  const known = knownReaders(hub, row.id);
+  if (known.has(next.name) || !canReceive(hub, next.name, row.zone, row.files)) return;
+  issue(hub, row.id, [{ name: next.name, via: peer ? via : substituteVia(hub, via, next), instead: row.reader }]);
+}
+
 export function pass(hub, event) {
   const name = event.data?.who ?? event.ref?.split("/").slice(1).join("/") ?? event;
   const session = hub.tables.session.get(name);
@@ -150,16 +211,61 @@ export function pass(hub, event) {
   if (!session && name !== "@lead") return;
   const fallback = session ? heir(hub, session) : leadOf(hub);
   hub.tx(() => {
-    for (const row of waiting(hub, name, true, true)) {
+    for (const row of unreadReceipts(hub, name)) {
       if (!atHome(hub, row)) continue;
-      const { via } = hub.store.get("SELECT via FROM receipt WHERE message=? AND reader=?", row.id, row.reader);
-      const known = new Set(hub.store.all("SELECT reader FROM receipt WHERE message=?", row.id).map(r => r.reader));
-      const candidates = via?.includes("/") && !via.endsWith("/*") && !via.startsWith("@here/")
-        ? readers(hub, via, { name: "hub", role: "hub" }).filter(r => !r.fallback && !known.has(r.name)).map(r => hub.tables.session.get(r.name)) : [];
-      const peer = candidates.filter(Boolean).sort((a, b) => a.since - b.since)[0];
-      const next = peer ?? fallback;
-      if (next && !known.has(next.name) && canReceive(hub,next.name,row.zone,row.files))
-        issue(hub, row.id, [{ name: next.name, via: peer ? via : substituteVia(hub, via, next), instead: row.reader }]);
+      const receipt = hub.store.get("SELECT via FROM receipt WHERE message=? AND reader=?", row.id, row.reader);
+      const via = receipt?.via, known = knownReaders(hub, row.id);
+      const role = roleAddress(hub, via);
+      let peer = null, next = null;
+      if (role) {
+        const holders = roleHolders(hub, role.address, { known, sender: row.sender, oldName: row.reader, zone: role.place, role: role.role });
+        peer = holders[0]?.session ?? null;
+        if (!peer) next = chiefOf(hub, role.place) ?? fallback;
+      } else if (via?.includes("/") && !via.endsWith("/*") && !via.startsWith("@here/")) {
+        const people = roleHolders(hub, via, { known, sender: row.sender, oldName: row.reader });
+        peer = people[0]?.session ?? null;
+      }
+      if (!peer && !next) next = fallback;
+      transfer(hub, row, { via, next: peer ?? next, peer: Boolean(peer) });
+    }
+  });
+}
+
+function belongsToPost(hub, receipt, { name, zone, role }) {
+  const via = receipt?.via;
+  if (!via) return false;
+  if (via === postAddress(zone, role)) return true;
+  const chief = hub.modules.post?.chiefRoleOf?.(hub, role);
+  if (chief && zone && via === "@" + zone) return true;
+  if (chief && !zone && via === "@lead") return true;
+  if (zone && via === "@" + zone + "/*") {
+    const now = hub.now();
+    const active = hub.tables.post.all("WHERE session=? AND state IN ('held','leaving') AND (until IS NULL OR until>?)", name, now);
+    return !active.some(p => p.zone === zone || p.zone.startsWith(zone + "."));
+  }
+  return false;
+}
+
+export function passPost(hub, event) {
+  const data = event?.data ?? {}, name = data.who ?? event?.ref?.split("/").slice(1).join("/");
+  if (!name || data.role == null || data.zone == null) return pass(hub, event);
+  const zone = data.zone, role = data.role, session = hub.tables.session.get(name);
+  mailbox(hub).waiters.get(name)?.finish();
+  if (session?.after) return;
+  const now = hub.now();
+  if (hub.tables.post.first("WHERE session=? AND zone=? AND role=? AND state IN ('held','leaving') AND (until IS NULL OR until>?)", name, zone, role, now)) return;
+  const address = postAddress(zone, role);
+  hub.tx(() => {
+    for (const row of unreadReceipts(hub, name)) {
+      if (!atHome(hub, row)) continue;
+      const receipt = hub.store.get("SELECT via FROM receipt WHERE message=? AND reader=?", row.id, row.reader);
+      if (!belongsToPost(hub, receipt, { name, zone, role })) continue;
+      const known = knownReaders(hub, row.id);
+      const holders = roleHolders(hub, address, { known, sender: row.sender, oldName: row.reader, zone, role, requirePost: true });
+      let peer = holders[0]?.session ?? null, next = peer;
+      if (!peer) next = zone ? chiefOf(hub, zone) : leadOf(hub);
+      if (next && (known.has(next.name) || next.name === row.sender || next.name === row.reader)) next = null;
+      transfer(hub, row, { via: receipt.via, next, peer: Boolean(peer) });
     }
   });
 }

@@ -49,7 +49,6 @@ export async function secretsFor(hub, spec, env) {
   return values;
 }
 
-const isWrap = b => b === 0x0a || b === 0x0d || b === 0x20 || b === 0x09;
 
 function forms(value) {
   const bytes = Buffer.from(value), hex = bytes.toString("hex"), url = encodeURIComponent(value);
@@ -61,12 +60,15 @@ function forms(value) {
     url.replace(/%[A-F0-9]{2}/g, part => part.toLowerCase()), rfc3986, rfc3986.replace(/%[A-F0-9]{2}/g, part => part.toLowerCase()),
     hex, hex.toUpperCase()]);
   const wrapped = new Set();
-  if (b64.length >= 8) wrapped.add(b64);
-  if (b64url.length >= 8) wrapped.add(b64url);
+  const encoded = form => [encodeURIComponent(form), encodeURIComponent(form).replace(/%[A-F0-9]{2}/g, part => part.toLowerCase())];
+  if (b64.length >= 8) for (const form of [b64, ...encoded(b64)]) wrapped.add(form);
+  if (b64url.length >= 8) for (const form of [b64url, ...encoded(b64url)]) wrapped.add(form);
+  if (hex.length >= 8) for (const form of [hex, hex.toUpperCase()]) wrapped.add(form);
   const b64Unpadded = b64.replace(/=+$/, "");
   if (b64Unpadded.length >= 8) {
     exact.add(b64Unpadded);
     wrapped.add(b64Unpadded);
+    for (const form of encoded(b64Unpadded)) wrapped.add(form);
   }
   if (bytes.length >= 6) {
     const withNl = Buffer.from(value + "\n");
@@ -82,23 +84,44 @@ function forms(value) {
   return { exact, wrapped };
 }
 
-function matchWrapped(data, start, needle, maxExtra, maxGap = 32) {
+const isWrap = b => b === 0x0a || b === 0x0d || b === 0x20 || b === 0x09 || b === 0x0c || b === 0x0b;
+const isWrapCode = n => n === 0x20 || n === 0x09 || n === 0x0a || n === 0x0d;
+const percentWrap = /^(?:0[9aAdD]|20|0[bBcC])$/;
+
+function skipWrapped(data, i, limit) {
+  const start = i;
+  while (i < data.length && i - start < limit) {
+    const b = data[i];
+    if (isWrap(b)) { i++; continue; }
+    if (b === 0x5c) {
+      let k = i;
+      while (k < data.length && data[k] === 0x5c) k++;
+      const c = data[k];
+      if (c === 0x6e || c === 0x72 || c === 0x74 || c === 0x66 || c === 0x62) { i = k + 1; continue; }
+      if (c === 0x75 && k + 4 < data.length) {
+        const hex = Buffer.from(data.subarray(k + 1, k + 5)).toString("ascii");
+        if (/^[0-9a-fA-F]{4}$/.test(hex) && isWrapCode(parseInt(hex, 16))) { i = k + 5; continue; }
+      }
+    }
+    if (b === 0x25 && i + 2 < data.length) {
+      const pair = Buffer.from(data.subarray(i + 1, i + 3)).toString("ascii");
+      if (percentWrap.test(pair)) { i += 3; continue; }
+    }
+    break;
+  }
+  return i > start ? i : start;
+}
+
+function matchWrapped(data, start, needle, maxExtra) {
   if (data[start] !== needle[0]) return -1;
   let i = start + 1, j = 1, extra = 0;
   while (j < needle.length) {
     if (i >= data.length) return -1;
-    if (data[i] === needle[j]) {
-      i++;
-      j++;
-      continue;
-    }
-    if (!isWrap(data[i])) return -1;
-    let gap = 0;
-    while (i < data.length && data[i] !== needle[j] && isWrap(data[i]) && gap < maxGap && extra < maxExtra) {
-      i++;
-      gap++;
-      extra++;
-    }
+    if (data[i] === needle[j]) { i++; j++; continue; }
+    const skipped = skipWrapped(data, i, maxExtra - extra);
+    if (skipped === i) return -1;
+    extra += skipped - i;
+    i = skipped;
     if (i >= data.length || data[i] !== needle[j]) return -1;
     i++;
     j++;
@@ -107,18 +130,12 @@ function matchWrapped(data, start, needle, maxExtra, maxGap = 32) {
 }
 
 function findWrapped(data, at, end, pattern) {
-  const { text: needle, maxExtra, maxSpan } = pattern;
-  const first = needle[0], last = needle[needle.length - 1];
+  const { text: needle, maxExtra } = pattern;
   let pos = at;
   while (pos < end) {
-    const idx = data.indexOf(first, pos);
+    const idx = data.indexOf(needle[0], pos);
     if (idx < 0 || idx >= end) return null;
-    const endPos = data.indexOf(last, idx + needle.length - 1);
-    if (endPos < 0) return null;
-    if (idx < endPos - maxSpan + 1) {
-      pos = endPos - maxSpan + 1;
-      continue;
-    }
+    if (data.length - idx < needle.length) return null;
     const len = matchWrapped(data, idx, needle, maxExtra);
     if (len > 0) return { index: idx, length: len };
     pos = idx + 1;
@@ -139,7 +156,7 @@ export function redact(values) {
     for (const form of wrapped) {
       const text = Buffer.from(form);
       if (text.length < 2) continue;
-      const maxExtra = Math.min(4096, Math.max(64, text.length));
+      const maxExtra = Math.min(16384, Math.max(512, text.length * 2));
       patterns.push({ text, mask, wrapped: true, maxExtra, maxSpan: text.length + maxExtra });
     }
   }

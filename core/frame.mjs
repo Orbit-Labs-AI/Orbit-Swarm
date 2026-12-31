@@ -11,7 +11,7 @@ export const MODULE_FILE = Symbol("orbit.module.file");
 const kernelEvents = {
   "hub.started": { keep: "year" }, "hub.fault": { keep: "year" }, "hub.disk": { keep: "year" },
   "hub.loop": { keep: "year" }, "hub.clock": { keep: "month" }, "hub.away": { keep: "month" },
-  "hub.slow": { keep: "month" }, "hub.heavy": { keep: "month" }
+  "hub.slow": { keep: "month" }, "hub.heavy": { keep: "month" }, "log.short": { keep: "year" }
 };
 
 const rights = new Set(["see", "say", "work", "lead", "admin", "own"]);

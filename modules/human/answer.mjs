@@ -126,7 +126,7 @@ function decline(hub, n, type, actor) {
   const leader = leaderAbove(hub, n.by, n.zone, { isHalted: hub.modules.human.halted });
   const result = { id: n.id, state: "below", mark: "notmine", lies: leader?.name ?? null };
   save(hub, n, { state: result.state, lies: result.lies, mark: result.mark, body: { ...n.body, climbAt: null }, wake: null });
-  hub.count("human.notmine");
+  hub.count("human.notmine", 1, { zone: n.zone ?? undefined });
   if (leader) post(hub, { from: { name: actor, role: "hub", zone: n.zone }, to: [n.by, leader.name],
     zone: n.zone, kind: "notice", text: `N${n.id} marked "not for me" by ${actor}: ${n.title}` });
   return result;
@@ -269,7 +269,7 @@ function finish(hub, n, a, type, caller, answers, how) {
     ...(n.type === "access" && { class: "access" }),
     data: { type: n.type, to: n.to, how, choice: a.choice, by: a.by, with: n.by, did }
   });
-  hub.count("human.settled." + how);
+  hub.count("human.settled." + how, 1, { zone: n.zone ?? undefined });
   if (a.proof === "terminal" && !["below","silence","standing"].includes(how)) echoTerminalAnswer(hub, n, a, caller);
   const targets = [...new Set(did.pending.map(p => p.to))];
   const statusLine = targets.length ? `Answer saved, on its way to ${targets.join(", ")}` : null;
@@ -315,7 +315,7 @@ export function commitNotice(hub, n, a, caller, { queued = false } = {}) {
     save(hub, n, { answers, did: { ...n.did, correction } });
     hub.emit("notice.corrected", { ref: "notice/" + n.id, zone: n.zone, by: stored.by,
       data: { how: stored.how, choice: stored.choice, by: stored.by, did: correction } });
-    hub.count("human.corrected");
+    hub.count("human.corrected", 1, { zone: n.zone ?? undefined });
     let statusLine = null;
     if (correction?.withdrawn) {
       const w = correction.withdrawn;

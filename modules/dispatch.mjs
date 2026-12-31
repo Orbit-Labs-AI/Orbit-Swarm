@@ -326,12 +326,14 @@ export function dispatch(hub) {
       start(task, () => prove(hub, task), personOf(hub, task) !== ownerName);
     }
     if (pick && pick.task.priority !== 0) workOne();
-    if (!opened && (needRoom > 0 || candidates.length && (full(hub) || [...why.values()].some(w => /full|room|places|resources/i.test(w))))) {
+    const roomWait = [...why.values()].some(w => /full|room|places|resources/i.test(w));
+    if (!opened && (needRoom > 0 || candidates.length && (full(hub) || roomWait))) {
       reclaimIdle(hub, Math.max(1, needRoom || candidates.length));
     }
     if (opened) trimHarnessCaps();
     const startGapWait = [...why.values()].some(w => /spacing|start/i.test(w));
-    if (candidates.length > 0 && opened === 0 && !full(hub) && !startGapWait && !hub.modules.human?.halted?.(hub, "*")?.length) {
+    const capacityWait = roomWait || [...why.values()].some(w => /budget|not lent/i.test(w));
+    if (candidates.length > 0 && opened === 0 && !full(hub) && !startGapWait && !capacityWait && !hub.modules.human?.halted?.(hub, "*")?.length) {
       hub.live.stuckCycles = (hub.live.stuckCycles ?? 0) + 1;
       if (hub.live.stuckCycles === 2) {
         hub.emit("hub.fault", {

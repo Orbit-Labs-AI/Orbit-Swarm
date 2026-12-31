@@ -21,7 +21,7 @@ import { blockedAdvice, classifyDiskLevel, DAY_MS, DEFAULT_DISK_MARKS, DEFAULT_W
 import { cacheOf, checkDisk, checkWal, emit } from "./watch/monitor.mjs";
 import { checkDatabase, due, isUpkeepPaused, makeBackup, runProbe, runUpkeep, seedHousekeeping } from "./watch/maintenance.mjs";
 
-export { checkDisk, checkWal, checkMemory } from "./watch/monitor.mjs";
+export { checkDisk, checkWal, checkMemory, checkHandles, checkNetworkAway } from "./watch/monitor.mjs";
 export function checkPeerDeadman(hub, { now = hub.now(), peers } = {}) {
   const c = cacheOf(hub);
   const peerMap = peers ?? Object.fromEntries(
@@ -49,7 +49,7 @@ export function checkPeerDeadman(hub, { now = hub.now(), peers } = {}) {
   }
   return res;
 }
-export { recordHousekeepingOk, runPrune, runProbe, runUpkeep } from "./watch/maintenance.mjs";
+export { recordHousekeepingOk, runPrune, runProbe, runUpkeep, auditObjects } from "./watch/maintenance.mjs";
 
 const sql = `${BOARD_SQL}
 ${MOVE_SQL}
@@ -146,9 +146,8 @@ function health(hub) {
   const realNow = hub.clock?.realNow?.() ?? now;
   const simulated = Boolean(hub.clock?.offset);
   const loop = (() => {
-    hub.live.loopDelay?.touch?.();
-    const hist = hub.live.loopDelay?.hist;
-    const lagP99Ms = hist && hist.count > 0 ? Number((hist.percentile(99) / 1e6).toFixed(1)) : c.loop.lagP99Ms;
+    const ld = hub.live.loopDelay;
+    const lagP99Ms = ld ? ld.lagP99Ms() : c.loop.lagP99Ms;
     let slowSteps = c.loop.slowSteps;
     if (hub.timings?.size) {
       let total = 0;
@@ -222,7 +221,7 @@ function rest(hub, { on, off }, caller) {
 }
 
 export const watch = {
-  name: "watch", skill: "swarm-trouble", needs: ["zone", "machine", "trouble", "peer", "context", "task", "message", "member", "human"], sql,
+  name: "watch", skill: "swarm-trouble", needs: ["guard", "zone", "machine", "trouble", "peer", "context", "task", "message", "member", "human"], sql,
   tables: {
     drill_schedule: { local: true, json: ["report"], sees: "0" },
     board: { key: "life", writer: "group" }, housekeeping: { key: "job" },
@@ -245,6 +244,13 @@ export const watch = {
     "hub.custody": { keep: "ever" },
     "hub.exported": { keep: "ever" },
     "backup.made": { keep: "year" },
+    "data.missing": { keep: "year" },
+    "data.writer": { keep: "ever" },
+    "network.broken": { keep: "year" },
+    "network.unsteady": { keep: "year" },
+    "network.away": { keep: "year" },
+    "network.cert": { keep: "year" },
+    "network.version": { keep: "year" },
     "store.checked": { keep: "year" }, "audit.made": { keep: "year" }, "audit.repeated": { keep: "year" }
   },
 
@@ -319,22 +325,39 @@ export const watch = {
   },
   start(hub) {
     if (!hub.live.loopDelay) {
+      const WINDOW_MS = 60_000;
       const hist = monitorEventLoopDelay({ resolution: 20 });
-      let active = false, idleTimer = null;
-      const disarm = () => {
-        idleTimer = null;
-        if (active) { hist.disable(); active = false; }
+      hist.enable();
+      let windowStart = hub.clock.steady();
+      let prevP99 = 0, prevAt = 0;
+      const roll = (force = false) => {
+        const steady = hub.clock.steady();
+        const elapsed = steady - windowStart;
+        if (!force && elapsed < WINDOW_MS) return;
+        if (!force && elapsed >= 2 * WINDOW_MS) {
+          prevP99 = 0;
+          prevAt = 0;
+        } else {
+          prevP99 = hist.count > 0 ? Number((hist.percentile(99) / 1e6).toFixed(1)) : 0;
+          prevAt = steady;
+        }
+        hist.reset();
+        windowStart = steady;
       };
-      const touch = (ms = 5000) => {
-        if (hub.closing) return;
-        if (!active) { hist.enable(); active = true; }
-        clearTimeout(idleTimer);
-        idleTimer = setTimeout(disarm, ms);
-        idleTimer.unref?.();
+      const timer = setInterval(() => roll(), WINDOW_MS);
+      timer.unref?.();
+      const lagP99Ms = () => {
+        roll();
+        const curr = hist.count > 0 ? Number((hist.percentile(99) / 1e6).toFixed(1)) : 0;
+        if (hist.count >= 5) return curr;
+        const steady = hub.clock.steady();
+        return prevP99 > 0 && steady - prevAt < WINDOW_MS ? Math.max(curr, prevP99) : curr;
       };
-      touch(2000);
-      const off = hub.listen(() => touch(5000));
-      hub.live.loopDelay = { hist, touch, stop() { off(); clearTimeout(idleTimer); disarm(); } };
+      hub.live.loopDelay = {
+        hist, roll, lagP99Ms,
+        touch() {},
+        stop() { clearInterval(timer); hist.disable(); }
+      };
     }
     if (hub.store.readOnly || hub.rest) return;
     hub.answer("bye", async function* ({ why }, from) {

@@ -191,3 +191,132 @@ test("Exchange dual-leader split reconciles conflicting versions into dropped nu
   assert.equal(again.map.get("message/core:standup@2")?.to, 3);
   assert.equal(again.map.get("env/core:py@1")?.to, 2);
 });
+
+test("F-08 type pack topologically sorts base and kin dependencies and rejects cycles with zero partial install", t => {
+  const mk = () => {
+    const h = setup(t);
+    board(h, "task", {
+      builtins: [{ board: "task", id: "build", title: "Build", about: "Build work", differs: "Base task" }],
+      keys: { env: { type: "one", order: "kin", kin: "env", value: "clean", about: "execution environment" } }
+    });
+    types.ready(h);
+    return h;
+  };
+  const src = mk(), dst = mk();
+  add(src, command);
+  add(src, job);
+  const deploy = { board: "task", id: "deploy", base: "build", title: "Deploy", about: "Runs in report env", differs: "Uses report", rules: { env: "report" } };
+  add(src, deploy);
+  const pack = collect(src, get(src, "task", "deploy"));
+  assert.deepEqual(pack.types.map(x => x.board + "/" + x.id), ["env/python", "env/report", "task/deploy"]);
+
+  // Reverse the pack order so dependents precede both base and kin dependencies
+  const reversed = { ...structuredClone(pack), types: [...pack.types].reverse() };
+  const installed = unpack(dst, reversed, {}, person, actions);
+  assert.deepEqual(installed.types.map(r => r.board + "/" + r.id), ["env/python", "env/report", "task/deploy"]);
+  assert.equal(get(dst, "task", "deploy").rules.env.value, "report");
+  assert.equal(get(dst, "env", "report").is("python"), true);
+
+  // Self-cycle and 2-node cycle are rejected with usage error and leave zero rows installed
+  const dstCycle = mk();
+  const selfCycle = {
+    format: 1, pack: "env/loop", at: 1,
+    types: [{ ...command, id: "loop", base: "loop" }],
+    digests: { "env/loop": "sha256:aaa" }
+  };
+  assert.throws(() => unpack(dstCycle, selfCycle, {}, person, actions), err => err.code === "usage" && /cycle/i.test(err.message));
+
+  const twoCycle = {
+    format: 1, pack: "env/a", at: 1,
+    types: [
+      { ...command, id: "a", base: "b" },
+      { ...command, id: "b", base: "a" }
+    ],
+    digests: { "env/a": "sha256:aaa", "env/b": "sha256:bbb" }
+  };
+  assert.throws(() => unpack(dstCycle, twoCycle, {}, person, actions), err => err.code === "usage" && /cycle/i.test(err.message));
+  assert.equal(dstCycle.store.value("SELECT count(*) FROM type WHERE [by] != 'program'"), 0);
+});
+
+test("F-08 differing built-in base explains difference, re-runs examples against local base, and rolls back whole pack on failure", t => {
+  const mkMessage = (maxDue, baseCheck) => {
+    const h = kernel(t);
+    h.use(types);
+    h.store.declare(consentSQL);
+    board(h, "message", {
+      builtins: [{
+        board: "message", id: "question", title: "Question", about: "Ask", differs: "Base question",
+        rules: { due: { value: "1h", max: maxDue }, ...(baseCheck && { check: baseCheck }) }
+      }],
+      keys: {
+        due: { type: "span", order: "less", max: 86_400_000, about: "deadline" },
+        check: { type: "rule", order: "and", gives: "flag", about: "must hold" }
+      },
+      facts: { got: "number", need: "number" }
+    });
+    types.ready(h);
+    return h;
+  };
+  const src = mkMessage("24h", "need >= 1");
+  const dstCompatible = mkMessage("8h", "need >= 1");
+  const dstStricterCase = mkMessage("8h", "need >= 3");
+
+  const standup = {
+    board: "message", id: "standup", base: "question", title: "Standup", about: "Daily check", differs: "2h deadline",
+    rules: { due: "2h", check: "got >= need" },
+    cases: [
+      { say: "enough replies", facts: { got: 2, need: 2 }, then: { check: true } },
+      { say: "waiting", facts: { got: 1, need: 2 }, then: { check: false } }
+    ]
+  };
+  const child = {
+    board: "message", id: "eng-standup", base: "standup", title: "Eng standup", about: "Stricter", differs: "1h",
+    rules: { due: "1h" }
+  };
+  add(src, standup);
+  add(src, child);
+  const pack = collect(src, get(src, "message", "eng-standup"));
+
+  // Compatible local built-in base (max 8h >= 2h, need >= 1): succeeds, reports baseDiffs & notes, examples re-checked
+  const res = unpack(dstCompatible, pack, {}, person, actions);
+  assert.equal(res.types.length, 2);
+  assert.deepEqual(res.types.map(r => r.state), ["valid", "valid"]);
+  assert.equal(res.baseDiffs.length, 1);
+  assert.equal(res.baseDiffs[0].type, "message/question");
+  assert.notEqual(res.baseDiffs[0].packDigest, res.baseDiffs[0].localDigest);
+  assert.ok(res.notes[0].includes("message/question"));
+
+  // Stricter local built-in base (need >= 3) breaks standup's "enough replies" case (need: 2): rejects & rolls back whole pack
+  assert.throws(() => unpack(dstStricterCase, pack, {}, person, actions), /enough replies/i);
+  assert.equal(dstStricterCase.store.value("SELECT count(*) FROM type WHERE [by] != 'program'"), 0);
+});
+
+test("F-08 non-lead caller imports multi-type pack into local proposed approval state without carrying remote consent", t => {
+  const hSrc = setup(t);
+  add(hSrc, command);
+  add(hSrc, job);
+  const pack = collect(hSrc, get(hSrc, "env", "report"));
+
+  const hDst = setup(t);
+  hDst.store.run("INSERT OR IGNORE INTO zone(id,title,state,opened) VALUES ('core','Core','open',1)");
+  const writer = { name: "alice", person: "alice", trust: "member" };
+  const lead = { name: "bob", person: "bob", trust: "member" };
+  const gatedActions = lifecycle({
+    may: (_hub, who, right) => who.person === "bob" ? true : right === "say" || right === "work",
+    through: h => h,
+    screen: (_, file) => ({ file })
+  });
+
+  // Alice (non-lead) imports executable [python, report] pack -> enters local 'proposed' state without rollback!
+  const imported = unpack(hDst, pack, { zone: "core" }, writer, gatedActions);
+  assert.equal(imported.types.length, 2);
+  assert.deepEqual(imported.types.map(r => [r.id, r.state]), [["python", "proposed"], ["report", "proposed"]]);
+  assert.throws(() => get(hDst, "env", "core:python", undefined, { zone: "core" }), /no env type/);
+
+  // Lead (Bob) approves parent then child independently; local consent is NOT carried over from pack
+  hDst.tx(() => gatedActions.decide(hDst, { board: "env", scope: "core", id: "python", version: 1 }, true, lead));
+  hDst.tx(() => gatedActions.decide(hDst, { board: "env", scope: "core", id: "report", version: 1 }, true, lead));
+  const report = get(hDst, "env", "core:report", undefined, { zone: "core" });
+  assert.equal(report.is("core:python"), true);
+  assert.equal(allowed(hDst, "user", report.starts), false, "consent never transfers with a type pack");
+});

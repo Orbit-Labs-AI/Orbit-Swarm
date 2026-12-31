@@ -198,7 +198,7 @@ class Helm {
     if (m.op === "confirm") {
       if (this.tail || !this.copies().includes(from)) return {};
       await this.#ordered(() => this.#barrier());
-      return true;
+      return { ok: true, at: [hub.ledger.group, ...hub.ledger.last(hub.ledger.group)] };
     }
     const s = this.state, now = this.now();
     if (m.op === "audit") {
@@ -390,12 +390,15 @@ class Helm {
   barrier(fenced) {
     if (this.state.leader) return this.#ordered(() => this.#barrier(fenced));
     const { hub } = this;
-    if (this.tail || hub.closing || hub.live.successor || hub.live.restarting || hub.peer.own?.recovery?.pending)
+    if (fenced || this.tail || hub.closing || hub.live.successor || hub.live.restarting || hub.peer.own?.recovery?.pending)
       return Promise.reject(unavailable());
     const leader = this.lead() ?? (this.state.vote && this.state.vote !== this.id ? this.state.vote : undefined);
     if (!leader) return Promise.reject(unavailable());
-    return this.request(leader, { op: "confirm" }).then(ok => {
-      if (!ok) throw unavailable();
+    return this.request(leader, { op: "confirm" }).then(async reply => {
+      const at = reply?.ok && Array.isArray(reply.at) && reply.at.length === 3 ? reply.at : null;
+      if (!at || typeof at[0] !== "string" || !Number.isInteger(at[1]) || at[1] < 0) throw unavailable();
+      await hub.ledger.reached({ [at[0]]: at[1] }, { ms: 5000 });
+      if (hub.ledger.sumAt(at[0], at[1]) !== at[2]) throw unavailable();
       return true;
     }, () => { throw unavailable(); });
   }

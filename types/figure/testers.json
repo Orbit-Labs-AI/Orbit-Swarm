@@ -1,0 +1,9 @@
+{
+  "board": "figure",
+  "id": "testers",
+  "format": 1,
+  "title": "Testers",
+  "zh": "测试者",
+  "about": "Verification outcomes grouped by tester.",
+  "differs": "Compares verification outcomes across testers."
+}

@@ -56,13 +56,50 @@ function mapReferences(file, names, conf, prefix) {
 }
 export function packFiles(hub,pack,prefix = "") {
   if (pack.format !== 1 || !Array.isArray(pack.types) || !object(pack.digests) || pack.types.length > 200) refuse("invalid type pack");
-  const names = new Set(pack.types.map(file => file.board + "/" + file.id));
-  if (names.size !== pack.types.length) refuse("the same type occurs twice");
   if (prefix && !/^[a-z][a-z0-9-]*$/.test(prefix)) refuse("invalid prefix");
-  const files = [];
+  const entries = new Map();
   for (const file of pack.types) {
+    if (!object(file) || typeof file.board !== "string" || typeof file.id !== "string" || typeof file.base !== "string")
+      refuse("invalid type pack");
     const conf = registry(hub).boards.get(file.board) ?? refuse("there is no board " + file.board);
     const key = file.board + "/" + file.id;
+    if (entries.has(key)) refuse("the same type occurs twice");
+    entries.set(key, { key, file, conf });
+  }
+  const names = new Set(entries.keys());
+  const depsOf = key => {
+    const { file, conf } = entries.get(key);
+    const deps = [];
+    const baseKey = file.board + "/" + parseName(file.base,file.board).id;
+    if (entries.has(baseKey)) deps.push(baseKey);
+    for (const [ruleKey, value] of Object.entries(file.rules ?? {})) {
+      const kin = conf.keys[ruleKey]?.kin;
+      if (!kin) continue;
+      const ref = object(value) ? value.value : value;
+      if (typeof ref !== "string") continue;
+      const depKey = kin + "/" + parseName(ref,kin).id;
+      if (entries.has(depKey) && !deps.includes(depKey)) deps.push(depKey);
+    }
+    return deps;
+  };
+  const state = new Map(), ordered = [];
+  const visit = (key, trail) => {
+    const cur = state.get(key) ?? 0;
+    if (cur === 2) return;
+    if (cur === 1) {
+      const cycle = [...trail.slice(trail.indexOf(key)), key];
+      refuse("type pack has a dependency cycle: " + cycle.join(" -> "), "usage");
+    }
+    state.set(key, 1);
+    trail.push(key);
+    for (const dep of depsOf(key)) visit(dep, trail);
+    trail.pop();
+    state.set(key, 2);
+    ordered.push(entries.get(key));
+  };
+  for (const key of entries.keys()) visit(key, []);
+  const files = [];
+  for (const { key, file, conf } of ordered) {
     const base = file.board + "/" + parseName(file.base,file.board).id, expected = pack.digests[base];
     if (!expected || pack.digests[key] !== digest({ ...file, base:expected })) refuse("wrong digest for " + key);
     files.push(mapReferences(file,names,conf,prefix));
@@ -72,18 +109,24 @@ export function packFiles(hub,pack,prefix = "") {
 export function unpack(hub,pack,options,caller,actions) {
   const { names, files } = packFiles(hub,pack,options.prefix ?? "");
   return hub.tx(() => {
+    const baseDiffs = [];
     for (const [name,expected] of Object.entries(pack.digests)) if (!names.has(name)) {
       const { board,id } = parseName(name);
       const type = get(hub,board,":" + id);
-      if (type.program !== type || type.digest !== expected) refuse("program base differs: " + name,"clash");
+      if (type.program !== type) refuse("program base differs: " + name,"clash");
+      if (type.digest !== expected) {
+        baseDiffs.push({ type: name, packDigest: expected, localDigest: type.digest, localVersion: type.v });
+      }
     }
-    const added = [];
+    const extra = new Map(), added = [];
     for (const [index,file] of files.entries()) {
-      const row = actions.add(hub,file,{ ...options,...options.packOutputs?.get(index),next:!!options.next },caller);
-      if (row.state !== "valid") refuse("the pack needs approval before it can be installed");
+      const row = actions.add(hub,file,{ ...options,...options.packOutputs?.get(index),extra,next:!!options.next },caller);
       added.push(row);
     }
-    return { types:added };
+    const notes = baseDiffs.map(d =>
+      `Built-in base ${d.type} differs from the pack (local v${d.localVersion}); examples were re-checked against the local base.`
+    );
+    return { types:added, ...(baseDiffs.length ? { baseDiffs, notes } : {}) };
   });
 }
 

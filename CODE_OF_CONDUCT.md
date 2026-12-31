@@ -38,7 +38,7 @@ This Code of Conduct applies within all community spaces, and also applies when 
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported privately to the community leaders responsible for enforcement via GitHub Security Advisories at [Report a private concern](https://github.com/Orbit-Labs-AI/Orbit-Swarm/security/advisories/new) (mark the subject as a Code of Conduct report), or by contacting a repository maintainer in `@Orbit-Labs-AI/maintainers` through GitHub. All complaints will be reviewed and investigated promptly and fairly.
+Instances of abusive, harassing, or otherwise unacceptable behavior may be reported privately to the community leaders responsible for enforcement via GitHub Security Advisories at [Report a private concern](https://github.com/Orbit-Labs-AI/Orbit-Swarm/security/advisories/new) (mark the subject as a Code of Conduct report), or by contacting project maintainer `@yhyfhgs` through GitHub. All complaints will be reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the reporter of any incident.
 

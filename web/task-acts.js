@@ -42,7 +42,7 @@ export function taskDeeds(task) {
   const on = of(task), id = no(task), live = !isOver(task) && isWork(task), decides = leads(task.zone) || (task.by && task.by === state.who?.person); // whoever asked for it, or leads there
   return [
     may("send", task.zone) && isWork(task) && deed("messages", "Write about it", () => openCompose({ type: "note", to: ["@T" + task.n], task: "T" + task.n, zone: task.zone })),
-    live && mayPause(task) && does(task.state === "held" ? "task.free" : "task.hold", id, task.state === "held" ? on : { ...on, preview: id }),
+    live && mayPause(task) && does(task.state === "held" || task.paused ? "task.free" : "task.hold", id, task.state === "held" || task.paused ? on : { ...on, preview: id }),
     live && isOne(task) && decides && task.priority > 0 && ["waiting", "ready", "held"].includes(task.state) && does("task.set", { ...id, line: ["priority: " + (task.priority - 1)] }, on),
     live && isOne(task) && leads(task.zone) && ["ready", "doing", "verify"].includes(task.state) && does(task.state === "verify" ? "task.test" : "task.give", ({ to }) => ({ ...id, to: "@" + to }), { ...on, preview: task.owner ? { ...id, to: "@" + task.owner } : undefined, needs: [{ name: "to", kind: "agent", must: true, zh: task.state === "verify" ? "由谁测试" : "交给谁", zone: task.zone, not: [task.owner, task.verifier] }], follows: (task.state === "doing" || task.verifier) && "Whoever works on it now is asked to pass on the progress and to leave the files." }),
     live && ["verify", "held"].includes(task.state) && does("task.accept", id, on),

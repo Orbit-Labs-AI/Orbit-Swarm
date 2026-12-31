@@ -569,10 +569,10 @@ test("Book Ch20/21 Pages & Sky: /api/boot, /api/stream SSE, /api/replay v2 parts
   const manifestJson = JSON.parse(fs.readFileSync(new URL("../web/manifest.webmanifest", import.meta.url), "utf8"));
   assert.ok(manifestJson.name && manifestJson.display);
 
-  // 5. Bilingual EN/ZH parity in web/hub-words.js: every refusal translation has balanced {placeholder} tokens
-  const hubWordsSrc = fs.readFileSync(new URL("../web/hub-words.js", import.meta.url), "utf8");
-  const m = /const REFUSALS = \`([\s\S]*?)\`;/.exec(hubWordsSrc);
-  assert.ok(m, "web/hub-words.js REFUSALS table present");
+  // 5. Bilingual EN/ZH parity in core/refusals.mjs: every refusal translation has balanced {placeholder} tokens
+  const refusalsSrc = fs.readFileSync(new URL("../core/refusals.mjs", import.meta.url), "utf8");
+  const m = /export const REFUSALS = \`([\s\S]*?)\`;/.exec(refusalsSrc);
+  assert.ok(m, "core/refusals.mjs REFUSALS table present");
   const rows = m[1].trim().split("\n").filter(Boolean);
   assert.ok(rows.length >= 20);
   for (const line of rows) {

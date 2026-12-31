@@ -1,25 +1,53 @@
 import { attach, check } from "../core/guard.mjs";
 import { activate, activeSet, compare, initialize, mark, registerTrial, rules, ruleRow, sample, tryRules } from "./guard/sets.mjs";
 import { sql, tables } from "./guard/schema.mjs";
-import { advanceCase, modelDone, save, signals, verdict, list, show, caseWords, noticeDecision, withdraw, expirePendingActs } from "./guard/cases.mjs";
-import { askModel, plan } from "./guard/stages.mjs";
+import { advanceCase, modelDone, save, signals, verdict, list, show, caseWords, noticeDecision, withdraw, expirePendingActs, prune } from "./guard/cases.mjs";
+import { askModel, plan, GUARD_ENDPOINTS } from "./guard/stages.mjs";
 import { collect, findThing, join, listRecalls, recallWords, review, recallJob, resume } from "./guard/trace.mjs";
 import { approve } from "./guard/second.mjs";
 import { quarantine, lift, listHeld, heldWords, quarantined, sendFree } from "./guard/quarantine.mjs";
-import { DAY, lookup, machine, nameOf } from "./guard/common.mjs";
+import { DAY, fail, lookup, machine, nameOf } from "./guard/common.mjs";
 
 const home = (hub, args) => lookup(hub, args.id)?.hub ?? machine(hub);
 const stop = new WeakMap();
+const installationOwner = who => who?.as == null && (who?.person ?? who?.name) === "user";
 const settings = {
-  guardAsk: 900000, guardKeep: 7 * DAY, guardKnown: [], guardHolds: 10, guardSecondHuman: false,
-  guardModel: "off", guardModelId: "jev-1.16.0", guardModelAt: "https://api.typesafe.ai", guardChecker: "off", guardChecks: 50
+  guardAsk: { value: 900000, global: true },
+  guardKeep: { value: 7 * DAY, global: true },
+  guardKnown: { value: [], global: true },
+  guardHolds: { value: 10, global: true },
+  guardSecondHuman: { value: false, global: true },
+  guardModel: { value: "off", global: true, validate(value, who) {
+    if (!["off", "beside", "on"].includes(value)) throw fail("content", "guardModel must be off, beside or on");
+    if (value === "on" && !installationOwner(who)) throw fail("right", "only the owner can enable live guard models");
+  } },
+  guardModelId: { value: "jev-1.16.0", global: false, validate(value) {
+    if (typeof value !== "string" || !/^jev-\d+\.\d+\.\d+$/.test(value)) throw fail("content", "guardModelId must be a pinned jev version");
+  }, afterSet(hub, _value, who) { afterGuardModelChange(hub, who); } },
+  guardModelAt: { value: GUARD_ENDPOINTS[0], global: false, validate(value) {
+    if (!GUARD_ENDPOINTS.includes(value)) throw fail("content", "guardModelAt must be a supported guard endpoint");
+  }, afterSet(hub, _value, who) { afterGuardModelChange(hub, who); } },
+  guardChecker: { value: "off", global: true, validate(value, who) {
+    if (typeof value !== "string" || (value !== "off" && !/^[a-z][a-z0-9._/-]{0,63}$/i.test(value)))
+      throw fail("content", "guardChecker must be off or a model name");
+    if (value !== "off" && !installationOwner(who)) throw fail("right", "only the owner can enable live guard models");
+  }, afterSet(hub, _value, who) { afterGuardModelChange(hub, who); } },
+  guardChecks: { value: 50, global: true, validate(value) {
+    if (!Number.isSafeInteger(value) || value < 1) throw fail("content", "guardChecks must be a positive integer");
+  } }
 };
 
+function afterGuardModelChange(hub, who) {
+  if (hub.setting("guardModel") !== "on") return;
+  hub.setTo("guardModel", "beside");
+  hub.emit("setting.changed", { by: who?.name ?? "hub", level: 1, data: { name: "guardModel", what: "guard model mode" } });
+}
+
 export const guard = {
-  name: "guard", skill: "swarm-trouble", must: true, sql, tables, quarantined, join, withdraw, expirePendingActs, listRecalls,
+  name: "guard", skill: "swarm-trouble", must: true, sql, tables, quarantined, join, withdraw, expirePendingActs, listRecalls, prune,
   pass: (h, id, who) => noticeDecision(h, id, who, "passed"),
   drop: (h, id, who) => noticeDecision(h, id, who, "dropped"),
-  settings: Object.fromEntries(Object.entries(settings).map(([k, value]) => [k, { value, global: !["guardModelAt", "guardModelId"].includes(k) }])),
+  settings,
   handles: {
     case: { find: (hub, id) => lookup(hub, id), id: row => "G" + row.id },
     thing: { find: findThing, id: row => row.thing },

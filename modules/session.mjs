@@ -785,13 +785,27 @@ function confirm(hub, next, key) {
     data: { who: prior.name, other: next.name } });
 }
 
+function resumePrior(hub, name) {
+  const s = hub.tables.session.get(name);
+  if (!s || s.ended || s.held || s.after) return;
+  if (hub.store.value("SELECT 1 FROM shift WHERE session=? AND ended IS NULL", name)) {
+    hub.tables.session.set(name, { noted: { ...s.noted, pendingGo: { text: "Continue from where you stopped." } } });
+    return;
+  }
+  try {
+    go(hub, name, "Continue from where you stopped.");
+  } catch (error) {
+    if (error.code !== "away" && error.status !== 503) throw error;
+  }
+}
+
 export function close(hub, name, why, by = "hub", { failure } = {}) {
   const s = sessionOf(hub, name);
   if (s.ended) return;
   for (const what of ["silent", "still", "gone", "rest", "launch", "look"]) later(hub, name, what);
   if (s.state === "visited") fail("state", "finish the visit first");
   const successor = hub.modules.post.pendingSuccessor(hub, s);
-  let abandonedPrior = null;
+  let abandonedPrior = null, resumedPrior = null;
   const releaseTasks = who => {
     const release = hub.modules.task?.releaseAfterFailure;
     for (const t of hub.tables.task.all("WHERE owner = ? AND state = 'doing'", who)) {
@@ -829,6 +843,7 @@ export function close(hub, name, why, by = "hub", { failure } = {}) {
           change(hub, prior.name, { ...(prior.state === "waiting" && { state: "idle" }), noted: restNoted });
           if (hub.modules.post.chiefRoleOf(hub, prior.role) === "coord" && prior.zone && !hub.tables.zone.get(prior.zone)?.chief)
             hub.tables.zone.set(prior.zone, { chief: prior.name });
+          resumedPrior = prior.name;
         } else {
           hub.tables.session.set(prior.name, { noted: restNoted });
           releaseTasks(prior.name);
@@ -839,6 +854,7 @@ export function close(hub, name, why, by = "hub", { failure } = {}) {
     }
   });
   if (abandonedPrior) finish(hub, abandonedPrior);
+  if (resumedPrior) resumePrior(hub, resumedPrior);
   hub.modules.resource?.cancelWaiting?.(hub, name, why ?? "session closed");
   if (!endShift(hub, s, why)) {
     if (!s.end) {
@@ -1184,6 +1200,17 @@ export const session = {
         hold(hub, pause, "Paused work on T" + t.number);
     } },
     "hub.away"(hub) { hub.live.lastWake = hub.now(); },
+    "halt.on": { at: () => "each", run(hub, { data }) {
+      if (data?.now || !data?.scope?.startsWith("task/")) return;
+      const id = data.scope.slice(5), t = hub.tables.task.get(id);
+      if (!t) return;
+      const pause = t.state === "doing" ? t.owner : t.state === "verify" ? t.verifier : null;
+      if (!pause || !hub.mine("session/" + pause)) return;
+      const s = hub.tables.session.get(pause);
+      if (!s || s.task !== id || s.origin !== "hub" || s.ended || s.held || s.state === "visited") return;
+      if (!hub.tables.task.count("id!=? AND (owner=? OR verifier=?) AND state IN ('doing','verify','landing')", id, pause, pause))
+        hold(hub, pause, "Paused work on T" + t.number);
+    } },
     "halt.off": { at: () => "each", run(hub) {
       const waiting = hub.tables.session.all("WHERE ended IS NULL AND json_extract(noted,'$.retryAfterHalt')=1");
       for (const s of waiting) hub.after(() => recover(hub, s.name));
@@ -1199,6 +1226,20 @@ export const session = {
         try {
           hub.modules.resource.controlAgent(hub, hub.tables.session.get(cur.name), "go", { text: "Continue from where you stopped." });
           change(hub, cur.name, { state: "starting", held: null, why: null, moved: hub.now() });
+        } catch (error) {
+          if (error.code !== "away" && error.status !== 503) throw error;
+        }
+      });
+      const taskHeld = hub.tables.session.all("WHERE ended IS NULL AND origin='hub' AND state='held' AND why LIKE 'Paused work on T%'");
+      for (const s of taskHeld) hub.after(() => {
+        const cur = hub.tables.session.get(s.name);
+        if (!cur || cur.ended || cur.state !== "held" || cur.why !== s.why) return;
+        if (!cur.harness || cur.harness === "play" && !isPlay(hub)) return;
+        const t = cur.task && hub.tables.task.get(cur.task);
+        if (!t || hub.modules.human.halted(hub, "task/" + t.id).length) return;
+        if (hub.store.value("SELECT 1 FROM shift WHERE session=? AND ended IS NULL", cur.name)) return;
+        try {
+          go(hub, cur.name, "T" + t.number + " was released. Continue from where you stopped.");
         } catch (error) {
           if (error.code !== "away" && error.status !== 503) throw error;
         }

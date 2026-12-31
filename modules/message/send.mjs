@@ -12,10 +12,10 @@ import { compile } from "../../core/rule.mjs";
 import { firstOf } from "../../core/text.mjs";
 import { leads, chief, machineOf } from "../../core/hub.mjs";
 import { duration } from "../../core/value.mjs";
-import { span } from "../type.mjs";
+import { get, span } from "../type.mjs";
 import { checkCircle, quiet } from "./care.mjs";
 import { external } from "./facts.mjs";
-import { count, form, kindOf, lookup, rulesOf } from "./types.mjs";
+import { count, form, kindOf, lookup, rulesOf, scopeOfMessage } from "./types.mjs";
 
 export { local };
 export const asNumber = value => value == null ? undefined : Number(String(value).replace(/^[#M]/, ""));
@@ -94,9 +94,16 @@ export function rendered(row) {
   return row.plan?.approved && row.plan.approved === hash("sha256", payload(row)) ? mask(row.text) : safeMessage(row.text);
 }
 
+/** Guard expiry can arrive after the message has already dropped itself at its deadline. */
+function keeperDrop(hub, id, by, why) {
+  const row = hub.tables.message.get(id);
+  if (row?.state === "dropped" && local(hub, row)) return result(hub, row);
+  return drop(hub, id, by, why);
+}
+
 keeper("message", {
   text: (hub, id) => payload(hub.tables.message.get(id)),
-  release, drop,
+  release, drop: keeperDrop,
   back(hub, id, why) {
     const row = hub.tables.message.get(id);
     if (row?.state !== "done") return drop(hub, id, "guard", why);
@@ -106,14 +113,14 @@ keeper("message", {
   }
 });
 
-function screen(hub, from, text, data, zone) {
+function screen(hub, from, text, data, zone, task) {
   let verdict;
   function clean(value, main = false) {
     if (Array.isArray(value)) return value.map(s => clean(s));
     if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k,v]) => [k,clean(v)]));
     if (typeof value !== "string" || !value) return value;
     const earlier = main && (from.checked?.stdin ?? from.checked?.text);
-    const answer = earlier && earlier.text === value ? earlier : check(hub, { text: value, where: "message", place: "message", from, zone, routing: true, self: true });
+    const answer = earlier && earlier.text === value ? earlier : check(hub, { text: value, where: "message", place: "message", from, zone, task, routing: true, self: true });
     if (answer.action === "refuse")
       fail("content", "message not sent: remove sensitive content and restate the result");
     if (!verdict || answer.action === "hold" || verdict.action !== "hold" && answer.action !== "pass") verdict = answer;
@@ -207,8 +214,9 @@ function recommendations(hub, m, recipients, rules) {
 
 export function notify(hub, row, recipients) {
   if (row.round <= 1 || !row.plan?.route) {
-    count(hub, "sent", row.kind);
-    count(hub, "message.form." + form(row));
+    const scope = scopeOfMessage(hub, row);
+    count(hub, "sent", row.kind, 1, scope);
+    count(hub, "message.form." + form(row), null, 1, scope);
   }
   for (const request of recommendations(hub, row, recipients, rulesOf(lookup(hub, row.kind, row.v))))
     hub.modules.human?.raise?.(hub, request);
@@ -220,10 +228,10 @@ export function notify(hub, row, recipients) {
 }
 
 function duplicate(hub, m, rules) {
-  const prev = hub.tables.message.first('WHERE sender=? AND "to"=? AND era IS NULL AND at>=? ORDER BY at DESC,machine DESC,id DESC',
-    m.sender, JSON.stringify(m.to), m.at - 600000);
+  const prev = hub.tables.message.first('WHERE sender=? AND era IS NULL AND at>=? ORDER BY at DESC,machine DESC,id DESC',
+    m.sender, m.at - 600000);
   if (!prev || prev.state === "dropped" || prev.state === "done" && rules.back !== "none") return;
-  if (["kind","v","text","re","task","zone","files","urgent","replaces"].some(k => !isDeepStrictEqual(prev[k] ?? null, m[k] ?? null))) return;
+  if (["to","kind","v","text","re","task","zone","files","urgent","replaces"].some(k => !isDeepStrictEqual(prev[k] ?? null, m[k] ?? null))) return;
   if (!isDeepStrictEqual(prev.data ?? {}, m.data)) return;
   const options = p => compact({ at:p?.at, when:p?.when, every:p?.every, until:p?.until, most:p?.most, wait:p?.wait, duration:p?.duration });
   if (!isDeepStrictEqual(options(prev.plan), options(m.plan)) || !m.plan.duration && prev.due !== m.due) return;
@@ -307,7 +315,7 @@ export function dispatch(hub, draft, from, resolved, reuse = false) {
     const existing = hub.tables.message.first("WHERE replaces=? AND state IN ('open','done')", old.id);
     if (existing) fail("clash", "#" + old.id + " was replaced by #" + existing.id + ": --replaces " + existing.id);
     if (old.state !== "done") drop(hub, old.id, row.sender, "replaced");
-    count(hub, "message.replaced");
+    count(hub, "message.replaced", null, 1, scopeOfMessage(hub, row));
   }
   if (reuse) {
     hub.tables.message.set(row.id, row);
@@ -387,9 +395,10 @@ export function send(hub, input, { review, forwarded, explicit } = {}) {
   const raw = (input.text ?? input.choice ?? (input.done ? "done" : "")).trim();
   if (!raw) fail("usage", "the message is empty");
   if ([...raw].length > 4000) fail("large", "4,000 characters are allowed: put it into a file and use --file A12");
+  const screenTask = old?.task ?? input.task ?? earlier?.task ?? from.task;
   const { body, fields: given, verdict: reading } = from.unscreened
     ? { body: raw, fields: fields(input), verdict: { action: "pass", origin: null, set: null, remark: null } }
-    : screen(hub, from, raw, fields(input), old?.zone ?? input.zone ?? earlier?.zone ?? taskZone ?? from.zone);
+    : screen(hub, from, raw, fields(input), old?.zone ?? input.zone ?? earlier?.zone ?? taskZone ?? from.zone, screenTask);
   const now = hub.now();
   const at = hub.ledger ? Math.max(now, (earlier?.at ?? -1) + 1, (old?.at ?? -1) + 1) : now;
   const timingSpec = timing(type, input, now), { plan } = timingSpec;
@@ -449,7 +458,7 @@ export function send(hub, input, { review, forwarded, explicit } = {}) {
   }
   const prev = duplicate(hub, draft, rules);
   if (prev) {
-    count(hub, "message.repeated");
+    count(hub, "message.repeated", null, 1, scopeOfMessage(hub, prev));
     return result(hub, prev, [], true);
   }
   if (from.role !== "hub" && hub.tables.message.count("sender=? AND at>?", from.name, at - 60000) >= hub.setting("mailRate"))
@@ -472,6 +481,8 @@ export function send(hub, input, { review, forwarded, explicit } = {}) {
     row = hub.tables.message.get(id);
   } else row = dispatch(hub, draft, from, resolved);
   record(hub, verdict, { thing: "message:" + row.id, zone: row.zone, words: payload(row), due: row.due });
+  if (type.by !== "program" || type.scope)
+    hub.countOwnType?.(type, (board, name) => get(hub, board, name), scopeOfMessage(hub, row));
   const holdNotice = held && (verdict.forced === "rate" || verdict.forced === "quarantine")
     ? [from.lang === "zh" ? (verdict.zh ?? verdict.say) : verdict.say] : [];
   const warnings = [...resolved.found.flatMap(r => r.fallback ?? []), ...(guestNote ? [guestNote.say] : []), ...holdNotice];

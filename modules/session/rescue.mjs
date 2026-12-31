@@ -213,6 +213,15 @@ export async function recoverFailed(hub, { session: name, n, tries = 4, why } = 
   const cwd = shift?.cwd ?? s.cwd ?? null;
   let rescued = { unsaved: [] };
   const info = await inspectWorkspace(cwd);
+  const leftCount = (info.paths?.length ?? 0) + (info.unsaved?.length ?? 0);
+  if (leftCount > 0) {
+    hub.emit("repo.left", {
+      ref: "session/" + s.name, zone: s.zone, by: "hub", level: 2,
+      class: "repository", code: "tree.left", thing: "session/" + s.name,
+      text: `Departed agent ${s.name} left ${leftCount} uncommitted file(s) in its workspace.`,
+      data: { who: s.name, files: leftCount, code: "tree.left" }
+    });
+  }
   if (info.git && info.paths.length && shift) {
     try {
       const saved = await rescue(hub, shift, { paths: info.paths, screen: screenRescueFile(hub, s, cwd) });

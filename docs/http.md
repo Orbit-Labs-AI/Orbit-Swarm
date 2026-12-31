@@ -1,6 +1,6 @@
 # HTTP
 
-<!-- Generated from the installed command table for 0.1.0. Run node tools/docs.mjs --installed to refresh. -->
+<!-- Generated from the installed command table for 0.1.0-rc.1. Run node tools/docs.mjs --installed to refresh. -->
 
 Protocol `1.1`. Authenticate before each request. Use one stable key per write.
 

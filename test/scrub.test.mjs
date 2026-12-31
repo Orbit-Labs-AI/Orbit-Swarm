@@ -327,3 +327,22 @@ test("F3 core/report-registry.json files covers every shipped JS/MJS product fil
   assert.equal(extractSite(["surface/command.mjs:42 run"])?.site, "surface/command.mjs#run");
   assert.equal(extractSite(["web/app.js:18 boot"])?.site, "web/app.js#boot");
 });
+
+test("F3 (#36988) mask.also masks wrapped base64, hex, JSON-escaped and URL-encoded forms", t => {
+  t.after(() => mask.clear());
+  const value = "Kx9" + "aB3$zP".repeat(8) + "EndZ9";
+  const b64 = Buffer.from(value).toString("base64");
+  const hex = Buffer.from(value).toString("hex");
+  const wrap = (str, width, sep, indent = "") => str.match(new RegExp(".{1," + width + "}", "g")).map((line, i) => (i ? indent : "") + line).join(sep);
+  const un = mask.also("CUSTOM", value);
+  const wrapped = wrap(b64, 64, "\n");
+  assert.equal(mask("log=" + wrapped + " end"), "log=<secret CUSTOM> end");
+  assert.equal(mask("log=" + wrap(b64, 40, "\n", " ".repeat(36)) + " end"), "log=<secret CUSTOM> end");
+  assert.equal(mask(JSON.stringify({ log: wrapped })), '{"log":"<secret CUSTOM>"}');
+  assert.equal(mask("log=" + wrap(hex, 32, "\n") + " end"), "log=<secret CUSTOM> end");
+  assert.equal(mask("log=" + encodeURIComponent(wrapped) + " end"), "log=<secret CUSTOM> end");
+  assert.equal(mask.find("pre " + wrapped + " post").map(h => h.kind).join(), "known");
+  un();
+  assert.equal(mask(wrapped), wrapped);
+});
+

@@ -245,7 +245,7 @@ test("extension.add and extension.drop enforce local owner at terminal, block FS
 
   // Agent is refused ("only a person does this")
   const ada = acting(person(hub, "ada", { zone: "core", role: "build" }));
-  await assert.rejects(hub.do("extension.add", { args: { folder } }, ada), { code: "right" });
+  await assert.rejects(hub.do("extension.add", { args: { folder } }, ada), { code: "person" });
 
   // Manifest requesting admin or own right is rejected
   const badRightDir = makeExtFolder(t, {

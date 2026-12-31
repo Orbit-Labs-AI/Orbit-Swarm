@@ -50,8 +50,8 @@ test("H1 landing and delivery stay parked during zone or swarm halt and resume a
 
   const first = await hand("First", "topic", "one", "writer");
   const trunk0 = git(user, "rev-parse", "main");
-  const zoneHalt = hub.modules.human.halt(hub, "zone/core", { why: "check", skipFreeze: true }, USER);
   move(hub, first.id, "landing", "hub");
+  const zoneHalt = hub.modules.human.halt(hub, "zone/core", { why: "check", skipFreeze: true }, USER);
   await settle(hub);
   await new Promise(done => setTimeout(done, 50));
   await settle(hub);
@@ -68,8 +68,8 @@ test("H1 landing and delivery stay parked during zone or swarm halt and resume a
 
   const second = await hand("Second", "topic2", "two", "writer2");
   const trunk1 = git(user, "rev-parse", "refs/swarm/main");
-  const allHalt = hub.modules.human.halt(hub, "*", { why: "all", skipFreeze: true }, USER);
   move(hub, second.id, "landing", "hub");
+  const allHalt = hub.modules.human.halt(hub, "*", { why: "all", skipFreeze: true }, USER);
   await settle(hub);
   await new Promise(done => setTimeout(done, 50));
   await settle(hub);

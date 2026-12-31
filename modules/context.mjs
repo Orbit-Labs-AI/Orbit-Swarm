@@ -145,7 +145,7 @@ const contextType = Object.assign((window, word) => { register(window); return w
 const verbs = {
   decide: decide(file, write),
   write: {
-    say: "write a new entry or a version at an address", right: "say", at: writeHome, bind: readBase, holds: true, waits: true, boards: { type: contextType },
+    say: "write a new entry or a version at an address", right: "say", at: writeHome, bind: readBase, holds: true, waits: true, ownScreen: ["text"], boards: { type: contextType },
     eg: ['swarm write core:/plan.md --text "A first draft"'],
     about: { type: "Entry type", propose: "Write as a proposal for review instead of updating head" },
     args: "<where:place> [source:local|--text|--copy|--back] [why:text...] --text:text --copy:file --back:int --base:int, --type:type --title:text --name:text --zone:zone --task:task --tell:address, --replaces:file --set* --propose?",

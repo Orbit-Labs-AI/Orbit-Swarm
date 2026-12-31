@@ -241,3 +241,37 @@ test("S113 (#36940 M2) redact masks wrapped base64/base64url (64/76-col, CRLF, i
   const normal = "normal log line 1\n  normal log line 2 with base64 SGVsbG8gV29ybGQh\r\nend";
   assert.equal(maskAll({ API_TOKEN: secret, UNI: uni }, normal, 9), normal);
 });
+
+test("S113 (#36988) redact catches JSON-escaped, deeply indented and URL-encoded wrapped secrets", () => {
+  const maskAll = (values, text, step = 0) => {
+    const r = redact(values), buf = Buffer.from(text);
+    if (!step) return Buffer.concat([r.push(buf), r.end()]).toString();
+    const parts = [];
+    for (let i = 0; i < buf.length; i += step) parts.push(r.push(buf.subarray(i, i + step)));
+    parts.push(r.end());
+    return Buffer.concat(parts).toString();
+  };
+  const secret = "Kx9" + "aB3$zP".repeat(8) + "EndZ9";
+  const b64 = Buffer.from(secret).toString("base64");
+  const wrap = (str, width, sep, indent = "") => str.match(new RegExp(".{1," + width + "}", "g")).map((line, i) => (i ? indent : "") + line).join(sep);
+  const runs = [
+    ["76-col CRLF", wrap(b64, 76, "\r\n")],
+    ["20-space indent", wrap(b64, 40, "\n", " ".repeat(20))],
+    ["32-space indent", wrap(b64, 40, "\n", " ".repeat(32))],
+    ["36-space indent", wrap(b64, 40, "\n", " ".repeat(36))],
+    ["JSON-escaped wrap", JSON.stringify({ log: wrap(b64, 64, "\n") })],
+    ["double JSON-escaped wrap", JSON.stringify({ a: { b: { c: { d: JSON.stringify({ log: wrap(b64, 64, "\n") }) } } } })],
+    ["irregular whitespace", b64.slice(0, 30) + "\n\t   " + b64.slice(30, 70) + " \r\n" + b64.slice(70)],
+    ["URL-encoded wrap", encodeURIComponent(wrap(b64, 64, "\n"))],
+    ["wrapped hex", wrap(Buffer.from(secret).toString("hex"), 24, "\n", " ".repeat(32))]
+  ];
+  for (const [label, sample] of runs) {
+    for (const step of [0, 17]) {
+      const out = maskAll({ API_TOKEN: secret }, "PRE:" + sample + ":POST", step);
+      assert.ok(out.includes("«API_TOKEN»"), label + " step=" + step);
+      assert.ok(!out.includes(b64.slice(0, 12)) && !out.includes(b64.slice(-12)), label + " leaked base64 step=" + step);
+      assert.ok(!out.includes(Buffer.from(secret).toString("hex").slice(0, 16)), label + " leaked hex step=" + step);
+    }
+  }
+});
+

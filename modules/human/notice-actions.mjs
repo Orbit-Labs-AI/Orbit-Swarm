@@ -176,6 +176,8 @@ export function applySourceAction(hub, n, a, type, caller, ctx) {
         throw fail("state", `task ${tid} is no longer stuck`);
       }
       if (a.choice === "change" && !a.text) throw fail("usage", "Describe the changed condition.");
+      if ((a.choice === "again" || a.choice === "change") && hub.modules.human.halted(hub, "task/" + tid).length)
+        throw fail("state", "a person has paused this task; lift the pause before continuing");
       if (carryTask(hub, n, a, task, ctx)) {
         result.action = "task.pending";
         break;

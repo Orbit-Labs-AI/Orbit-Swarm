@@ -136,9 +136,14 @@ export const counters = [
   "plan.round", "plan.skipped", "relay.missing", "dialogue.agreed"
 ];
 
-export function count(hub, op, kind, n = 1) {
+export function count(hub, op, kind, n = 1, scope) {
   const key = kind ? "message." + op + "." + (kinds.includes(kind) ? kind : "own") : op;
-  hub.after(() => hub.count(key, n));
+  hub.after(() => hub.count(key, n, scope));
+}
+
+export function scopeOfMessage(hub, m) {
+  const task = m?.task && hub.tables.task?.get?.(m.task);
+  return { zone: m?.zone, private: Boolean(task && (task.private || task.spec?.private)) };
 }
 
 export function form(m) {

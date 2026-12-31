@@ -1,0 +1,9 @@
+{
+  "board": "figure",
+  "id": "progress",
+  "format": 1,
+  "title": "Progress",
+  "zh": "进度",
+  "about": "Weighted share of finished tasks.",
+  "differs": "Tracks completion across all tasks."
+}

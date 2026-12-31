@@ -163,7 +163,7 @@ export function openZone(hub, id, change = {}, by, opts = {}) {
   const saved = zone.get(id);
   const data = { title: saved.title, kind: saved.kind, isolated: Boolean(saved.isolated), auto: Boolean(saved.auto) };
   if (known?.state !== "open") {
-    hub.count("zone.opened");
+    hub.count("zone.opened", 1, { zone: id });
     hub.emit("zone.opened", { ref: "zone/" + id, zone: id, by, level: 1, data });
   } else if (Object.keys(fields).length) {
     hub.emit("zone.changed", {
@@ -188,7 +188,7 @@ export function closeZone(hub, id, why, by, { auto = false } = {}) {
   const { title } = zoneOf(hub, id);
   if (!localZone(hub, id)) throw fail("place", "only the home of a zone can close it");
   hub.tables.zone.set(id, { state: "closed", closed: hub.now(), chief: null, idleSince: null, wake: null });
-  hub.count(auto ? "zone.closed.auto" : "zone.closed");
+  hub.count(auto ? "zone.closed.auto" : "zone.closed", 1, { zone: id });
   hub.emit("zone.closed", {
     ref: "zone/" + id, zone: id, by, level: 1,
     story: why ? "zone.ended" : undefined,

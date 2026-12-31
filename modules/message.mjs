@@ -1,5 +1,5 @@
 import { fail, page as paginate, rowLimit } from "../core/answer.mjs";
-import { admit, arrived, deliver, frame, issue, mailbox, mark, pass, resume, screened, standing, wait, waiting, unread, unreadInfo } from "../core/mail.mjs";
+import { admit, arrived, deliver, frame, issue, mailbox, mark, pass, passPost, resume, screened, standing, wait, waiting, unread, unreadInfo } from "../core/mail.mjs";
 import { derived, pendingMail, sql, tables, times as mailTimes } from "../core/mail-store.mjs";
 import { addresses, destinations, granted, parse as parseAddress, route } from "../core/address.mjs";
 import { chief, leads } from "../core/hub.mjs";
@@ -502,7 +502,7 @@ export const message = {
         }
       });
     }),
-    "post.ended": each((hub, event) => hub.after(() => pass(hub, event))),
+    "post.ended": each((hub, event) => hub.after(() => passPost(hub, event))),
     "post.held": each((hub, event) => late(hub, event.data?.who ?? event.data?.session)),
     "session.*": each((hub, { ref, kind }) => {
       if (!ref?.startsWith("session/")) return;

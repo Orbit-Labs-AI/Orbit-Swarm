@@ -37,9 +37,9 @@ function alarm(hub, zone, kind, data) {
   });
 }
 
-export function frequency(hub, zone, n, item) {
+export function frequency(hub, zone, n, item, options = {}) {
   const first = item?.id != null && item.kind === "text" && item.first === item.id;
-  if (first) count(hub, "cases", zone);
+  if (first) count(hub, "cases", zone, options);
   if (n < 1000 || !first && n !== 1000) return;
   const cases = hub.store.value("SELECT n FROM guard_count WHERE day=? AND zone=? AND name='cases'",
     Math.floor(hub.now() / DAY), zone ?? "*") ?? 0;

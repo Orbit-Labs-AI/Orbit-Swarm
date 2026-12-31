@@ -3,6 +3,7 @@ import "../home.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -55,31 +56,43 @@ async function waitUntil(fn, { timeout = 12_000, interval = 100, label = "condit
   throw new Error("timed out waiting for " + label);
 }
 
-function startDemoBoard(t, prefix) {
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.once("error", reject);
+    srv.listen(0, "127.0.0.1", () => {
+      const { port } = srv.address();
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+async function startDemoBoard(t, prefix) {
   const root = shortTmp(prefix);
   trackFolder(root, t);
+  const listenPort = await freePort();
   const env = cleanEnv({
     HOME: path.join(root, "h"),
     SWARM_HOME: path.join(root, "s"),
     SWARM_ROOT: path.join(root, "d"),
     MCP_POOL_HOME: path.join(root, "p"),
-    SWARM_PORT: "0",
+    SWARM_PORT: String(listenPort),
     SWARM_DEMO: "1"
   });
   fs.mkdirSync(env.HOME, { recursive: true });
   const run = (args, opts) => runSwarm(env, args, opts);
   run(["up"]);
-  const port = run(["state", "--json"]).json?.port;
+  const port = listenPort;
   t.after(() => {
     try { runSwarm(env, ["down", "--agents"], { allowFail: true, timeout: 10_000 }); } catch {}
     try { runSwarm(env, ["down"], { allowFail: true, timeout: 10_000 }); } catch {}
     fs.rmSync(root, { recursive: true, force: true });
   });
-  return { root, env, port, run, url: port ? `http://127.0.0.1:${port}` : null };
+  return { root, env, port, run, url: `http://127.0.0.1:${port}` };
 }
 
 test("Ch19 whole-way A: K7 downtime, K1, P7, K3+C13, K4, K8, S55, S59 guard.set", { timeout: 45_000 }, async t => {
-  const b = startDemoBoard(t, "sw-fig1-");
+  const b = await startDemoBoard(t, "sw-fig1-");
   b.run(["zone", "open", "core", "Core"]);
   const dbPath = path.join(b.root, "d", "state", "board.db");
 
@@ -87,8 +100,6 @@ test("Ch19 whole-way A: K7 downtime, K1, P7, K3+C13, K4, K8, S55, S59 guard.set"
   b.run(["down"]);
   await new Promise(r => setTimeout(r, 1200));
   b.run(["up"]);
-  b.port = b.run(["state", "--json"]).json?.port;
-  b.url = b.port ? `http://127.0.0.1:${b.port}` : null;
   const dbK7 = new DatabaseSync(dbPath, { readOnly: true });
   const lastStarted = dbK7.prepare("SELECT data FROM event WHERE kind='hub.started' ORDER BY seq DESC LIMIT 1").get();
   dbK7.close();
@@ -158,10 +169,10 @@ test("Ch19 whole-way A: K7 downtime, K1, P7, K3+C13, K4, K8, S55, S59 guard.set"
   assert.notEqual(badFigClass.code, 0, "K8: invalid --class on stats show fails with 404");
   const badLogClass = b.run(["log", "list", "--class", "blarg", "--json"], { allowFail: true });
   assert.notEqual(badLogClass.code, 0, "K8: invalid --class on log list fails with 404");
-  if (b.url) {
-    const httpBad = await fetch(`${b.url}/api/figures?names=faults&class=netwrok`);
-    assert.notEqual(httpBad.status, 200, "K8: HTTP /api/figures rejects invalid class");
-  }
+  assert.ok(b.url, "startDemoBoard must bind a real HTTP port");
+  const httpBad = await fetch(`${b.url}/api/figures?names=faults&class=netwrok`);
+  await httpBad.text();
+  assert.notEqual(httpBad.status, 200, "K8: HTTP /api/figures rejects invalid class");
 
   // 4. S55: healthy board stats check returns repaired: 0 and opens zero troubles
   const troublesBeforeCheck = b.run(["trouble", "list", "--all", "--json"]).json.rows.length;
@@ -183,7 +194,7 @@ test("Ch19 whole-way A: K7 downtime, K1, P7, K3+C13, K4, K8, S55, S59 guard.set"
 });
 
 test("Ch19 whole-way B: S57 alert hold, forecast, S58 report & strippedRows, TZ Kolkata boundary", { timeout: 45_000 }, async t => {
-  const b = startDemoBoard(t, "sw-fig2-");
+  const b = await startDemoBoard(t, "sw-fig2-");
   b.run(["zone", "open", "core", "Core"]);
   const dbPath = path.join(b.root, "d", "state", "board.db");
 

@@ -1,0 +1,9 @@
+{
+  "board": "figure",
+  "id": "context",
+  "format": 1,
+  "title": "Context fill",
+  "zh": "上下文占用",
+  "about": "Context window utilization distribution.",
+  "differs": "Tracks prompt context fullness."
+}

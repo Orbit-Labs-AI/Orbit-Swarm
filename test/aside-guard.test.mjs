@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { kernel } from "./kernel.mjs";
 import { errorBody } from "../core/answer.mjs";
+import { local } from "../core/rights.mjs";
 import { openZone } from "../modules/zone.mjs";
 import { addTask } from "../modules/task.mjs";
+import { post } from "../modules/message.mjs";
 
 async function setupBoard(t) {
   const hub = kernel(t);
@@ -101,4 +103,63 @@ test("F-02 unknown column on wipe and unknown critical tables fail closed with H
 
   assert.throws(() => hub.read("tasks", { zone: "core" }, ada), { error: "old", status: 426 });
   assert.ok(hub.read("tasks", { zone: "other" }, ada).rows.some(r => r.id === "T2"));
+});
+
+test("DELTA-04 Probe 2A: unfiltered owner reads exclude rows from critical-aside blocked zones without leaking", async t => {
+  const hub = await setupBoard(t);
+  await hub.do("write", { args: { where: "core:/secret.md", text: "top secret in core" } }, local);
+  await hub.do("write", { args: { where: "other:/public.md", text: "ok in other" } }, local);
+  hub.tx(() => {
+    post(hub, { from: local, to: ["@core"], zone: "core", kind: "note", text: "secret msg in core" });
+    post(hub, { from: local, to: ["@other"], zone: "other", kind: "note", text: "ok msg in other" });
+  });
+
+  hub.store.run("INSERT INTO aside VALUES ('zone', ?, 'newFence', ?)", JSON.stringify({ id: "core" }), JSON.stringify(true));
+
+  // Explicit zone read still throws 426 old
+  assert.throws(() => hub.read("tasks", { zone: "core" }, local), { error: "old", status: 426 });
+
+  // Unfiltered owner reads must NEVER leak rows from blocked zone 'core' (or descendant 'core.sub')
+  const tasks = hub.read("tasks", {}, local);
+  assert.equal(tasks.rows.some(r => r.zone === "core" || r.zone === "core.sub"), false, "blocked zone task leaked to owner");
+  assert.ok(tasks.rows.some(r => r.id === "T2"), "unblocked zone task must still be visible");
+
+  const msgs = hub.read("messages", {}, local);
+  assert.equal(msgs.rows.some(r => r.zone === "core" || r.zone === "core.sub"), false, "blocked zone message leaked to owner");
+  assert.ok(msgs.rows.some(r => r.zone === "other"), "unblocked zone message must still be visible");
+
+  const files = hub.read("artifacts", {}, local);
+  assert.equal(files.rows.some(r => r.zone === "core" || r.zone === "core.sub"), false, "blocked zone artifact leaked to owner");
+  assert.ok(files.rows.some(r => r.zone === "other"), "unblocked zone artifact must still be visible");
+
+  const zones = hub.read("zones", {}, local);
+  assert.equal(zones.some(z => z.id === "core" || z.id === "core.sub"), false, "blocked zone leaked in zones list");
+  assert.ok(zones.some(z => z.id === "other"), "unblocked zone must remain visible");
+});
+
+test("DELTA-04 Probe 2B: critical person/device aside keeps UPGRADE_SAFE_OPS reachable while blocking normal reads/writes", async t => {
+  const hub = await setupBoard(t);
+  hub.store.run("INSERT INTO aside VALUES ('person', ?, 'newRightPolicy', ?)", JSON.stringify({ id: "user" }), JSON.stringify("strict"));
+
+  // UPGRADE_SAFE_OPS remain reachable for local owner diagnostics and upgrade
+  assert.ok(hub.read("health", {}, local));
+  assert.ok(hub.read("me", {}, local));
+  assert.doesNotThrow(() => hub.read("machines", {}, local));
+  assert.throws(() => hub.read("links", {}, local), { status: 404 });
+
+  // Normal operations fail closed with 426 old
+  assert.throws(() => hub.read("tasks", {}, local), { error: "old", status: 426 });
+  assert.throws(() => hub.read("tasks", { zone: "other" }, local), { error: "old", status: 426 });
+  await assert.rejects(() => hub.do("task.add", { args: { zone: "other", title: "Blocked by person aside" } }, local), { error: "old", status: 426 });
+
+  // Also test critical device aside for a member device
+  hub.store.run("DELETE FROM aside WHERE tbl='person'");
+  hub.tx(() => {
+    hub.tables.device.add({ id: "ada.laptop", person: "ada", kind: "node", state: "open", pin: "p1", at: hub.now() });
+  });
+  hub.store.run("INSERT INTO aside VALUES ('device', ?, 'newDevicePolicy', ?)", JSON.stringify({ id: "ada.laptop" }), JSON.stringify(true));
+  const adaDev = { ...ada, end: "ada.laptop" };
+  assert.ok(hub.read("me", {}, adaDev));
+  assert.throws(() => hub.read("tasks", { zone: "other" }, adaDev), { error: "old", status: 426 });
+  await assert.rejects(() => hub.do("task.add", { args: { zone: "other", title: "Blocked by device aside" } }, adaDev), { error: "old", status: 426 });
 });

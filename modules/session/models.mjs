@@ -22,3 +22,23 @@ export function effortOf(name, { class: given, role, tries = 0 } = {}) {
 
 const services = { openai: "OpenAI", anthropic: "Anthropic", google: "Google", deepseek: "DeepSeek", kimi: "Kimi", minimax: "MiniMax" };
 export const serviceOf = account => services[accountOf(account).split("-")[0]] ?? "The provider";
+
+export function checkModelsAvailable(hub, harness, availableIds, { machine = hub.ledger?.id ?? "here", previousIds } = {}) {
+  if (!hub || !harness || !Array.isArray(availableIds) || hub.closing || hub.store?.readOnly || hub.rest) return [];
+  const available = new Set(availableIds.map(id => keyOf(id) ?? id));
+  const seen = hub.live.knownModels ??= new Map();
+  const prev = previousIds ? new Set(previousIds.map(id => keyOf(id) ?? id)) : seen.get(harness);
+  seen.set(harness, available);
+  if (!prev || !prev.size) return [];
+  const gone = [...prev].filter(id => !available.has(id));
+  const emitted = [];
+  for (const model of gone) {
+    const thing = `provider/${harness}@${machine}`;
+    emitted.push(hub.emit("session.waiting", {
+      ref: thing, by: "hub", level: 2, class: "provider", code: "model.gone", thing,
+      text: `Model ${model} disappeared from the available list for ${harness}.`,
+      data: { harness, model, code: "model.gone" }
+    }));
+  }
+  return emitted;
+}

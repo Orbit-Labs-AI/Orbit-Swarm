@@ -422,3 +422,46 @@ test("B5 doctor excludes fake play accounts and never marks unsigned-in harnesse
   ]);
   assert.equal(realSigned.filter(h => h.signedIn).reduce((n, h) => n + h.accounts, 0), 3);
 });
+
+test("DELTA-07 active hub missing backups past 26h or with requireBackup reports look, while brand-new board reports ok", async t => {
+  const state = makeHealthyState(tmpDir(t));
+  fs.rmSync(state.backupDir, { recursive: true, force: true });
+
+  // Brand-new running hub (<26h old, no prior backup) stays ok
+  const freshActive = await runDoctor({
+    ...state, offline: false, hubAlive: true, freeMemGb: 8,
+    probeHub: async () => ({ ok: true, version: "0.1.0" }),
+    inspectHarnesses: async () => ({ harnesses: [], keychainOk: true })
+  });
+  assert.equal(freshActive.answers.find(a => a.id === "backup").state, "ok");
+
+  // Active running hub older than 26h without backups flags look
+  const agedActive = await runDoctor({
+    ...state, offline: false, hubAlive: true, freeMemGb: 8,
+    now: Date.now() + 30 * 3_600_000,
+    probeHub: async () => ({ ok: true, version: "0.1.0" }),
+    inspectHarnesses: async () => ({ harnesses: [], keychainOk: true })
+  });
+  const agedBackup = agedActive.answers.find(a => a.id === "backup");
+  assert.equal(agedBackup.state, "look");
+  assert.equal(agedBackup.say, "no backups found");
+
+  // Active hub with requireBackup=true (e.g. backup previously tried or watch overdue) flags look immediately
+  const required = await runDoctor({
+    ...state, offline: false, hubAlive: true, requireBackup: true, freeMemGb: 8,
+    probeHub: async () => ({ ok: true, version: "0.1.0" }),
+    inspectHarnesses: async () => ({ harnesses: [], keychainOk: true })
+  });
+  assert.equal(required.answers.find(a => a.id === "backup").state, "look");
+});
+
+test("quality-97 checkIntegrityChild emits concise SQLite error without raw [eval1] stack frames", async t => {
+  const { checkIntegrityChild } = await import("../core/doctor.mjs");
+  const dir = tmpDir(t);
+  const corrupt = path.join(dir, "corrupt.db");
+  fs.writeFileSync(corrupt, "definitely not a sqlite database header");
+  const res = await checkIntegrityChild(corrupt);
+  assert.equal(res.ok, false);
+  assert.ok(res.check && res.check.length > 0);
+  assert.doesNotMatch(res.check, /\[eval1\]|\n\s+at /);
+});

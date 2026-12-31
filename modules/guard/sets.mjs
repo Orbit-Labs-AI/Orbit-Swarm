@@ -12,7 +12,15 @@ import { mask } from "../../core/scrub.mjs";
 import { body, count, DAY, digest, fail, group, isolated, machine, itemRef, visible } from "./common.mjs";
 
 const active = new WeakMap();
+const noticed = new WeakMap();
 const base = digest(source);
+const once = (hub, key, message) => {
+  const seen = noticed.get(hub) ?? new Set();
+  noticed.set(hub, seen);
+  if (seen.has(key)) return;
+  seen.add(key);
+  hub.fault?.("guard.ruleset", Error(message));
+};
 const own = (object, key) => Object.hasOwn(object, key);
 const unit = value => Number.isFinite(value) && value >= 0.05 && value <= 0.95;
 const require = (valid, why) => { if (!valid) throw fail("content", why); };
@@ -81,12 +89,39 @@ export function candidate(patch, id = 1, original = source) {
 }
 
 const use = hub => hub.tables.rule_use.first("ORDER BY n DESC");
+function activateBuiltin(hub, current) {
+  const row = current && hub.tables.ruleset.get(current.ruleset);
+  if (!row || digest(row.base) === base) return;
+  const body = row.body && typeof row.body === "object" ? row.body : {};
+  const patched = Object.keys(body).length > 0;
+  if (patched) {
+    let tested;
+    try { tested = examples(candidate(body, row.id, source)); }
+    catch (error) {
+      once(hub, "upgrade:" + current.n + ":" + row.digest, "The active custom rules cannot be tested on the new built-in rules: " + error.message);
+      return;
+    }
+    if (tested.failed.length) {
+      const names = tested.failed.slice(0, 8).map(f => f.rule + ":" + f.side + "#" + f.index).join(", ");
+      once(hub, "upgrade:" + current.n + ":" + row.digest, "The active custom rules fail the new built-in examples (" + names + "); keeping the previous base.");
+      return;
+    }
+  }
+  const signature = digest([base, body]);
+  hub.tx(() => {
+    const id = hub.tables.ruleset.first("WHERE digest=?", signature)?.id
+      ?? hub.tables.ruleset.add({ base: source, body, digest: signature, by: "hub", at: hub.now() });
+    hub.tables.rule_use.add({ ruleset: id, by: "hub", at: hub.now(), why: patched ? "Built-in rules updated" : "Built-in rules" });
+  });
+}
+
 export function initialize(hub) {
   if (!hub.store.value("SELECT count(*) FROM guard_sample")) hub.store.run("INSERT INTO guard_sample VALUES(?)", randomInt(2 ** 46));
   if (!use(hub) && (!hub.ledger || hub.store.inTransaction)) hub.tx(() => {
     const id = hub.tables.ruleset.add({ base: source, body: {}, digest: digest([base, {}]), by: "hub", at: hub.now() });
     hub.tables.rule_use.add({ ruleset: id, by: "hub", at: hub.now(), why: "Built-in rules" });
   });
+  activateBuiltin(hub, use(hub));
   activeSet(hub);
 }
 
@@ -96,15 +131,30 @@ function compiled(row) {
 }
 
 export function activeSet(hub) {
-  const current = use(hub);
-  if (!current && !hub.tables.ruleset.count()) return builtIn;
-  require(current, "The guard has no active rules.");
-  const row = hub.tables.ruleset.get(current.ruleset);
-  if (active.get(hub)?.n !== current.n || active.get(hub)?.digest !== row?.digest) {
-    const set = compiled(row);
-    active.set(hub, { n: current.n, digest: row.digest, set });
+  const uses = hub.tables.rule_use.all("ORDER BY n DESC");
+  if (!uses.length && !hub.tables.ruleset.count()) return builtIn;
+  const top = uses[0] ?? null;
+  const topRow = top && hub.tables.ruleset.get(top.ruleset);
+  const key = top ? top.n + ":" + (topRow?.digest ?? "missing") : "none";
+  let cached = active.get(hub);
+  if (!cached || cached.key !== key) {
+    let set = null;
+    for (const current of uses) {
+      const row = hub.tables.ruleset.get(current.ruleset);
+      try { set = compiled(row); break; }
+      catch (error) {
+        once(hub, "ruleset:" + current.n + ":" + (row?.digest ?? "missing"),
+          "The active ruleset " + current.n + " is damaged (" + error.message + "); using the previous valid one.");
+      }
+    }
+    if (!set) {
+      if (!builtIn?.rules) throw fail("broken", "the guard isn't working: core/guard.json can't be read; swarm trouble list");
+      set = builtIn;
+    }
+    cached = { key, set };
+    active.set(hub, cached);
   }
-  const { set } = active.get(hub);
+  const { set } = cached;
   const stopped = hub.store.all("SELECT rule FROM guard_pause WHERE ruleset=? AND until>?", set.id, hub.now());
   if (!stopped.length) return set;
   const paused = new Set(stopped.map(r => r.rule));

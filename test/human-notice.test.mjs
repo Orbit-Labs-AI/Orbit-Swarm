@@ -149,11 +149,12 @@ test("F1 more spending raises the enforced budget and a human pause survives ret
   const n = h.raise(hub, { type: "spend", zone: "core", data: { task: t1.id, spent: 5, limit: 5, estimate: 10 } });
   h.settleNotice(hub, n.id, { answer: "more $12", rev: 1 }, { ...USER_TERM, proof: "device" });
   assert.equal(hub.tables.task.get(t1.id).spec.limits.budget.cost, 17);
-  assert.equal(hub.tables.task.get(t1.id).state, "held");
+  assert.equal(hub.tables.task.get(t1.id).state, "ready");
+  assert.equal(h.halted(hub, "task/" + t1.id).length, 1);
   const stuck = h.raise(hub, { type: "stuck", zone: "core", data: { task: t1.id } });
   assert.throws(() => h.settleNotice(hub, stuck.id, { rev: 1, choice: "again" }, USER_TERM), { code: "state" });
   assert.equal(hub.tables.notice.get(stuck.id).state, "open");
-  assert.equal(hub.tables.task.get(t1.id).state, "held");
+  assert.equal(hub.tables.task.get(t1.id).state, "ready");
 });
 
 test("F1: raise all 14 notice types, list in 3 ordered groups, and settle each with atomic local effects", async t => {

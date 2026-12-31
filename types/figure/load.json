@@ -1,0 +1,9 @@
+{
+  "board": "figure",
+  "id": "load",
+  "format": 1,
+  "title": "Machine load",
+  "zh": "机器负载",
+  "about": "Host utilization across machines.",
+  "differs": "Tracks machine load."
+}

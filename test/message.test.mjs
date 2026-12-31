@@ -557,3 +557,22 @@ test("inbox batchMeta replaced lookup uses mail_replaces index on restricted mem
   const list = Array.isArray(inbox) ? inbox : inbox.rows ?? [];
   assert.ok(list.some(r => r.id === m2.id), "replacement message must appear in inbox");
 });
+
+test("B8 duplicate check compares only the sender's immediately previous send", async t => {
+  const hub = kernel(t);
+  openZone(hub, "core", {}, "user");
+  const ada = speaker(hub, person(hub, "ada", { zone: "core" }));
+  const ben = speaker(hub, person(hub, "ben", { zone: "core" }));
+  const cora = speaker(hub, person(hub, "cora", { zone: "core" }));
+  const send = (to, text) => hub.tx(() => post(hub, { type: "note", from: ada, to: [to], zone: "core", text })).id;
+  const first = send("@ben", "Same text");
+  assert.equal(send("@ben", "Same text"), first, "the immediately previous identical send still returns the original");
+  const other = send("@cora", "Other text");
+  const again = send("@ben", "Same text");
+  assert.notEqual(again, first, "an older send separated by another send is not a duplicate");
+  assert.equal(hub.tables.message.count(), 3);
+  const third = send("@ben", "Same text");
+  assert.equal(third, again, "the new immediately previous send is compared");
+  assert.ok([first, other, again].every(id => hub.tables.message.get(id)));
+});
+

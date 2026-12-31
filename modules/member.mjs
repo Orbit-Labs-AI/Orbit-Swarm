@@ -89,6 +89,8 @@ export const member = {
   events: {
     ...Object.fromEntries(["invited", "joined", "waits", "changed", "cut", "handed", "erased"].map(kind => ["member." + kind, { keep: "ever" }])),
     "access.refused": { keep: "ever", local: true },
+    "access.flood": { keep: "year", local: true },
+    "access.secret": { keep: "ever", local: true },
     "secret.allowed": { keep: "year", local: true },
     "secret.used": { keep: "year", local: true }
   },

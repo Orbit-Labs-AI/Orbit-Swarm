@@ -1,0 +1,9 @@
+{
+  "board": "figure",
+  "id": "log",
+  "format": 1,
+  "title": "Log",
+  "zh": "日志",
+  "about": "Event counts by severity level and kind.",
+  "differs": "Counts logged hub events."
+}

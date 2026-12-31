@@ -175,3 +175,22 @@ test("B6 address list includes visible human members and @user while respecting 
   assert.ok(!guestAddrs.includes("@user"));
   assert.ok(!guestAddrs.includes("@reader"));
 });
+
+test("B6 @person/agent and @person/* resolve the person's own live agents", t => {
+  const hub = kernel(t);
+  openZone(hub, "core", {}, "user");
+  hub.tables.person.add({ id: "alice", title: "Alice", state: "open", at: 1, salt: "synthetic" });
+  hub.tables.granted.add({ person: "alice", zone: "core", level: 3, by: "user", at: 1 });
+  person(hub, "writer", { zone: "core", role: "build", person: "alice" });
+  person(hub, "alice-2", { zone: "core", role: "verify", person: "alice" });
+  const ada = speaker(hub, person(hub, "ada", { zone: "core" }));
+  assert.deepEqual(readers(hub, "@alice/*", ada).map(r => r.name).sort(), ["alice-2", "writer"]);
+  assert.deepEqual(readers(hub, "@alice/writer", ada).map(r => r.name), ["writer"]);
+  assert.deepEqual(readers(hub, "@alice/alice-2", ada).map(r => r.name), ["alice-2"]);
+  assert.ok(holds(hub, "@alice/writer", "writer"));
+  assert.deepEqual(route(hub, ada, ["@alice/writer"]).found.map(r => r.name), ["writer"]);
+  const listed = addresses(hub, "", ada).map(r => r.address);
+  assert.ok(listed.includes("@alice/*") && listed.includes("@alice/writer") && listed.includes("@alice/alice-2"));
+  assert.throws(() => readers(hub, "@alice/missing", ada), e => e.status === 404 && /@alice\/missing/.test(e.message));
+});
+

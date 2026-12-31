@@ -1,0 +1,9 @@
+{
+  "board": "figure",
+  "id": "rounds",
+  "format": 1,
+  "title": "Rounds",
+  "zh": "轮次",
+  "about": "Distribution of verification rounds per judged task.",
+  "differs": "Counts rework rounds across tasks."
+}

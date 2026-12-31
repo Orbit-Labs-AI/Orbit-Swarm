@@ -123,7 +123,7 @@ export async function outputs(hub, file, options, caller) {
         const { outputs: results, checkedDigest, type } = await checkOutputs(hub, item, { ...options, extra }, caller, start);
         packOutputs.set(index, { outputs: results, checkedDigest });
         extra.set(item.board + "/" + item.id, type);
-      } else if (item.board === "check") {
+      } else {
         const checked = previewFile(hub, item, options.zone, caller, { released: options.released });
         const { type } = actions.prepare(hub, checked, { ...options, extra, preflight: true }, caller);
         extra.set(item.board + "/" + item.id, type);

@@ -17,6 +17,8 @@ import { compensate, paired, providerOf } from "./pair.mjs";
 import { follow, health, refresh, splitChecks } from "./guard.mjs";
 import { warnConflicts } from "./bundle.mjs";
 import { askForSignIn, ensurePull, forgeIO, kick, landed, localHost } from "./sync.mjs";
+import { halted } from "../human/halt-scope.mjs";
+import { reportSecretSeen } from "../../core/scrub.mjs";
 
 const live = hub => hub.live.repo ??= { lines: new Map(), blocked: new Map(), watching: new Map() };
 const onHold = (hub, config) => Boolean(hub.modules.human?.halted?.(hub, { zone: config.zone })?.length);
@@ -24,6 +26,7 @@ const digest = data => "sha256:" + hash("sha256", JSON.stringify(data));
 const terminal = new Set(["met", "unmet", "undecided"]);
 const items = row => row.groups.flat();
 const channel = row => row.store_id + ":" + row.base;
+const paused = (hub, task) => Boolean(task && halted(hub, "task/" + task.id).length);
 
 export function evidence(hub, config, task, branch) {
   const issue = task.spec?.git?.issue;
@@ -74,7 +77,7 @@ export function selectHead(hub, task, spec) {
 
 function candidate(hub, row, task, enroll = false) {
   const source = sourceFor(hub, row.id, task);
-  if (!source?.head || source.task !== task.id || !["handed", "landing"].includes(source.state) ||
+  if (!source?.head || source.task !== task.id || !["handed", "landing"].includes(source.state) || paused(hub, task) ||
       task.spec?.commit && task.spec.commit !== source.head || !["green", "red"].includes(row.trunk_state) || task.state !== "landing" ||
       task.round !== source.round || hub.modules.trouble?.pending(hub, task.id)) return;
   const submitted = task.spec?.subject;
@@ -123,7 +126,7 @@ export function valid(hub, row) {
   if (!config || Boolean(config.protected) !== Boolean(row.protected) || config.remote !== row.remote || config.trunk_tip !== row.tip || config.trunk_state === "red" && items(row).some(i => !i.repair)) return false;
   for (const item of items(row)) {
     const task = hub.tables.task.get(item.task), current = task && candidate(hub, config, task);
-    if (!current?.before || current.proof_digest !== item.proof_digest || current.merge_mode !== item.merge_mode) return false;
+    if (paused(hub, task) || !current?.before || current.proof_digest !== item.proof_digest || current.merge_mode !== item.merge_mode) return false;
   }
   if (row.sheet.digest !== sheetFor(hub, row).digest) return false;
   if (row.state === "checking" || row.state === "isolating") return true;
@@ -149,8 +152,12 @@ function returned(hub, unit, why, files = []) {
   const revisit = [];
   for (const item of unit) {
     hub.tables.branch.set(branchId(item.repo, item.branch), { state: "open", conflict: files.length ? files : null });
-    hub.emit(why === "conflict" ? "repo.conflict" : "repo.failed", { zone: item.zone, by: "hub", level: 2,
-      ref: "task/" + item.task, data: { title: item.title, files }, detail: why + (files.length ? ": " + files.join(", ") : "") });
+    hub.emit(why === "conflict" ? "repo.conflict" : "repo.failed", {
+      zone: item.zone, by: "hub", level: 2, ref: "task/" + item.task,
+      ...(why === "conflict" && { class: "repository", code: "conflict", thing: "repo/" + item.repo }),
+      data: { title: item.title, files, ...(why === "conflict" && { code: "conflict" }) },
+      detail: why + (files.length ? ": " + files.join(", ") : "")
+    });
     const task = hub.tables.task.get(item.task);
     if (why === "conflict" && task.state === "landing" && task.kind !== "module") revisit.push(task);
     else hub.modules.task.move(hub, item.task, "held", "hub", { text: why });
@@ -180,6 +187,12 @@ async function prepare(hub, config, store) {
   const built = await assemble(store, tip, groups, { policy: io.policy, ssh });
   return hub.tx(() => {
     for (const problem of built.blocked) {
+      if (problem.secretLeak) {
+        reportSecretSeen(hub, {
+          where: "commit", ref: "repo/" + config.id, zone: config.zone, by: "hub",
+          file: problem.file, pushed: problem.pushed
+        });
+      }
       if (problem.why !== "dependency") returned(hub, problem.unit, problem.detail ?? problem.why, problem.files);
     }
     if (!built.groups.length) return;
@@ -329,6 +342,8 @@ async function step(hub, config, store, row) {
     row = await intent(store, { ...row, state: "gating" }, io);
   }
   if (onHold(hub, config)) return;
+  if (items(row).some(item => paused(hub, hub.tables.task.get(item.task))))
+    return hub.tx(() => { persist(hub, { ...row, state: "superseded", why: "paused" }, true); hub.after(() => queue(hub, config, true)); });
   const result = await move(store, row, io);
   if (result.paused) return;
   if (result.state === "landed") {
@@ -345,9 +360,17 @@ async function step(hub, config, store, row) {
       }
       hub.after(() => queue(hub, config, true));
     }
-    if (result.refused) for (const item of items(result)) {
-      hub.tables.branch.set(branchId(item.repo, item.branch), { state: "handed" });
-      hub.modules.task.move(hub, item.task, "held", "hub", { text: result.why });
+    if (result.refused) {
+      hub.emit("repo.failed", {
+        zone: config.zone, ref: "repo/" + config.id, by: "hub", level: 2,
+        class: "repository", code: "push.refused", thing: "repo/" + config.id,
+        text: result.why || `Git push was refused by remote for ${config.id}.`,
+        data: { repo: config.id, why: result.why ?? "push refused", code: "push.refused" }
+      });
+      for (const item of items(result)) {
+        hub.tables.branch.set(branchId(item.repo, item.branch), { state: "handed" });
+        hub.modules.task.move(hub, item.task, "held", "hub", { text: result.why });
+      }
     }
   });
   if (result.refused) await compensate(hub, result, reverse);
@@ -514,8 +537,12 @@ export function observe(hub, config, event) {
       if (effect.kind === "human") hub.modules.human?.raise(hub, { source: ref, zone, form: "ask", cause: trunk_state,
         title: "Repository needs attention", why: trunk_why, choices: ["inspect"] });
       const kind = { green: "repo.green", coordinator: "repo.red", touched: "repo.moved", human: "repo.diverged" }[effect.kind];
-      if (kind) hub.emit(kind, { zone, ref, level: kind === "repo.diverged" ? 2 : kind === "repo.red" ? 1 : 0,
-        data: { repo: config.id, commit: trunk_tip, ...effect } });
+      if (kind) hub.emit(kind, {
+        zone, ref, level: kind === "repo.diverged" || kind === "repo.red" ? 2 : 0,
+        ...(kind === "repo.red" && { class: "test", code: "trunk.red", thing: "repo/" + config.id }),
+        ...(kind === "repo.diverged" && { class: "repository", code: "moved", thing: "repo/" + config.id }),
+        data: { repo: config.id, commit: trunk_tip, ...(kind === "repo.red" && { code: "trunk.red" }), ...(kind === "repo.diverged" && { code: "moved" }), ...effect }
+      });
     }
   });
   return effects;
@@ -535,7 +562,7 @@ export function queue(hub, config, detach = false) {
 }
 
 export function retry(hub, task) {
-  if (!task?.zone || task.state !== "landing") return;
+  if (!task?.zone || task.state !== "landing" || paused(hub, task)) return;
   const row = hub.tables.repo.get(localId(task.zone, alias(task) ?? "default"));
   if (row) return queue(hub, row);
   if (!task.branch) hub.tx(() => hub.modules.task.move(hub, task.id, "done", "hub"));
@@ -543,6 +570,7 @@ export function retry(hub, task) {
 
 export function begin(hub, args, caller) {
   const task = hub.modules.task.resolve(hub, args.id);
+  if (paused(hub, task)) throw problemOf("state", "This task is paused; lift the pause before landing");
   if (!task.branch || task.era || task.state !== "landing") throw problemOf("state", "This task is not ready to land");
   hub.after(() => retry(hub, task));
   return { say: task.id + " queued: " + args.why, next: ["swarm landing list"] };

@@ -112,6 +112,58 @@ async function agents(hub, look) {
   look.agents = recent;
 }
 
+export function checkMachineFaults(hub, look, now = hub.now()) {
+  if (!look || hub.closing || hub.rest || hub.store?.readOnly) return [];
+  const state = hub.live.machineFaults ??= { cpuSince: null, memSince: null, cpuOpen: false, memOpen: false, powerOpen: false };
+  const node = hub.ledger?.id ?? "here";
+  const thing = "machine/" + node;
+  const emitted = [];
+  const cores = Math.max(1, Number(look.cores) || 1);
+  const loadPerCore = Number.isFinite(look.load) ? look.load / cores : 0;
+  if (loadPerCore > 1.5) {
+    state.cpuSince ??= now;
+    if (!state.cpuOpen && now - state.cpuSince >= 2 * MINUTE) {
+      state.cpuOpen = true;
+      emitted.push(hub.emit("machine.cpu.short", {
+        ref: thing, by: "hub", level: 2, class: "machine", code: "cpu.short", thing,
+        text: `Processor load is ${loadPerCore.toFixed(2)} per core for 2 minutes.`,
+        data: { load: look.load, cores, loadPerCore: Number(loadPerCore.toFixed(2)), code: "cpu.short" }
+      }));
+    }
+  } else {
+    state.cpuSince = null;
+    state.cpuOpen = false;
+  }
+  const memPressure = (look.pressure ?? 1) > 1;
+  if (memPressure) {
+    state.memSince ??= now;
+    if (!state.memOpen && now - state.memSince >= 30 * SECOND) {
+      state.memOpen = true;
+      emitted.push(hub.emit("machine.memory.short", {
+        ref: thing, by: "hub", level: 2, class: "machine", code: "memory.short", thing,
+        text: `System memory pressure stayed elevated for 30 seconds.`,
+        data: { pressure: look.pressure, freeGb: look.free, code: "memory.short" }
+      }));
+    }
+  } else {
+    state.memSince = null;
+    state.memOpen = false;
+  }
+  const lowPower = look.charging === false && typeof look.battery === "number" && look.battery < 0.20;
+  if (lowPower && !state.powerOpen) {
+    state.powerOpen = true;
+    const pct = Math.round(look.battery * 100);
+    emitted.push(hub.emit("machine.power.low", {
+      ref: thing, by: "hub", level: 2, class: "machine", code: "power.low", thing,
+      text: `Battery charge dropped to ${pct}% on battery power.`,
+      data: { percent: pct, charging: false, code: "power.low" }
+    }));
+  } else if (!lowPower) {
+    state.powerOpen = false;
+  }
+  return emitted;
+}
+
 async function round(hub, resource) {
   if (hub.closing) return;
   const was = Boolean(hub.live.room);
@@ -120,6 +172,7 @@ async function round(hub, resource) {
   await agents(hub, look);
   if (hub.closing) return;
   record(hub, "here", look);
+  checkMachineFaults(hub, look);
   hub.live.room = room(hub);
   if (was !== Boolean(hub.live.room)) hub.emit("machine." + (hub.live.room ? "full" : "free"), {
     ref: "machine/here", by: "hub", level: hub.live.room ? 1 : 0, data: { what: hub.live.room }

@@ -572,19 +572,17 @@ test("Ops E2E Scenario 2: real multi-node backup/restore protection, live dual-p
   bobLine.close();
 
   // Advance clock +31d on both hubs: default --cutover MUST refuse citing unacknowledged bob.desk;
-  // after explicitly cutting bob.desk, --cutover rotates the live TLS cert to nextPin and rejects oldPin!
-  // (Note: server.key --cutover --disconnect on clustered hubs hits a reported blocker in core/move.mjs:373 where deviceWrite->helm.propose rolls back local front.own.)
+  // then --cutover --disconnect atomically cuts bob.desk AND rotates the live TLS cert to nextPin (verifying OPS-31 + #37015/quality-98)!
   await Promise.all([cPrimary.do("demo.clock", { by: "+31d" }), cReplica.do("demo.clock", { by: "+31d" })]);
   await assert.rejects(
     cPrimary.do("server.key", { cutover: true }),
     err => /bob\.desk|not accepted|unacknowledged/i.test(err.message),
     "server.key --cutover must refuse while bob.desk is unacknowledged"
   );
-  await waitFor(async () => {
-    try { await cPrimary.do("member.cut", { who: "bob.desk" }); return true; }
-    catch (e) { if (e.status === 503) return false; throw e; }
-  }, "member.cut bob.desk after clock jump", 8000, 100);
-  const cut = await cPrimary.do("server.key", { cutover: true });
+  const cut = await waitFor(async () => {
+    try { return await cPrimary.do("server.key", { cutover: true, disconnect: true }); }
+    catch (e) { if (e.status === 503) return null; throw e; }
+  }, "server.key --cutover --disconnect after clock jump", 8000, 100);
   assert.equal(cut.ok, true);
   assert.equal(cut.action, "cutover");
   assert.deepEqual(cut.pins, [nextPin], "cutover must shrink active pins to [nextPin] only");

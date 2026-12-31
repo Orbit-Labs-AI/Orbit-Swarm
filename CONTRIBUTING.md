@@ -87,7 +87,7 @@ All tests run offline with no network access and no real model calls:
 1. **Fork and branch:** Fork `Orbit-Labs-AI/Orbit-Swarm`, sync `main`, and create a focused branch from `main` (one concern per pull request). Never commit directly to `main`.
 2. **Commit concisely:** Write short, imperative, English conventional commits such as `fix(core): preserve WAL checkpoint limit` or `docs(security): document offline signature checks`. Keep commits free of personal names, local paths, email addresses, and secrets.
 3. **Open a PR against `main`:** Fill out `.github/PULL_REQUEST_TEMPLATE.md`, link the related issue or RFC, summarize the user-visible change in one sentence, and attach verification output.
-4. **Pass CI and review:** Wait for required checks to pass and address every review thread. Pull requests touching protected paths require code-owner review from `@Orbit-Labs-AI/maintainers` (configured in `.github/CODEOWNERS`).
+4. **Pass CI and review:** Wait for required checks to pass and address every review thread. Pull requests touching protected paths require code-owner review from `@yhyfhgs` (configured in `.github/CODEOWNERS`).
 5. **Merge cleanly:** Maintainers prefer squash merges to keep `main` linear and readable; merged feature branches are deleted automatically.
 
 ### Branch protection, tag protection, and release cadence
@@ -102,7 +102,7 @@ Active repository rulesets on `Orbit-Labs-AI/Orbit-Swarm` enforce the following 
 
 Required status checks currently enforced on `main` are `test (ubuntu-latest, 0..3)`, `test (macos-15, 0..3)`, `Signed install on linux-x64`, and `Signed install on darwin-arm64`. The CI workflow (`.github/workflows/test.yml`) also executes the 2-OS × 4-part `slow` suite and the remaining signed-install targets (`linux-arm64` and `darwin-x64`) on every pull request.
 
-Releases follow a prerelease-to-stable cadence: prerelease candidates such as `v0.1.0-rc.1` and `v0.1.1-rc.1` validate reproducible four-target builds before stable tags (the first published stable release is `v0.1.0`, and `docs/reference/features.json` tracks `0.1.1-rc.1` as the next release target). Pushing a `v*` tag triggers `.github/workflows/release.yml`, which builds unsigned archives twice per target to verify byte-for-byte reproducibility and uploads a draft release only; signing and publication happen offline as described in [GOVERNANCE.md](GOVERNANCE.md).
+Releases follow a prerelease-to-stable cadence: `v0.1.0-rc.1` is the first public release candidate validating reproducible four-target builds ahead of `v0.1.0`, and `docs/reference/features.json` tracks `0.1.0-rc.1` as the current release target. Pushing a `v*` tag triggers `.github/workflows/release.yml`, which builds unsigned archives twice per target to verify byte-for-byte reproducibility and uploads a draft release only; signing and publication happen offline as described in [GOVERNANCE.md](GOVERNANCE.md).
 
 ## Anti-poisoning and supply-chain rules
 

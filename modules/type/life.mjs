@@ -19,7 +19,7 @@ function event(hub,kind,row,by) {
   const data = { board, scope, id, version, zone:scope || null };
   if (kind === "added") { data.base = row.base; data.before = row.prior; }
   hub.emit("type." + kind,{ ref:refOf(row), zone:scope || null, data, by });
-  hub.count?.("type." + kind);
+  hub.count?.("type." + kind, 1, { zone: scope || undefined });
 }
 function result(row,state = row.state) {
   const { board,scope,id,version:v,digest } = row;
@@ -125,9 +125,18 @@ export function lifecycle({ may, through, screen }) {
     const { type, prior, cost, same } = prepare(hub,checked.file,options,caller);
     const answer = row => hub.dry ? { ...result(row), ...draw(type), cases:type.body.cases?.length ?? 0, cost:row.cost } : result(row);
     if (same) return answer(prior);
-    const direct = authorized(hub,caller,scope,prior,type,cost);
+    const baseRow = type.parent && type.parent.program !== type.parent
+      ? current(hub,type.board,type.parent.scope,type.parent.id) : null;
+    const pendingBase = Boolean(type.parent && type.parent.program !== type.parent && (!baseRow || baseRow.version !== type.parent.v));
+    const pendingDep = dependencies(type).some(d => {
+      const parsed = parseName(d.pin,d.board);
+      const depRow = current(hub,d.board,parsed.scope ?? "",parsed.id);
+      return !depRow || depRow.version !== parsed.v;
+    });
+    const direct = !pendingBase && !pendingDep && authorized(hub,caller,scope,prior,type,cost);
     const row = insert(hub,type,{ state:direct ? "valid" : "proposed", prior:prior?.version ?? null, person:caller.person ?? caller.name,
       cost:Number.isFinite(cost) ? cost : -1, outputs:options.outputs });
+    options.extra?.set(type.board + "/" + type.id, type);
     event(hub,direct ? "added" : "proposed",row,caller.name);
     return answer(row);
   }

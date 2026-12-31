@@ -1,11 +1,11 @@
-import { ownWords } from "../../core/guard.mjs";
+import { check, ownWords } from "../../core/guard.mjs";
 import { language, words as phrase } from "../../core/guard-words.mjs";
 import { alike } from "../../core/guard-text.mjs";
 import { mask } from "../../core/scrub.mjs";
 import { of, independent, localReaders } from "../../core/origin.mjs";
 import { body, count, DAY, digest, fail, isolated, lookup, machine, pending, resolve, scopeOf, spotlight, visible } from "./common.mjs";
 import { allowed, noteStages } from "./stages.mjs";
-import { mark } from "./sets.mjs";
+import { activeSet, mark } from "./sets.mjs";
 import { frequency, judgement } from "./alarms.mjs";
 import { quarantined, rateStatus } from "./quarantine.mjs";
 const HOUR = 3_600_000;
@@ -26,7 +26,9 @@ export function signals(hub, answer, input) {
   const { by = "outside", source, print } = answer;
   const key = sender(by, source);
   const origin = typeof from?.origin === "object" && from.origin || of(hub, by);
-  details.set(answer, { zone, scope, readers, person: from?.person, origin, policy: input.policy ?? answer.strict });
+  const taskRow = input.task && hub.tables.task?.get?.(input.task);
+  const priv = input.private === true || Boolean(taskRow && (taskRow.private || taskRow.spec?.private));
+  details.set(answer, { zone, scope, readers, person: from?.person, origin, policy: input.policy ?? answer.strict, private: priv });
   if (quarantined(hub, by, source)) return "quarantine";
   if (ownWords(hub, input, answer.strict)) return;
   const review = input.where === "guard.review" && from?.name === from?.person && ["terminal", "device"].includes(from?.proof);
@@ -34,6 +36,20 @@ export function signals(hub, answer, input) {
     const auto = rateStatus(hub, scope, key);
     if (auto) {
       answer.rate = { count: auto.count, ends: auto.ends };
+      if (auto.kind === "rate" && key && key !== "hub") {
+        const recent = hub.store.value(
+          "SELECT 1 FROM event WHERE kind='guard.held' AND code='held.run' AND thing=? AND at>? LIMIT 1",
+          "person/" + key, hub.now() - HOUR
+        );
+        if (!recent) {
+          hub.emit("guard.held", {
+            ref: "person/" + key, zone, by: "guard", level: 2,
+            class: "access", code: "held.run", thing: "person/" + key,
+            text: `Sender ${key} triggered ${auto.count} guard holds within one hour.`,
+            data: { sender: key, count: auto.count, ends: auto.ends, code: "held.run" }
+          });
+        }
+      }
       return auto.kind;
     }
   }
@@ -85,7 +101,7 @@ function ask(hub, item) {
   hub.tables.hold.set(item.id, { asked, wake });
 }
 
-export function open(hub, fields) {
+export function open(hub, fields, options = {}) {
   const at = hub.now(), here = machine(hub);
   const ends = Math.min(fields.ends ?? Infinity, at + hub.setting("guardKeep"));
   let first;
@@ -99,8 +115,8 @@ export function open(hub, fields) {
   const id = hub.tables.hold.add({ at, hub: here, ...fields, first: first ?? 0, asked: [], ends });
   if (first == null) hub.tables.hold.set(id, { first: id });
   const item = hub.tables.hold.get(id);
-  if (first != null) count(hub, "joined", item.zone);
-  count(hub, "held." + item.class, item.zone);
+  if (first != null) count(hub, "joined", item.zone, options);
+  count(hub, "held." + item.class, item.zone, options);
   hub.emit(first == null ? "guard.held" : "guard.joined", { zone: item.zone, data: { case: id, thing: item.thing, class: item.class } });
   if (item.state === "held") {
     if (first == null) ask(hub, item);
@@ -128,10 +144,11 @@ export function save(hub, answer, options) {
     hub.store.run("INSERT OR REPLACE INTO guard_pause VALUES(?,?,?)", answer.set, answer.failed, hub.now() + HOUR);
     hub.emit("guard.ruleFailed", { zone, level: 3, data: { rule: answer.failed, set: answer.set } });
   }
-  const screened = count(hub, "screened", zone);
-  if (action === "refuse") { count(hub, "refused", zone); return; }
+  const scopeOptions = { private: info?.private === true };
+  const screened = count(hub, "screened", zone, scopeOptions);
+  if (action === "refuse") { count(hub, "refused", zone, scopeOptions); return; }
   if (!info || info.scope !== scope) throw fail("broken", "The guard needs the same visibility scope at check and commit.");
-  if (action === "clean" || action === "mask") count(hub, action === "clean" ? "cleaned" : "masked", zone);
+  if (action === "clean" || action === "mask") count(hub, action === "clean" ? "cleaned" : "masked", zone, scopeOptions);
   const now = hub.now(), size = answer.text.length, here = machine(hub);
   let item;
   if (action === "hold") {
@@ -142,18 +159,21 @@ export function save(hub, answer, options) {
       wake: asking ? Math.min(now + 10000, due ?? Infinity) : null, class: answer.class ?? "review", by, person: info.person, trust, origin,
       sources: sources.slice(0, 64), incomplete: !!info.origin.incomplete || sources.length > 64, source, score, ruleset, size, print,
       policy: info.policy, digest: digest(words), revision: revision == null ? null : String(revision), ends: due, forced: answer.forced,
-      remark: answer.remark, say: answer.say, zh: answer.zh });
+      remark: answer.remark, say: answer.say, zh: answer.zh }, scopeOptions);
     answer.case = item.id;
   }
-  frequency(hub, zone, screened, item);
+  frequency(hub, zone, screened, item, scopeOptions);
   if (!batch && answer.stage && thing) {
     const data = { ...answer.stage, zone, thing, by, hold: item?.id, deadline: Math.min(now + 10000, item?.ends ?? Infinity), digest: digest(words) };
     hub.order("guard.ask", { key: digest([thing, now, data.digest]), data, by });
   }
   const screenRow = { at: now, hub: here, thing, zone, place: answer.place ?? answer.where ?? "text",
     by, trust, origin, stage: "rules", action, score, hits, ruleset, ms, hold: item?.id };
-  if (thing || item) hub.tables.screening.add(screenRow);
-  else hub.after(() => { if (!hub.closing && !hub.store.readOnly) hub.tx(() => hub.tables.screening.add(screenRow)); });
+  const recorded = (hits?.length ?? 0) > 0 || Boolean(item) || Boolean(answer.stage) || action !== "pass";
+  if (recorded) {
+    if (thing || item) hub.tables.screening.add(screenRow);
+    else hub.after(() => { if (!hub.closing && !hub.store.readOnly) hub.tx(() => hub.tables.screening.add(screenRow)); });
+  }
   if (batch || !thing) return item;
   const seq = hub.tables.guard_print.add({ at: now, hub: here, thing, zone, scope, by, readers: JSON.stringify(info.readers),
     print, size, score, action, ruleset, trust, copied: Number(hits.some(h => h.rule === "copy")) });
@@ -190,6 +210,14 @@ export function advanceCase(hub, row) {
   ask(hub, item);
 }
 
+const stricter = (again, item) => ["hold", "refuse"].includes(again.action) || (again.score ?? 0) > (item.score ?? 0);
+
+function recheck(hub, item, text, where, current) {
+  if (current.id === item.ruleset || text == null) return null;
+  return check(hub, { text, where: where ?? "message", place: where ?? "message", from: { name: item.by, trust: item.trust, origin: item.origin, person: item.person },
+    zone: item.zone, origin: item.origin, source: item.source }, current);
+}
+
 export function modelDone(hub, { data }, outcome) {
   noteStages(hub, data, outcome);
   if (data.shadow || !data.hold) return;
@@ -197,15 +225,19 @@ export function modelDone(hub, { data }, outcome) {
   if (!item || item.state !== "asking") return;
   if (hub.now() >= item.ends) return advanceCase(hub, item);
   if (outcome?.action && outcome.action !== "hold" && hub.now() < data.deadline && allowed(hub, data) && hub.setting("guardModel") === data.mode &&
-      !quarantined(hub, item.by, item.source) && digest(body(hub, item)) === item.digest)
-    return finish(hub, item, "passed", "guard", "Automatic clearance.", true, outcome.remark ?? null);
+      !quarantined(hub, item.by, item.source) && digest(body(hub, item)) === item.digest) {
+    const current = activeSet(hub);
+    const again = recheck(hub, item, body(hub, item), data.where, current);
+    if (!again || !stricter(again, item))
+      return finish(hub, item, "passed", "guard", "Automatic clearance.", true, outcome.remark ?? null);
+  }
   hub.tables.hold.set(item.id, { state: "held" });
   ask(hub, item);
 }
 
 function snapshot(hub, rows) {
   const texts = rows.map(row => body(hub, row));
-  const review = digest(rows.map((row, i) => [row.first, row.id, row.revision, row.state, digest(texts[i])]));
+  const review = digest([activeSet(hub).id, rows.map((row, i) => [row.first, row.id, row.revision, row.state, digest(texts[i])])]);
   return { review, texts };
 }
 
@@ -285,6 +317,15 @@ export function verdict(hub, args, caller, state) {
   }
   if (rows.some((row, i) => row.kind === "text" && row.digest !== digest(texts[i]))) throw fail("clash", "The text changed.");
   if (state === "passed" && new Set(texts).size > 1) throw fail("clash", "Only identical items can pass together.");
+  if (state === "passed") {
+    const current = activeSet(hub);
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i].kind !== "text") continue;
+      const where = hub.tables.screening.first("WHERE hold=? AND stage='rules'", rows[i].id)?.place ?? "message";
+      const again = recheck(hub, rows[i], texts[i], where, current);
+      if (again && stricter(again, rows[i])) throw fail("clash", "The rules changed. Review it again.");
+    }
+  }
   const results = rows.map(row => finish(hub, row, state, caller.name, args.why));
   return { ...results[0], n: results.length };
 }
@@ -365,4 +406,24 @@ export function list(hub, { state = "held", zone, machine: node, since, until, o
     if (rows.length >= limit) break;
   }
   return rows;
+}
+
+/** Delete unjudged screening rows and expired read trails; judged screenings stay forever. */
+export function prune(hub, { now = hub.now(), cutoff = now - 90 * DAY, batch = 1000 } = {}) {
+  let screening = 0, trail = 0;
+  while (!hub.closing) {
+    const removed = hub.tx(() => hub.store.run(
+      "DELETE FROM screening WHERE id IN (SELECT id FROM screening WHERE good IS NULL AND judge IS NULL AND at < ? LIMIT ?)",
+      cutoff, batch).changes);
+    screening += removed;
+    if (removed < batch) break;
+  }
+  while (!hub.closing) {
+    const rows = hub.store.all("SELECT session, ref, version, how FROM trail WHERE last < ? LIMIT ?", cutoff, batch);
+    if (!rows.length) break;
+    hub.tx(() => { for (const r of rows) hub.store.run("DELETE FROM trail WHERE session=? AND ref=? AND version=? AND how=?", r.session, r.ref, r.version, r.how); });
+    trail += rows.length;
+    if (rows.length < batch) break;
+  }
+  return { screening, trail };
 }

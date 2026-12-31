@@ -53,10 +53,10 @@ export function scopeOf(hub, zone, scope) {
   return "public";
 }
 
-export function count(hub, name, zone) {
+export function count(hub, name, zone, options = {}) {
   const n = hub.store.value("INSERT INTO guard_count VALUES(?,?,?,1) ON CONFLICT(day,zone,name) DO UPDATE SET n=n+1 RETURNING n",
     Math.floor(hub.now() / DAY), zone ?? "*", name);
-  hub.count("guard." + name);
+  hub.count("guard." + name, 1, { zone: zone ?? undefined, ...(options.private === true && { private: true }) });
   return n;
 }
 

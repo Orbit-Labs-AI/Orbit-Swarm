@@ -223,27 +223,33 @@ export async function thin(h) {
   }
   const budget = h.setting("logMost") * 1024 ** 3;
   if ((db.value("PRAGMA page_count") - db.value("PRAGMA freelist_count")) * db.value("PRAGMA page_size") <= budget) return;
-  let bytes = 0, seq = 0;
-  while (seq < end && bytes <= budget) {
-    const part = db.get(`SELECT max(seq) AS last,sum(32 + octet_length(kind) + coalesce(octet_length(text),0)
-      + coalesce(octet_length(data),0) + coalesce(octet_length(detail),0)) AS bytes
-      FROM (SELECT seq,kind,text,data,detail FROM event WHERE seq>? AND seq<=? ORDER BY seq LIMIT 3000)`, seq, end);
-    if (!part.last) break;
-    bytes += part.bytes;
-    seq = part.last;
-    await scheduler.yield();
-    if (h.closing || h.rest) return;
-  }
-  if (bytes <= budget) return;
+  const measureBytes = async () => {
+    let total = 0, pos = 0;
+    while (pos < end && total <= budget) {
+      const part = db.get(`SELECT max(seq) AS last,sum(32 + octet_length(kind) + coalesce(octet_length(text),0)
+        + coalesce(octet_length(data),0) + coalesce(octet_length(detail),0)) AS bytes
+        FROM (SELECT seq,kind,text,data,detail FROM event WHERE seq>? AND seq<=? ORDER BY seq LIMIT 3000)`, pos, end);
+      if (!part.last) break;
+      total += part.bytes;
+      pos = part.last;
+      await scheduler.yield();
+      if (h.closing || h.rest) return null;
+    }
+    return total;
+  };
+  let bytes = await measureBytes();
+  if (bytes == null || bytes <= budget) return;
   const pinnedByProgram = programSafeSeq(h, now) != null && programSafeSeq(h, now) < safeThrough(h, now, { ignorePrograms: true });
   if (pinnedByProgram) {
     while (!h.closing && !h.rest && packet(h, now, end, { month, year }, { ignorePrograms: true })) await scheduler.yield();
     if (h.closing || h.rest) return;
+    bytes = await measureBytes();
+    if (bytes == null || bytes <= budget) return;
   }
   const days = Math.max(90, Math.floor(year * .9));
   if (days >= year) return h.emit("hub.disk", { level: 2, data: { bytes, budget } });
   h.commit(() => {
     db.run("INSERT OR REPLACE INTO reader(name,seq,made,at) VALUES ('thin budget',0,?,?)", days, now);
-    h.emit("log.short", { level: 1, data: { days } });
+    h.emit("log.short", { level: 1, data: { n: days, days } });
   });
 }

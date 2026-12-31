@@ -170,13 +170,39 @@ export class Shifts {
     // On macOS a directory watch sees the final rename, not appends to an open file.
     const files = [folder, path.join(folder, "out")];
     const watches = files.map(file => fs.watch(file, () => this.schedule(ref))
-      .on("error", error => hub.fault("session.watch", error)));
+      .on("error", error => {
+        if (error?.code === "ENOSPC" || error?.code === "EMFILE") {
+          const machine = hub.ledger?.id ?? "here";
+          try {
+            hub.emit("machine.watch.short", {
+              ref: "machine/" + machine, by: "hub", level: 2,
+              class: "machine", code: "watch.short", thing: "machine/" + machine,
+              text: `File watcher limit reached while watching session ${ref.session} (${error.code}).`,
+              data: { session: ref.session, errno: error.code, code: "watch.short" }
+            });
+          } catch {}
+          return;
+        }
+        hub.fault("session.watch", error);
+      }));
     this.watchers.set(key, { close: () => watches.forEach(w => w.close()) });
     if (!this.get(ref).opened) {
-      hub.later("ready/" + key, Math.max(0, this.get(ref).started + 60000 - hub.now()), () => {
+      const timeoutMs = this.get(ref).request?.firstLaunch ? 300000 : 60000;
+      hub.later("ready/" + key, Math.max(0, this.get(ref).started + timeoutMs - hub.now()), () => {
         const row = this.get(ref);
         if (row && !row.opened && !row.ended) {
-          if (!row.request?.trial) hub.count("shift.failed", 1, { zone: hub.tables.session.get(ref.session)?.zone });
+          const s = hub.tables.session.get(ref.session);
+          if (!row.request?.trial) {
+            hub.count("shift.failed", 1, { zone: s?.zone });
+            try {
+              hub.emit("session.failed", {
+                ref: "session/" + ref.session, zone: s?.zone, by: "hub", level: 2,
+                class: "hang", code: "start.slow", thing: "session/" + ref.session,
+                text: `Session ${ref.session} did not become ready within ${Math.round(timeoutMs / 1000)} seconds.`,
+                data: { who: ref.session, timeoutMs, code: "start.slow" }
+              });
+            } catch {}
+          }
           return this.close(ref, "no ready in 60 seconds");
         }
       });
@@ -400,6 +426,15 @@ export class Shifts {
       if (row.pid && row.lease && row.born) {
         const escaped = leaseGroups({ lease: row.lease, since: row.born, shift: keyOf(row) });
         if (escaped.length) {
+          const machine = hub.ledger?.id ?? "here";
+          try {
+            hub.emit("machine.leftover", {
+              ref: "session/" + row.session, by: "hub", level: 2,
+              class: "machine", code: "leftover", thing: "machine/" + machine,
+              text: `Found ${escaped.length} leftover process group(s) after shift ${keyOf(row)} closed.`,
+              data: { session: row.session, lease: row.lease, count: escaped.length, code: "leftover" }
+            });
+          } catch {}
           const { gone } = await host.sweep({ lease: row.lease, claims: escaped.map(c => ({ ...c, lease: row.lease })) });
           if (!gone) throw Error("escaped session processes have not exited");
         }

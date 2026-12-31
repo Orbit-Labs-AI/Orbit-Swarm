@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { access, allows, local, may } from "../../core/rights.mjs";
 import { below, boundaryOf, chain, fail } from "../zone.mjs";
 import { addr, baseRole, chiefRoleOf, lineage, roleLevel, roleRight, sameMain } from "./roles.mjs";
-import { display, expire, getPost, hands, hold, leaveOne, parsePost, writePost } from "./tenure.mjs";
+import { display, expire, getPost, hands, hold, leaveOne, notifySession, parsePost, writePost } from "./tenure.mjs";
 
 const minute = 60_000;
 const person = who => who.person || "user";
@@ -221,7 +221,7 @@ export function joinOrMove(hub, action, args, caller) {
   }
   if (old) {
     leaveOne(hub, old, { now, by: caller.name, why });
-    hub.count("post.moved");
+    hub.count("post.moved", 1, { zone: zone ?? undefined });
   }
   hold(hub, p, { by: caller.name, why, until, from: old && addr(old) });
   if (old || !s.zone || !zone) display(hub, s.name, addr(p));
@@ -238,8 +238,8 @@ export function leavePost(hub, args, caller) {
   const pending = row.state === "asked", decline = pending && by !== row.request.by;
   if (pending && !args.decline) throw fail("usage", "name the pending request with --decline");
   const result = leaveOne(hub, row, { now: args.now, by, why: args.why, decline });
-  if (decline) hub.modules.message.tell(hub, row.request.by,
-    `Request ${args.decline} for ${addr(p)} was declined${args.why ? ": " + args.why : ""}.`, { zone: p.zone });
+  if (decline) notifySession(hub, row.request.by,
+    `Request ${args.decline} for ${addr(p)} was declined${args.why ? ": " + args.why : ""}.`, p.zone);
   const say = pending ? `${decline ? "declined" : "withdrew"} request for ${addr(p)}`
     : result.state === "leaving" ? `${p.session} is draining ${addr(p)} (${result.hands} task in hand)` : `${p.session} left ${addr(p)}`;
   return { ...p, ...result, say, next: [] };

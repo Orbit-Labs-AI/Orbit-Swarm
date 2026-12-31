@@ -1,6 +1,6 @@
 # Commands
 
-<!-- Generated from the installed command table for 0.1.0. Run node tools/docs.mjs --installed to refresh. -->
+<!-- Generated from the installed command table for 0.1.0-rc.1. Run node tools/docs.mjs --installed to refresh. -->
 
 Run `swarm help GROUP` for a list or `swarm help COMMAND` for options and examples. Only commands available to your identity appear in live help.
 

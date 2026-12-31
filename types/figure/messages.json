@@ -1,0 +1,9 @@
+{
+  "board": "figure",
+  "id": "messages",
+  "format": 1,
+  "title": "Messages",
+  "zh": "消息",
+  "about": "Messages sent and letters delivered by type.",
+  "differs": "Counts communication volume."
+}

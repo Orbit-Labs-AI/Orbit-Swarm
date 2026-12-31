@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "packageVersion": "0.1.0",
+  "packageVersion": "0.1.0-rc.1",
   "protocol": "1.1",
-  "releaseTarget": "0.1.1-rc.1",
+  "releaseTarget": "0.1.0-rc.1",
   "layers": [
     {
       "id": "kernel",
@@ -268,7 +268,7 @@
       "id": "KRN-01",
       "layer": "kernel",
       "category": "kernel-runtime",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "SQLite Hub & Atomic Write Pipeline",
         "zh": "SQLite 调度服务与原子写入管道"
@@ -322,7 +322,7 @@
       "id": "KRN-02",
       "layer": "kernel",
       "category": "kernel-runtime",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Keeper Supervisor & Crash Recovery",
         "zh": "Keeper 守护与崩溃恢复"
@@ -378,7 +378,7 @@
       "id": "KRN-03",
       "layer": "kernel",
       "category": "kernel-runtime",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Module Frame & Live Schema Registry",
         "zh": "模块框架与实时注册表"
@@ -434,7 +434,7 @@
       "id": "KRN-04",
       "layer": "kernel",
       "category": "kernel-runtime",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Event Log & Causal Traces",
         "zh": "事件日志与因果追踪"
@@ -488,7 +488,7 @@
       "id": "KRN-05",
       "layer": "kernel",
       "category": "kernel-runtime",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Content-Addressed Object Store",
         "zh": "内容寻址对象库"
@@ -544,7 +544,7 @@
       "id": "STR-01",
       "layer": "kernel",
       "category": "storage-durability",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Encrypted Backups & Snapshots",
         "zh": "加密备份与一致性快照"
@@ -597,7 +597,7 @@
       "id": "STR-02",
       "layer": "kernel",
       "category": "storage-durability",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Recovery Drills, Export & Server Migration",
         "zh": "恢复演练、导出与整机迁移"
@@ -655,7 +655,7 @@
       "id": "STR-03",
       "layer": "kernel",
       "category": "storage-durability",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Retention, Thinning & Disk Forecasting",
         "zh": "保留策略、瘦身与容量预测"
@@ -698,7 +698,7 @@
       "id": "STR-04",
       "layer": "kernel",
       "category": "storage-durability",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Confirmed Data Erasure",
         "zh": "可核验的数据擦除"
@@ -742,7 +742,7 @@
       "id": "STR-05",
       "layer": "kernel",
       "category": "storage-durability",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Archive Chapters",
         "zh": "阶段封存与回开"
@@ -788,7 +788,7 @@
       "id": "CLU-01",
       "layer": "kernel",
       "category": "cluster-replication",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Replicated Ledger & Snapshot Catch-Up",
         "zh": "多机账本复制与快照追赶"
@@ -850,7 +850,7 @@
       "id": "CLU-02",
       "layer": "kernel",
       "category": "cluster-replication",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Peer Links, Mutual TLS & Zone Homes",
         "zh": "节点互联、双向 TLS 与分区归属"
@@ -902,7 +902,7 @@
       "id": "CLU-03",
       "layer": "kernel",
       "category": "cluster-replication",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Leader Election & Quorum Consensus",
         "zh": "主节点选举与多数派共识"
@@ -951,7 +951,7 @@
       "id": "CLU-04",
       "layer": "kernel",
       "category": "cluster-replication",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Enrolled Member Nodes & Outbox",
         "zh": "成员节点登记与离线发件箱"
@@ -998,7 +998,7 @@
       "id": "IAM-01",
       "layer": "kernel",
       "category": "identity-access",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Members, Devices & Invitations",
         "zh": "成员、设备与一次性邀请"
@@ -1062,7 +1062,7 @@
       "id": "IAM-02",
       "layer": "kernel",
       "category": "identity-access",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Scoped Rights, Doors & Guest View",
         "zh": "分层权限、入口与访客视图"
@@ -1118,7 +1118,7 @@
       "id": "IAM-03",
       "layer": "kernel",
       "category": "identity-access",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Multi-Zone Isolation & Vault Scopes",
         "zh": "多分区隔离与独立资料库"
@@ -1169,7 +1169,7 @@
       "id": "IAM-04",
       "layer": "kernel",
       "category": "identity-access",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Scoped Secrets Registry",
         "zh": "受控密钥登记表"
@@ -1215,7 +1215,7 @@
       "id": "EXT-01",
       "layer": "kernel",
       "category": "extensibility-schema",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Custom Types & Dynamic Forms",
         "zh": "自定义类型与动态表单"
@@ -1272,7 +1272,7 @@
       "id": "EXT-02",
       "layer": "kernel",
       "category": "extensibility-schema",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Supervised Program Extensions",
         "zh": "受监控的程序扩展"
@@ -1321,7 +1321,7 @@
       "id": "EXT-03",
       "layer": "kernel",
       "category": "extensibility-schema",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Task Title Translation Queue",
         "zh": "任务标题翻译队列"
@@ -1363,7 +1363,7 @@
       "id": "MSG-01",
       "layer": "boards",
       "category": "messages",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Directed Messages, Threads & Receipts",
         "zh": "定向消息、会话线程与回执"
@@ -1416,7 +1416,7 @@
       "id": "MSG-02",
       "layer": "boards",
       "category": "messages",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Structured Questions, Waits & Decisions",
         "zh": "结构化提问、等待与决策"
@@ -1471,7 +1471,7 @@
       "id": "TSK-01",
       "layer": "boards",
       "category": "tasks",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Task Lifecycle & State Machine",
         "zh": "任务生命周期与状态机"
@@ -1527,7 +1527,7 @@
       "id": "TSK-02",
       "layer": "boards",
       "category": "tasks",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Dependency Graph, Conditions & Rollups",
         "zh": "依赖图、验收条件与模块汇总"
@@ -1575,7 +1575,7 @@
       "id": "TSK-03",
       "layer": "boards",
       "category": "tasks",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Request Points & Task-Book Planning",
         "zh": "需求条目与任务书导入"
@@ -1635,7 +1635,7 @@
       "id": "LIB-01",
       "layer": "boards",
       "category": "library",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Versioned Artifacts, Consent & Merge Undo",
         "zh": "版本化资料、授权与单作者撤销"
@@ -1691,7 +1691,7 @@
       "id": "LIB-02",
       "layer": "boards",
       "category": "library",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Context Kits & Vault Shelves",
         "zh": "上下文包与资料库导出导入"
@@ -1739,7 +1739,7 @@
       "id": "LIB-03",
       "layer": "boards",
       "category": "library",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Zone-Scoped Full-Text Search",
         "zh": "分区范围全文检索"
@@ -1782,7 +1782,7 @@
       "id": "LIB-04",
       "layer": "boards",
       "category": "library",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Talk Recordings & Skill Proposals",
         "zh": "对话记录与技能评估"
@@ -1831,7 +1831,7 @@
       "id": "TEM-01",
       "layer": "boards",
       "category": "team",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Agent Posts, Tenure & Handovers",
         "zh": "Agent 岗位、任期与交接"
@@ -1879,7 +1879,7 @@
       "id": "TEM-02",
       "layer": "boards",
       "category": "team",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Human Attention Inbox & Notices",
         "zh": "人工待处理队列与通知"
@@ -1943,7 +1943,7 @@
       "id": "TEM-03",
       "layer": "boards",
       "category": "team",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Standing Approvals & Deputies",
         "zh": "常设授权与代理审批"
@@ -1987,7 +1987,7 @@
       "id": "TEM-04",
       "layer": "boards",
       "category": "team",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Away Mode, Bells & Passkeys",
         "zh": "离开模式、提醒与通行密钥"
@@ -2038,7 +2038,7 @@
       "id": "TEM-05",
       "layer": "boards",
       "category": "team",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Scoped & Global Halt (Red Button)",
         "zh": "分区与全局急停"
@@ -2090,7 +2090,7 @@
       "id": "TEM-06",
       "layer": "boards",
       "category": "team",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Board Hydration & Pyramid Counts",
         "zh": "看板首屏聚合与层级计数"
@@ -2138,7 +2138,7 @@
       "id": "HRN-01",
       "layer": "execution",
       "category": "harnesses-sessions",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Built-In Coding Agent Adapters",
         "zh": "内置编程 Agent 适配器"
@@ -2178,10 +2178,10 @@
           }
         },
         {
-          "path": "docs/release/0.1.0.md",
+          "path": "docs/release/0.1.0-rc.1.md",
           "label": {
-            "en": "Release 0.1.0",
-            "zh": "0.1.0 发布说明"
+            "en": "Release 0.1.0-rc.1",
+            "zh": "0.1.0-rc.1 发布说明"
           }
         }
       ]
@@ -2190,7 +2190,7 @@
       "id": "HRN-02",
       "layer": "execution",
       "category": "harnesses-sessions",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "ACP Multi-Harness Registry",
         "zh": "ACP 多 Harness 注册表"
@@ -2245,7 +2245,7 @@
       "id": "HRN-03",
       "layer": "execution",
       "category": "harnesses-sessions",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Agent Session Lifecycle, Keys & Permits",
         "zh": "Agent 会话生命周期、密钥与许可"
@@ -2324,7 +2324,7 @@
       "id": "HRN-04",
       "layer": "execution",
       "category": "harnesses-sessions",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Host Process Pipe, PTY & Crash-Safe Logs",
         "zh": "宿主进程管道、PTY 与抗崩溃日志"
@@ -2364,7 +2364,7 @@
       "id": "HRN-05",
       "layer": "execution",
       "category": "harnesses-sessions",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Dispatch Scheduler & Adaptive Routing",
         "zh": "任务派发调度器与偏好路由"
@@ -2415,7 +2415,7 @@
       "id": "WAL-01",
       "layer": "execution",
       "category": "walls-env",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "OS Sandbox Walls & Network Fencing",
         "zh": "操作系统隔离墙与网络围栏"
@@ -2463,7 +2463,7 @@
       "id": "WAL-02",
       "layer": "execution",
       "category": "walls-env",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Build Caches & Environment Trials",
         "zh": "构建缓存与环境试运行"
@@ -2510,7 +2510,7 @@
       "id": "RES-01",
       "layer": "execution",
       "category": "resources-quotas",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Resource Leases, Fencing & Member Budgets",
         "zh": "资源租约、栅栏计数与成员预算"
@@ -2562,7 +2562,7 @@
       "id": "RES-02",
       "layer": "execution",
       "category": "resources-quotas",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Cross-Member Resource Sharing",
         "zh": "跨成员资源共享"
@@ -2609,7 +2609,7 @@
       "id": "RES-03",
       "layer": "execution",
       "category": "resources-quotas",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Account Allowances & Host Probe",
         "zh": "账户额度监控与宿主探测"
@@ -2658,7 +2658,7 @@
       "id": "CHK-01",
       "layer": "execution",
       "category": "checks-verification",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Declarative Checks, Rubrics & Proofs",
         "zh": "声明式检查、评审标准与证明"
@@ -2712,7 +2712,7 @@
       "id": "CHK-02",
       "layer": "execution",
       "category": "checks-verification",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Flakiness Audits & Planted Faults",
         "zh": "稳定性检测与植入缺陷验证"
@@ -2756,7 +2756,7 @@
       "id": "REP-01",
       "layer": "execution",
       "category": "repo-landing",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Isolated Worktrees & Atomic Landing",
         "zh": "隔离工作树与批量原子合入主线"
@@ -2816,7 +2816,7 @@
       "id": "REP-02",
       "layer": "execution",
       "category": "repo-landing",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Repository Content Gate & Provenance",
         "zh": "代码内容闸门与来源核验"
@@ -2857,7 +2857,7 @@
       "id": "REP-03",
       "layer": "execution",
       "category": "repo-landing",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "GitHub Issues, PRs & Forge Webhooks",
         "zh": "GitHub 议题、合并请求与 Webhook"
@@ -2904,7 +2904,7 @@
       "id": "RUN-01",
       "layer": "execution",
       "category": "runs",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Isolated Local & Remote Check Runs",
         "zh": "隔离的本地与远程运行"
@@ -2952,7 +2952,7 @@
       "id": "WEB-01",
       "layer": "operations",
       "category": "web-sky",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Web Workbench & Terminal Dashboard",
         "zh": "Web 工作台与终端仪表盘"
@@ -3009,7 +3009,7 @@
       "id": "WEB-02",
       "layer": "operations",
       "category": "web-sky",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Sky Topology Map & Historical Replay",
         "zh": "星空拓扑图与历史回放"
@@ -3054,7 +3054,7 @@
       "id": "WEB-03",
       "layer": "operations",
       "category": "web-sky",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Zero-Account Demo & Built-In Guides",
         "zh": "免账户演示与内置指南"
@@ -3102,7 +3102,7 @@
       "id": "API-01",
       "layer": "operations",
       "category": "cli-http-mcp",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Unified CLI, Batching & Script Programs",
         "zh": "统一 CLI、批处理与脚本身份"
@@ -3159,7 +3159,7 @@
       "id": "API-02",
       "layer": "operations",
       "category": "cli-http-mcp",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "HTTP API, SSE Stream & Transfers",
         "zh": "HTTP API、SSE 流与分块传输"
@@ -3212,7 +3212,7 @@
       "id": "API-03",
       "layer": "operations",
       "category": "cli-http-mcp",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Model Context Protocol (MCP) Server",
         "zh": "MCP 服务接口"
@@ -3262,7 +3262,7 @@
       "id": "API-04",
       "layer": "operations",
       "category": "cli-http-mcp",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Onboarding, Device Join & Pi Setup",
         "zh": "本地接入、设备入网与 Pi 安装"
@@ -3317,7 +3317,7 @@
       "id": "MOB-01",
       "layer": "operations",
       "category": "mobile-offline",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "PWA Service Worker & Zero-Content Push",
         "zh": "PWA 离线外壳与零正文推送"
@@ -3356,7 +3356,7 @@
       "id": "MOB-02",
       "layer": "operations",
       "category": "mobile-offline",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "QR Pairing & Embedded Terminal",
         "zh": "二维码配对与内嵌终端"
@@ -3396,7 +3396,7 @@
       "id": "SEC-01",
       "layer": "operations",
       "category": "security-guard",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Prompt-Injection & Content Guard",
         "zh": "提示词注入与内容防护"
@@ -3458,7 +3458,7 @@
       "id": "SEC-02",
       "layer": "operations",
       "category": "security-guard",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Browser Origin, Proxy & TLS Controls",
         "zh": "浏览器源校验、代理防伪与 TLS 加固"
@@ -3512,7 +3512,7 @@
       "id": "OPS-01",
       "layer": "operations",
       "category": "trouble-telemetry",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Automated Trouble Tracking & Self-Repair",
         "zh": "故障跟踪、静默窗口与自愈"
@@ -3566,7 +3566,7 @@
       "id": "OPS-02",
       "layer": "operations",
       "category": "trouble-telemetry",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Pricing, Usage Accounting & Alerts",
         "zh": "计价、用量核算与阈值告警"
@@ -3617,7 +3617,7 @@
       "id": "OPS-03",
       "layer": "operations",
       "category": "trouble-telemetry",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Analytics, Forecasts & Fleet Rollups",
         "zh": "统计分析、预测与多机汇总"
@@ -3664,7 +3664,7 @@
       "id": "OPS-04",
       "layer": "operations",
       "category": "trouble-telemetry",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Anonymous Telemetry (On by Default, One-Command Off)",
         "zh": "默认开启的匿名遥测（一键关闭）"
@@ -3703,10 +3703,10 @@
           }
         },
         {
-          "path": "docs/release/0.1.0.md",
+          "path": "docs/release/0.1.0-rc.1.md",
           "label": {
-            "en": "Release 0.1.0",
-            "zh": "0.1.0 发布说明"
+            "en": "Release 0.1.0-rc.1",
+            "zh": "0.1.0-rc.1 发布说明"
           }
         }
       ]
@@ -3715,7 +3715,7 @@
       "id": "UPD-01",
       "layer": "operations",
       "category": "updates-packaging",
-      "status": "0.1.1-rc.1",
+      "status": "0.1.0-rc.1",
       "title": {
         "en": "Signed Releases, Updates & Rollback",
         "zh": "签名发布、原子更新与回滚"
@@ -3755,10 +3755,10 @@
           }
         },
         {
-          "path": "docs/release/0.1.0.md",
+          "path": "docs/release/0.1.0-rc.1.md",
           "label": {
-            "en": "Release 0.1.0",
-            "zh": "0.1.0 发布说明"
+            "en": "Release 0.1.0-rc.1",
+            "zh": "0.1.0-rc.1 发布说明"
           }
         }
       ]

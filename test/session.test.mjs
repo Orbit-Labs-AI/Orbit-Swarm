@@ -275,7 +275,7 @@ test("F2 explicitly pausing assigned work stops its managed writer and releases 
   assert.equal(hub.tables.session.get(name).state, "held");
   await ended;
   assert.equal(hub.store.value("SELECT count(*) FROM shift WHERE session=? AND ended IS NULL", name), 0);
-  assert.equal(hub.tables.task.get(id).state, "held");
+  assert.equal(hub.tables.task.get(id).state, "doing");
   await hub.do("task.free", { args: { id } });
   assert.equal(hub.tables.task.get(id).state, "doing");
   assert.equal(hub.tables.task.get(id).owner, name);
@@ -1037,3 +1037,23 @@ test("H2 canary rollback advertises and uses previous good.path on disk when upg
   assert.equal(effectiveGood(hub.tables.harness.get("pi")), null);
   assert.equal(offers(hub, { harness: "pi" }).length, 0);
 });
+
+test("S120 a successor that fails before ready resumes the predecessor and keeps its task", async t => {
+  const hub = kernel(t);
+  hub.live.play = true;
+  await hub.do("zone.open", { words: ["core", "Core"] });
+  const work = addTask(hub, { zone: "core", title: "Resume handover", kind: "build" }, "user");
+  hub.modules.session.open(hub, { name: "pred-rb", zone: "core", role: "build", harness: "play", model: "play", task: work.id }, "user");
+  hub.modules.task.move(hub, work.id, "doing", "pred-rb", { owner: "pred-rb" });
+  hub.modules.session.succeed(hub, "pred-rb", { name: "heir-rb", zone: "core", role: "build", harness: "play", model: "play" });
+  hub.store.run("UPDATE shift SET state='closed', ended=?, released=? WHERE session='pred-rb' AND ended IS NULL", hub.now(), hub.now());
+  close(hub, "heir-rb", "no ready in 60 seconds", "hub");
+  hub.reactions.settle();
+  const prior = hub.tables.session.get("pred-rb");
+  assert.equal(prior.ended, null);
+  assert.equal(prior.state, "starting");
+  assert.equal(hub.tables.task.get(work.id).state, "doing");
+  assert.equal(hub.tables.task.get(work.id).owner, "pred-rb");
+  assert.equal(hub.store.value("SELECT count(*) FROM shift WHERE session='pred-rb' AND ended IS NULL"), 1);
+});
+

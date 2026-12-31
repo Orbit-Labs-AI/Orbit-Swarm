@@ -7,20 +7,43 @@ import assert from "node:assert/strict";
 import { Hub } from "../core/hub.mjs";
 import { Store } from "../core/store.mjs";
 
-test("K5 B11.1 the kernel imports no module, command surface or host implementation", () => {
+test("K5 B11.1 the kernel and modules import no upward layer (surface, web, or forbidden modules/host)", () => {
   const core = path.resolve(import.meta.dirname, "../core");
-  const roots = new Set(["modules.mjs", "keep.mjs"]);
+  const modulesDir = path.resolve(import.meta.dirname, "../modules");
   const imports = [];
   for (const file of fs.readdirSync(core)) {
     if (!file.endsWith(".mjs")) continue;
     const code = fs.readFileSync(path.join(core, file), "utf8");
-    for (const [, name] of code.matchAll(/from\s+["'`](\.\.\/modules\/[^"'`\n]+)/g))
-      imports.push(file + ": " + name);
-    if (roots.has(file)) continue;
-    if (code.includes('from "./keep.mjs"')) imports.push(file + ": keeper entry point");
-    for (const [, name] of code.matchAll(/(?:from\s+|import\s*(?:\(\s*)?)["'`](\.\.\/(?:modules|surface|host)\/[^"'`\n]+)/g))
-      imports.push(file + ": " + name);
+    // No core file (including keep.mjs and modules.mjs) may import or load ../surface/ or ../web/.
+    for (const [, name] of code.matchAll(/(?:from\s+|import\s*(?:\(\s*)?|new\s+URL\s*\(\s*)["'`](\.\.\/(?:surface|web)\/[^"'`\n]+)/g))
+      imports.push("core/" + file + ": " + name);
+    // Only modules.mjs may load ../modules/.
+    if (file !== "modules.mjs") {
+      for (const [, name] of code.matchAll(/(?:from\s+|import\s*(?:\(\s*)?)["'`](\.\.\/modules\/[^"'`\n]+)/g))
+        imports.push("core/" + file + ": " + name);
+    }
+    // Only keep.mjs may touch ../host/, and no other core file may import ./keep.mjs.
+    if (file !== "keep.mjs") {
+      if (code.includes('from "./keep.mjs"') || code.includes('import("./keep.mjs")'))
+        imports.push("core/" + file + ": keeper entry point");
+      for (const [, name] of code.matchAll(/(?:from\s+|import\s*(?:\(\s*)?)["'`](\.\.\/host\/[^"'`\n]+)/g))
+        imports.push("core/" + file + ": " + name);
+    }
   }
+  // No module file (at any depth under modules/) may import or load surface/ or web/.
+  const walk = (dir, relBase) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      const rel = relBase ? relBase + "/" + entry.name : entry.name;
+      if (entry.isDirectory()) walk(full, rel);
+      else if (entry.isFile() && entry.name.endsWith(".mjs")) {
+        const code = fs.readFileSync(full, "utf8");
+        for (const [, name] of code.matchAll(/(?:from\s+|import\s*(?:\(\s*)?|new\s+URL\s*\(\s*)["'`]((?:\.\.\/)+(?:surface|web)\/[^"'`\n]+)/g))
+          imports.push("modules/" + rel + ": " + name);
+      }
+    }
+  };
+  walk(modulesDir, "");
   assert.deepEqual(imports, []);
 });
 

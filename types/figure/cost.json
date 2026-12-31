@@ -1,0 +1,9 @@
+{
+  "board": "figure",
+  "id": "cost",
+  "format": 1,
+  "title": "Cost",
+  "zh": "花费",
+  "about": "Total model spending in the window.",
+  "differs": "Tracks total spend across turns."
+}

@@ -102,9 +102,36 @@ function finish(hub, id, epoch, reply) {
       : state === "lost" ? "{who} lost the result for “{title}”; the hub will check the interruption."
       : !what ? "{who} found a failing check for “{title}” after {time}; the hub will investigate."
       : retry ? "{who} checked “{title}”: {what}; the hub will retry." : "{who} checked “{title}”: {what}; the hub will investigate.";
-    hub.emit("run." + state, { ref: "run/" + id, ...audience(hub, run), level: state === "passed" ? 0 : managed ? 2 : 1,
+    const isLost = state === "lost";
+    const isToolMissing = !isLost && state !== "passed" && (reply.toolMissing || /wall or tool unavailable|ENOENT|command not found/i.test(String(why ?? "")));
+    const isSetupFailed = !isLost && !isToolMissing && state !== "passed" && Boolean(reply.setupFailed);
+    const faultFields = isLost
+      ? { class: "crash", code: "run.lost", thing: "run/" + id }
+      : isToolMissing
+        ? { class: "machine", code: "tool.missing", thing: "machine/" + (run.machine ?? "here") }
+        : isSetupFailed
+          ? { class: "test", code: "setup.failed", thing: "env/" + (run.env ?? id) }
+          : state === "unknown"
+            ? { class: "test", code: "undecided", thing: "run/" + id }
+            : {};
+    hub.emit("run." + state, { ref: "run/" + id, ...audience(hub, run), ...faultFields, level: state === "passed" ? 0 : managed ? 2 : 1,
       detail: output.slice(-60000) || why, data: { say, title, who, what, task: run.task, time: span(seconds * 1000), about: run.about,
+        ...(faultFields.code && { code: faultFields.code }),
         ...counts, why, seconds, retry, checkName, check: run.check ?? hash("sha256", run.command ?? "", "hex") } });
+    const scope = { zone: run.zone, private: Boolean(task && (task.private || task.spec?.private)) };
+    const envClass = ["clean", "container", "folder", "here", "work"].includes(run.env) ? run.env : "own";
+    if (state === "passed") hub.count("run.passed." + envClass, 1, scope);
+    else if (state === "failed") hub.count("run.failed." + envClass, 1, scope);
+    else if (state === "lost") {
+      const cause = /memory/i.test(String(why)) ? "memory" : /time/i.test(String(why)) ? "timeout" : /signal|stop/i.test(String(why)) ? "signal"
+        : /crash/i.test(String(why)) ? "crash" : /fault/i.test(String(why)) ? "fault" : /error/i.test(String(why)) ? "error"
+        : /silent/i.test(String(why)) ? "silent" : "other";
+      hub.count("run.lost." + cause, 1, scope);
+    } else if (state === "over") {
+      const wall = /memory/i.test(String(why)) ? "memory" : /disk|log/i.test(String(why)) ? "disk" : /time/i.test(String(why)) ? "time"
+        : /process|procs/i.test(String(why)) ? "procs" : /net/i.test(String(why)) ? "net" : /cpu/i.test(String(why)) ? "cpu" : "other";
+      hub.count("run.wall." + wall, 1, scope);
+    }
     return hub.tables.run.get(id);
   });
 }
@@ -176,7 +203,7 @@ async function execute(hub, spec, hooks, grant) {
   } catch (error) {
     const why = error.why === "wall" ? error.message : error.why ?? error.message;
     const state = hooks.signal.aborted ? "stopped" : over.includes(why) ? "over" : why === "lost" || error.code === "ENOSPC" ? "lost" : "unknown";
-    reply = { state, why };
+    reply = { state, why, toolMissing: error.code === "tool.missing", setupFailed: !place && state !== "stopped" && error.code !== "tool.missing" };
     if (error.lines) logbook.push(Buffer.from(error.lines));
   } finally {
     await (place ?? launch).drop();

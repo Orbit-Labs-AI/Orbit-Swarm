@@ -11,6 +11,7 @@ import { CLOSE_REPORT_SQL, closeMonth, publishReportArtifacts, scheduleClose, se
 import { fleetSummary } from "./fleet-read.mjs";
 import { FLEET_SQL, detectOddFaults, materializeFleetWeek, pruneDailyFigures } from "./fleet.mjs";
 import { FIGURE_GROUPS, readFigures, registerFigureBoard, statsFact, statsProgress, statsSkill, statsSpent } from "./figures.mjs";
+import { detectModelRegression } from "./advice.mjs";
 import { parseTimeInput } from "./read-slice.mjs";
 import { DAY, HOUR, MINUTE, utcHour } from "./time.mjs";
 import { heldByAlerts } from "../alert.mjs";
@@ -206,6 +207,7 @@ export const statsModule = {
   types(hub) { registerFigureBoard(hub); },
   fleet: fleetSummary,
   detectOddFaults,
+  detectModelRegression,
   materializeFleetWeek,
   pruneDailyFigures,
   join(hub) {

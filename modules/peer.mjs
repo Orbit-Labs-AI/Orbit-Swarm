@@ -46,6 +46,7 @@ async function* journal(hub, have, from, stream, link) {
 export class Peers extends EventEmitter {
   #night;
   #syncFailures = new Map();
+  #drops = new Map();
   #stalled = new Map();
   #offClock;
   #nightSteady = 0;
@@ -179,6 +180,43 @@ export class Peers extends EventEmitter {
     }
   }
 
+  recordDrop(remote, error, now = this.hub.now(), { emitBroken = true } = {}) {
+    const { hub } = this;
+    if (!remote || hub.closing || hub.store?.readOnly || hub.rest) return { broken: false, unsteady: false };
+    const thing = "line/" + remote;
+    let broken = false, unsteady = false;
+    if (emitBroken && error && error.name !== "AbortError") {
+      try {
+        hub.emit("network.broken", {
+          by: "hub", ref: "machine/" + remote, level: 2, class: "network", code: "line.broken", thing,
+          text: `Connection to ${remote} broke: ${error.message || String(error)}`,
+          data: { peer: remote, error: error.message || String(error), code: "line.broken" }
+        });
+        broken = true;
+      } catch {}
+    }
+    const list = this.#drops.get(remote) ?? [];
+    const cutoff = now - 600_000;
+    while (list.length && list[0] < cutoff) list.shift();
+    list.push(now);
+    this.#drops.set(remote, list);
+    if (list.length >= 5) {
+      const lastUnsteady = this.hub.live.unsteadyAt?.get(remote) ?? -Infinity;
+      if (now - lastUnsteady >= 600_000) {
+        (this.hub.live.unsteadyAt ??= new Map()).set(remote, now);
+        try {
+          hub.emit("network.unsteady", {
+            by: "hub", ref: "machine/" + remote, level: 2, class: "network", code: "line.unsteady", thing,
+            text: `Connection to ${remote} dropped ${list.length} times within 10 minutes.`,
+            data: { peer: remote, drops: list.length, windowSec: 600, code: "line.unsteady" }
+          });
+          unsteady = true;
+        } catch {}
+      }
+    }
+    return { broken, unsteady };
+  }
+
   stop() {
     this.#offClock?.();
     this.#offClock = undefined;
@@ -259,8 +297,9 @@ export class Peers extends EventEmitter {
       if (!differences.length) return;
       report.repaired = picture.repair(remote, differences) || await this.request(name, "repair", here, 10000);
       hub.emit("peer.drift", { by: "hub", ref: "machine/" + name, level: report.repaired ? 1 : 3,
+        class: "data", code: "copies.differ", thing: "store/" + name,
         text: report.repaired ? "Repaired a differing copy from verified history." : "Copies differ. Restore a verified picture before continuing.",
-        data: { peer: name, repaired: report.repaired, buckets: differences.length } });
+        data: { peer: name, repaired: report.repaired, buckets: differences.length, code: "copies.differ" } });
     } finally {
       this.#comparing.delete(name);
       this.hub.ledger?.scheduleTrim?.();
@@ -337,6 +376,15 @@ export class Peers extends EventEmitter {
     const paused = link.info?.paused;
     link.info = { ...reply, ...info, since: link.info?.since ?? hub.now() };
     if (info.warn) this.emit("clock", remote, info);
+    if (Array.isArray(reply.protocol) && reply.protocol[1] < PROTOCOL.max && !hub.closing && !hub.store?.readOnly && !hub.rest) {
+      try {
+        hub.emit("network.version", {
+          by: "hub", ref: "machine/" + remote, level: 2, class: "network", code: "version.old", thing: "line/" + remote,
+          text: `Peer ${remote} runs an older protocol version (${reply.protocol[1]} < ${PROTOCOL.max}).`,
+          data: { peer: remote, remoteProtocol: reply.protocol, localMax: PROTOCOL.max, code: "version.old" }
+        });
+      } catch {}
+    }
     if (paused !== undefined && paused !== info.paused) return link.close(Error("Peer clock state changed; reconnect"));
     hub.later("clock:" + remote, info.paused ? 2000 : 600000, async () => {
       if (this.links.get(remote) === link) await this.check(link, remote).catch(error => link.close(error));
@@ -378,6 +426,7 @@ export class Peers extends EventEmitter {
         this.#stalledFollowing(remote, link);
         hub.later("clock:" + remote);
         this.emit("offline", remote, error);
+        if (error && !hub.closing) this.recordDrop(remote, error, hub.now(), { emitBroken: false });
         const fail = this.#syncFailures.get(remote);
         this.retry(remote, fail ? Math.min(30000, 500 * 2 ** Math.min(6, fail.count)) : 500);
       }

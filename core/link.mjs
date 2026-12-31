@@ -226,7 +226,11 @@ export class Link {
     let headers;
     try { [headers] = await reply; }
     catch (error) {
-      if (this.done || signal?.reason?.name === "TimeoutError") throw problemOf("away", "the member line is offline");
+      if (this.done) throw problemOf("away", "the member line is offline");
+      if (signal?.reason?.name === "TimeoutError") {
+        if (kind === "call" || kind === "do") throw problemOf("maybe", "the forwarded write timed out; check the result before retrying");
+        throw problemOf("away", "the member line is offline");
+      }
       throw error;
     }
     if (headers[":status"] !== 200) {
@@ -247,7 +251,7 @@ export class Link {
     return stream;
   }
 
-  async request(kind, arg, timeout = 5000, source) {
+  async request(kind, arg, timeout = kind === "call" || kind === "do" ? 20000 : 5000, source) {
     const stream = await this.stream(kind, arg, AbortSignal.timeout(timeout), source);
     try { return await json(stream); }
     catch (error) {

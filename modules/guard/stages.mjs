@@ -52,7 +52,8 @@ const questions = {
     }
   }
 };
-const MODELS = new Set(["https://api.typesafe.ai", "https://api.us.typesafe.ai"]);
+export const GUARD_ENDPOINTS = Object.freeze(["https://api.typesafe.ai", "https://api.us.typesafe.ai"]);
+const MODELS = new Set(GUARD_ENDPOINTS);
 
 export function jevScore(answer, model) {
   if (!answer || answer.model !== model || !answer.answers) return null;

@@ -1,0 +1,9 @@
+{
+  "board": "figure",
+  "id": "missed",
+  "format": 1,
+  "title": "Missed",
+  "zh": "漏过率",
+  "about": "Sampled post-hoc audit of unheld texts.",
+  "differs": "Measures guard miss rate."
+}

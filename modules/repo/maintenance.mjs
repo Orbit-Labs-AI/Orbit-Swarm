@@ -64,6 +64,36 @@ export async function checkStuckIndexLocks(hub, config, local = hub.tables.repo_
   }
   return opened;
 }
+
+export function isBrokenObjectsError(error) {
+  const msg = String(error?.stderr ?? error?.message ?? error ?? "");
+  return /bad object|missing (?:blob|tree|commit|object)|corrupt(?:ed)? (?:loose )?object|object file .* is empty|invalid sha1|loose object .* is corrupt/i.test(msg);
+}
+
+export async function checkRepoObjects(hub, config, { dir } = {}) {
+  if (!config || hub.closing || hub.store?.readOnly || hub.rest) return { ok: true };
+  let repoDir = dir;
+  if (!repoDir) {
+    try { repoDir = storeOf(hub, config)?.dir; } catch { repoDir = null; }
+  }
+  if (!repoDir) return { ok: true };
+  try {
+    await execFileAsync("git", ["-C", repoDir, "fsck", "--no-dangling", "--no-progress"], {
+      timeout: 30_000, maxBuffer: 2 * 1024 * 1024,
+      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", GIT_TERMINAL_PROMPT: "0" }
+    });
+    return { ok: true };
+  } catch (error) {
+    const detail = String(error.stderr || error.stdout || error.message || "git fsck failed").trim().slice(0, 2000);
+    hub.emit("repo.failed", {
+      zone: config.zone, ref: "repo/" + config.id, by: "hub", level: 3,
+      class: "repository", code: "objects.broken", thing: "repo/" + config.id,
+      text: `Repository ${config.id} reported damaged or missing Git objects.`,
+      detail, data: { repo: config.id, code: "objects.broken" }
+    });
+    return { ok: false, detail };
+  }
+}
 import { maintain } from "./clean.mjs";
 import { git } from "./git.mjs";
 import { cleanup, storeOf } from "./workplace.mjs";

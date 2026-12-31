@@ -146,7 +146,7 @@ export function landingWhy(tables, row) {
       return { for: "pack", say: "Waiting for pack siblings to reach landing: " + siblings.map(s => `T${s.number} (${s.state})`).join(", ") + "." };
     }
   }
-  const deps = (tables.edge?.all("WHERE task=? AND state='valid'", row.id) ?? [])
+  const deps = (tables.edge?.all("WHERE task=? AND state IN ('valid','asked')", row.id) ?? [])
     .map(e => tables.task.get(e.needs))
     .filter(d => d && !["landing", "done", "dropped"].includes(d.state));
   if (deps.length) {

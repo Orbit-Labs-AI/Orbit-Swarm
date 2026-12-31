@@ -1,0 +1,9 @@
+{
+  "board": "figure",
+  "id": "first",
+  "format": 1,
+  "title": "First pass",
+  "zh": "一次通过率",
+  "about": "Share of judged tasks passing without rework.",
+  "differs": "Measures first-attempt verification rate."
+}

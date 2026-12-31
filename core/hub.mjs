@@ -140,6 +140,9 @@ export class Hub {
   #maintenance;
   #initialSweep;
   #admitting = false;
+  #avalancheEmitting = false;
+  #traceBurst = new Map();
+  #slowTimes = [];
   #measureTime;
 
   constructor(store, { owner = true, now = Date.now, steady = () => performance.now(), log = console.error, verifyIdempotent = false } = {}) {
@@ -328,6 +331,14 @@ export class Hub {
     if (this.replaying || !tel) return false;
     if (!this.#news) return tel.count(this, name, n, scope);
     this.after(() => tel.count(this, name, n, scope));
+    return true;
+  }
+
+  countOwnType(typeDef, lookup, scope) {
+    const tel = this.#telemetry ?? this.modules.telemetry;
+    if (this.replaying || !tel?.recordOwnTypeUse) return false;
+    if (!this.#news) return tel.recordOwnTypeUse(this, typeDef, lookup, scope);
+    this.after(() => tel.recordOwnTypeUse(this, typeDef, lookup, scope));
     return true;
   }
 
@@ -608,7 +619,37 @@ export class Hub {
     const { seq, at, ref, zone, by, level, machine, class: category, text, data, detail, code, thing, trouble, trace, hop } = draft;
     const event = { seq, at, kind, ref, zone, by, level, machine, class: category, text, data, more: !!detail, code, thing, trouble, trace, hop };
     if (this.ledger) event.origin = this.ledger.id;
-    return this.#record(event, detail);
+    const recorded = this.#record(event, detail);
+    if (draft.trace && kind !== "hub.loop" && !this.#avalancheEmitting && !this.replaying &&
+        !draft.data?.bulkImport && !this.live.bulkImport && !this.rest && !this.closing && !this.store.readOnly) {
+      const now = draft.at;
+      const limit = this.live.avalancheLimit ?? 1000;
+      let bucket = this.#traceBurst.get(draft.trace);
+      if (!bucket || now - bucket.start >= 60_000) {
+        if (this.#traceBurst.size > 512) {
+          for (const [k, b] of this.#traceBurst) if (now - b.start >= 60_000) this.#traceBurst.delete(k);
+        }
+        bucket = { start: now, count: 0, reported: false };
+        this.#traceBurst.set(draft.trace, bucket);
+      }
+      bucket.count++;
+      if (bucket.count >= limit && !bucket.reported) {
+        bucket.reported = true;
+        this.#avalancheEmitting = true;
+        try {
+          const machine = this.ledger?.id ?? "here";
+          this.emit("hub.loop", {
+            ref: draft.ref ?? "machine/" + machine, zone: draft.zone, by: "hub", level: 3,
+            class: "hub", code: "avalanche", thing: "hub/" + machine, trace: draft.trace,
+            text: `Trace ${draft.trace} emitted ${bucket.count} events within 60 seconds.`,
+            data: { trace: draft.trace, count: bucket.count, windowSec: 60, kind, code: "avalanche" }
+          });
+        } finally {
+          this.#avalancheEmitting = false;
+        }
+      }
+    }
+    return recorded;
   }
 
   #record(event, detail) {
@@ -687,6 +728,23 @@ export class Hub {
         if (elapsed > 250 && start - entry.reported >= 3600000 && !this.rest && !this.closing && !this.store.readOnly) {
           entry.reported = start;
           this.after(() => this.emit("hub.heavy", { level: 2, by: "hub", data: { step, ms: Math.round(elapsed) } }));
+        }
+        const isCommit = /^commit\b/.test(step);
+        if ((elapsed > 1000 || (isCommit && elapsed > 200)) && !this.rest && !this.closing && !this.store.readOnly) {
+          const cutoff = start - 3_600_000;
+          while (this.#slowTimes.length && this.#slowTimes[0] < cutoff) this.#slowTimes.shift();
+          this.#slowTimes.push(start);
+          if (this.#slowTimes.length >= 3 && (this.live.hubSlowerReportedAt == null || start - this.live.hubSlowerReportedAt >= 3_600_000)) {
+            this.live.hubSlowerReportedAt = start;
+            const machine = this.ledger?.id ?? "here";
+            const count = this.#slowTimes.length;
+            this.after(() => this.emit("hub.heavy", {
+              ref: "machine/" + machine, by: "hub", level: 2, class: "hub", code: "slower",
+              thing: "hub/" + machine,
+              text: `Hub saw ${count} slow operations within an hour (latest ${step}: ${Math.round(elapsed)} ms).`,
+              data: { step, ms: Math.round(elapsed), count, code: "slower" }
+            }));
+          }
         }
       }
     }

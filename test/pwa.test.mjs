@@ -172,12 +172,23 @@ test("J8, S64, Book 26 Service Worker: strict cache allowlist, HTTP refusal != o
     return new Response("<html>boot</html>", { status: 200, headers: { "cache-control": "no-store" } });
   };
 
+  const channels = [];
+  class TrackedMessageChannel {
+    constructor() {
+      const ch = new MessageChannel();
+      channels.push(ch);
+      return ch;
+    }
+  }
+  t.after(() => {
+    for (const ch of channels) { ch.port1.close(); ch.port2.close(); }
+  });
   const swScope = {
     location: { origin: base },
     caches: cachesApi,
     Response,
     URL,
-    MessageChannel,
+    MessageChannel: TrackedMessageChannel,
     setTimeout,
     clearTimeout,
     fetch: (req, opts) => fetchImpl(req, opts),
@@ -257,7 +268,7 @@ test("J8, S64, Book 26 Service Worker: strict cache allowlist, HTTP refusal != o
   assert.match(await offline.text(), /id='boot'>null/);
 
   // 5. S64 dirty-tab deferral: 1 dirty tab blocks takeover/reload for BOTH tabs
-  const ch1 = new MessageChannel();
+  const ch1 = new TrackedMessageChannel();
   const res1Promise = new Promise(resolve => { ch1.port1.onmessage = e => resolve(e.data); });
   await runEvent("message", { data: { type: "swarm-try-activate" }, ports: [ch1.port2] });
   const res1 = await res1Promise;
@@ -269,7 +280,7 @@ test("J8, S64, Book 26 Service Worker: strict cache allowlist, HTTP refusal != o
 
   // Once all tabs confirm drafts safe, SW takes over cleanly
   tabStates[0].dirty = false;
-  const ch2 = new MessageChannel();
+  const ch2 = new TrackedMessageChannel();
   const res2Promise = new Promise(resolve => { ch2.port1.onmessage = e => resolve(e.data); });
   await runEvent("message", { data: { type: "swarm-try-activate" }, ports: [ch2.port2] });
   const res2 = await res2Promise;

@@ -290,7 +290,7 @@ export class Calls {
 
   async #request(home, message, verb) {
     const { hub } = this, peer = hub.peer, link = peer.links?.get(home);
-    try { return await peer.request(home, "call", message); }
+    try { return await peer.request(home, "call", message, 20000); }
     catch (error) {
       if (!link?.done || hub.signal.aborted) throw error;
       if (verb.later) throw fail("away", "waiting for the link to return");
@@ -300,7 +300,7 @@ export class Calls {
         await once(peer, "online:" + home, { signal });
       }
       if (!current(hub, message) || !peer.links.get(home) || peer.links.get(home) === link) throw maybe();
-      return peer.request(home, "call", message);
+      return peer.request(home, "call", message, 20000);
     }
   }
 

@@ -6,7 +6,7 @@ import { issue, voice, mailbox } from "../../core/mail.mjs";
 import { boundary, chiefOf, leadOf, participant, route } from "../../core/address.mjs";
 import { may, through } from "../../core/rights.mjs";
 import { gather as project } from "../type.mjs";
-import { addressed, capacity, count, lookup, rulesOf } from "./types.mjs";
+import { addressed, capacity, count, lookup, rulesOf, scopeOfMessage } from "./types.mjs";
 import { external } from "./facts.mjs";
 import { next, calendar, factsAt, outcome } from "./flow.mjs";
 import { sender, dispatch, delivery, local, notify, tell, drop, owns, readable, rendered } from "./send.mjs";
@@ -100,9 +100,9 @@ function schedule(hub, m, action, now) {
   const { next, skipped } = calendar(plan.next ?? plan.at ?? now, plan.every, now);
   const missed = skipped + Number(action.do === "skip");
   const updated = { ...plan, next, skipped: (plan.skipped ?? 0) + missed };
-  if (missed) count(hub, "plan.skipped", null, missed);
+  if (missed) count(hub, "plan.skipped", null, missed, scopeOfMessage(hub, m));
   if (action.do === "skip") return hub.tables.message.set(m.id, { plan: updated });
-  count(hub, "plan.round");
+  count(hub, "plan.round", null, 1, scopeOfMessage(hub, m));
   const sent = dispatch(hub, child, from, resolved);
   hub.tables.message.set(m.id, { round, plan: { ...updated, last: sent.id } });
 }
@@ -234,11 +234,11 @@ function closedNotice(hub, m, f, result, why, plan) {
 
 function settle(hub, m, f, why, now) {
   const result = m.state === "planned" ? f.result : outcome(f);
-  const answered = f.replies[0]?.at;
-  if (answered != null) count(hub, "answered", m.kind);
-  if (why === "due") count(hub, "expired", m.kind);
-  if (f.rules.way === "line" && f.skipped.length) count(hub, "relay.missing", null, f.skipped.length);
-  if (f.rules.back === "often" && result?.agreed) count(hub, "dialogue.agreed");
+  const answered = f.replies[0]?.at, scope = scopeOfMessage(hub, m);
+  if (answered != null) count(hub, "answered", m.kind, 1, scope);
+  if (why === "due") count(hub, "expired", m.kind, 1, scope);
+  if (f.rules.way === "line" && f.skipped.length) count(hub, "relay.missing", null, f.skipped.length, scope);
+  if (f.rules.back === "often" && result?.agreed) count(hub, "dialogue.agreed", null, 1, scope);
   const plan = { ...m.plan, why, accepted: f.replies.map(r => r.id) };
   hub.tables.message.set(m.id, { state: "done", closed: now, round: f.round, answered, result, plan, wake: null });
   hub.modules.human?.settle?.(hub, "message/" + m.id, why);

@@ -4,7 +4,7 @@ import "./task/keeper.mjs";
 import { nextFromFloor } from "../core/numbers.mjs";
 /** Tasks own dependencies, state transitions, assignments and verdicts. A pack moves through review together. */
 import { access, allows, local, may, stagedBriefCaller } from "../core/rights.mjs";
-import { contextOf, explicit, graphOf, lookup, OVER, row, taskReads } from "./task/reads.mjs";
+import { blocking, contextOf, graphOf, lookup, OVER, row, taskReads } from "./task/reads.mjs";
 import { chief, leads, machineOf } from "../core/hub.mjs";
 import { halt, lift } from "./human/halt.mjs";
 import { halted, previewHalt } from "./human/halt-scope.mjs";
@@ -14,6 +14,7 @@ import { familyOf, keyOf, resolveModel } from "./session/models.mjs";
 import { tell } from "./message.mjs";
 import { meets, order, rank, withinArea } from "./task/graph.mjs";
 import { check, CLASSES, MAX_MODULE_DEPTH, parse, reasoned, report, SIZES } from "./task/plan.mjs";
+import { get } from "./type.mjs";
 import { checkOpenLimit, OPEN_TASK_LIMIT, taskDepth } from "./task/limits.mjs";
 import { booked, budget, settle } from "./task/budget.mjs";
 import { activity, pauseRestored, readyWhen } from "./task/watch.mjs";
@@ -133,13 +134,14 @@ export function releaseAfterFailure(hub, id, { role = "work", cause, why, by = "
   }
 }
 
-export function move(hub, id, state, by, { text, story, pause, how, level = 0, ...change } = {}) {
+export function move(hub, id, state, by, { text, story, pause, how, level = 0, class: faultClass, code: faultCode, thing: faultThing, ...change } = {}) {
   const task = hub.tables.task.get(id), at = hub.now();
   if (!localZone(hub, task.zone)) fail("usage", "only the home of a task can change it");
   if (task.state === state && !Object.keys(change).length) return task;
   if (task.lacks === "plan" && state !== "held" && state !== "dropped" && hub.tables.task.get(task.request)?.spec.look)
     fail("state", "Approve the plan before starting this task.");
-  if (["held", "dropped"].includes(task.state) && !["held", "dropped"].includes(state) && halted(hub, "task/" + id).length)
+  if (halted(hub, "task/" + id).length && (["held", "dropped"].includes(task.state) && !["held", "dropped"].includes(state) ||
+      state !== task.state && ["doing", "verify", "landing", "done"].includes(state)))
     fail("state", "a person has paused this task; lift the pause before continuing");
   if (change.owner && change.owner !== task.owner && state === "doing" && !change.epoch) {
     checkWorker(hub, task, change.owner);
@@ -174,18 +176,35 @@ export function move(hub, id, state, by, { text, story, pause, how, level = 0, .
   if (task.state !== state) {
     const who = story ? by : change.owner ?? by;
     const reason = text && (story || ["held", "dropped", "done"].includes(state));
-    hub.emit("task." + state, { at, ref: "task/" + id, zone: task.zone, by, level, story: story ?? (reason && state === "done" ? "task.finished" : undefined),
-      data: { from: task.state, title: task.title, who, ...(pause && { pause }), ...(how && { how }), round: change.round ?? task.round, epoch: change.epoch ?? task.epoch, ...(["ready", "waiting"].includes(state) && { for: change.lacks ?? task.lacks ?? "place" }), ...(reason && { what: text, n: change.tries }) }, detail: reason ? text : undefined });
+    hub.emit("task." + state, { at, ref: "task/" + id, zone: task.zone, by, level,
+      ...(faultClass && { class: faultClass }), ...(faultCode && { code: faultCode }), ...(faultThing && { thing: faultThing }),
+      story: story ?? (reason && state === "done" ? "task.finished" : undefined),
+      data: { from: task.state, title: task.title, who, ...(pause && { pause }), ...(how && { how }), ...(faultCode && { code: faultCode }), round: change.round ?? task.round, epoch: change.epoch ?? task.epoch, ...(["ready", "waiting"].includes(state) && { for: change.lacks ?? task.lacks ?? "place" }), ...(reason && { what: text, n: change.tries }) }, detail: reason ? text : undefined });
   }
   else hub.touch("task/" + id);
+  if (task.state !== state) {
+    const moved = hub.tables.task.get(id);
+    const scope = taskScope(moved);
+    if (state === "done") hub.count("task.done." + taskClass(moved.kind), 1, scope);
+    if (state === "held") hub.count("task.held.other", 1, scope);
+    if (state === "waiting") {
+      const why = change.lacks ?? moved.lacks ?? "place";
+      hub.count("task.waits." + (["held", "model", "need", "other", "person", "place", "plan"].includes(why) ? why : "other"), 1, scope);
+    }
+  }
   if (state === "done" && task.kind === "request") (hub.modules.human.syncRequestReview ?? hub.modules.human.raiseFinishedReview)(hub, task);
   return hub.tables.task.get(id);
 }
 
+const TASK_CLASSES = new Set(["build", "decision", "design", "docs", "fix", "module", "repair", "request", "research", "task", "test", "verify", "own"]);
+const taskClass = kind => TASK_CLASSES.has(kind) ? kind : "own";
+const taskScope = task => ({ zone: task?.zone, private: Boolean(task && (task.private || task.spec?.private)) });
+const countTask = (hub, op, task) => hub.count("task." + op + "." + taskClass(task.kind), 1, taskScope(task));
+
 const unmet = (hub, id, parts = true) => hub.store.all(`WITH RECURSIVE family(id) AS (
     SELECT ? UNION SELECT parent FROM task JOIN family USING(id) WHERE parent IS NOT NULL
   ), gates(needs) AS (
-    SELECT needs FROM edge e JOIN family ON e.task = family.id WHERE ${explicit}
+    SELECT needs FROM edge e JOIN family ON e.task = family.id WHERE ${blocking}
     UNION SELECT id FROM task WHERE parent = ? AND era IS NULL AND ?
   )
   SELECT needs, t.state FROM gates LEFT JOIN task t ON t.id = gates.needs JOIN task work ON work.id=?
@@ -207,11 +226,28 @@ function weighTree(hub, root) {
       SELECT ? UNION SELECT t.id FROM parts JOIN task t INDEXED BY task_parent ON t.parent = parts.id WHERE t.era IS NULL
     ) SELECT id FROM parts`, root)) weigh(hub, id);
 }
+function blockedByPause(hub, task) {
+  if (halted(hub, "task/" + task.id).length) return true;
+  return hub.store.all("SELECT needs FROM edge WHERE task=? AND state='valid'", task.id)
+    .some(e => halted(hub, "task/" + e.needs).length);
+}
+function weighDependents(hub, id) {
+  const seen = new Set([id]), queue = [id];
+  while (queue.length) {
+    const needs = queue.shift();
+    for (const { task: next } of hub.store.all("SELECT task FROM edge WHERE needs=? AND state='valid'", needs)) {
+      if (seen.has(next)) continue;
+      seen.add(next);
+      weigh(hub, next);
+      queue.push(next);
+    }
+  }
+}
 function weigh(hub, id) {
   const task = hub.tables.task.get(id);
-  if (!["waiting", "ready"].includes(task?.state) || !localZone(hub, task.zone)) return;
+  if (!["waiting", "ready"].includes(task?.state) || !localZone(hub, task.zone) || halted(hub, "task/" + id).length) return;
   const module = task.kind === "module" && hub.tables.task.count("parent = ? AND era IS NULL", id);
-  const state = !enclosed(hub, task) || !readyWhen(hub, task, weighTree) || unmet(hub, id, !module).length ? "waiting" : module ? "doing" : "ready";
+  const state = !enclosed(hub, task) || blockedByPause(hub, task) || !readyWhen(hub, task, weighTree) || unmet(hub, id, !module).length ? "waiting" : module ? "doing" : "ready";
   if (state !== task.state) move(hub, id, state, "hub");
 }
 
@@ -257,6 +293,8 @@ export function addTask(hub, given, by) {
     epoch: [0, 0], given: {}, round: 1, ...rest, spec: { ...spec, v: type.v, data, tags: selected } });
   if (zone) hub.touch("zone/" + zone);
   if (selected.length) storeTags(hub, { id, zone }, selected);
+  countTask(hub, "added", task.get(id));
+  if (type.by !== "program" || type.scope) hub.countOwnType?.(type, (board, name) => get(hub, board, name), taskScope(task.get(id)));
   if (several) splitHands(hub, task.get(id), kind, by);
   for (const { needs: other, why } of needs) link(hub, id, other, why);
   hub.emit("task.added", { at, ref: "task/" + id, zone, by, data: { kind, title, ...(state !== "held" && !OVER.includes(state) && { for: rest.lacks ?? "place" }) } });
@@ -564,13 +602,14 @@ export function startable(hub) {
   const open = graphOf(hub, "state NOT IN ('done', 'dropped') AND kind NOT IN ('request', 'decision')");
   const zones = new Map(hub.tables.zone.all().map(z => [z.id, z]));
   const running = open.filter(t => RUNNING.includes(t.state));
+  const hasAsked = Boolean(hub.store.value("SELECT 1 FROM edge WHERE state = 'asked' LIMIT 1"));
   const hasChildren = new Set();
   for (const t of open) if (t.parent) hasChildren.add(t.parent);
   const packs = Map.groupBy(open.filter(t => t.state !== "landing"), packKey), found = [];
   for (const members of packs.values()) {
     if (zones.get(members[0].zone)?.state !== "open") continue;
-    if (!members.every(t => ["ready", "waiting"].includes(t.state) && (!t.parent || enclosed(hub, t)) && readyWhen(hub, t))) continue;
-    if (!members.every(t => (!t.parent && !hasChildren.has(t.id) && !t.needs?.length) ||
+    if (!members.every(t => ["ready", "waiting"].includes(t.state) && !blockedByPause(hub, t) && (!t.parent || enclosed(hub, t)) && readyWhen(hub, t))) continue;
+    if (!members.every(t => (!hasAsked && !t.parent && !hasChildren.has(t.id) && !t.needs?.length) ||
         unmet(hub, t.id).every(({ needs }) => members.some(m => m.id === needs)))) continue;
     if (running.length && members.some(t => collision(zones, t, running))) continue;
     if (members.length === 1) {
@@ -601,6 +640,7 @@ function waits(hub, task, reason) {
 
 function give(hub, claim, offer) {
   const t = taskOf(hub, claim.task?.id ?? claim.task);
+  if (halted(hub, "task/" + t.id).length) fail("state", "a person has paused this task; lift the pause before continuing");
   const slot = claim.what === "repair" ? "work" : claim.what;
   oneOf(slot, ["work", "verify", "plan", "land"], "a task assignment");
   const agent = offer.session?.name ?? offer.session ?? claim.session;
@@ -729,6 +769,36 @@ function liftPauses(hub, task, caller) {
   return true;
 }
 
+function cancelPausedVerification(hub, t, verifier) {
+  if (!t.spec?.proof) return;
+  const proof = hub.tables.proof.get(t.spec.proof);
+  if (!proof || proof.ended != null) return;
+  let cancelled = false;
+  for (const request of proof.asked) {
+    if (request.void || request.how === "person") continue;
+    const closed = hub.tables.session.get(request.agent)?.ended != null;
+    if (request.agent === verifier || closed) {
+      hub.modules.check.cancel(hub, proof.id, request.invite, "The paused verification needs a new assignment.");
+      cancelled = true;
+    }
+  }
+  if (!cancelled && proof.state === "asking") hub.modules.check.decide(hub, proof.id);
+}
+
+function resumePaused(hub, t, caller) {
+  if (t.state === "doing") {
+    const ownerRow = t.owner && hub.tables.session.get(t.owner);
+    if (ownerRow && !ownerRow.ended && !ownerRow.after && enclosed(hub, t) && !unmet(hub, t.id).length) {
+      const epoch = nextEpoch(hub, t);
+      move(hub, t.id, "doing", caller.name, { epoch, given: { ...t.given, work: epoch } });
+    }
+  } else if (t.state === "verify") {
+    const verifier = t.verifier;
+    move(hub, t.id, "verify", caller.name, { verifier: null, back: null, waits: null, lacks: null });
+    cancelPausedVerification(hub, t, verifier);
+  }
+}
+
 export function go(hub, id, by) {
   const t = taskOf(hub, id);
   const plan = t.kind === "request";
@@ -751,21 +821,7 @@ export function go(hub, id, by) {
   if (state === "waiting" || reassign) change.owner = null;
   if (state === "waiting" || state === "verify") change.verifier = null;
   move(hub, t.id, state, by, change);
-  if (state === "verify" && t.spec?.proof) {
-    const proof = hub.tables.proof.get(t.spec.proof);
-    if (proof && proof.ended == null) {
-      let cancelled = false;
-      for (const request of proof.asked) {
-        if (request.void || request.how === "person") continue;
-        const closed = hub.tables.session.get(request.agent)?.ended != null;
-        if (request.agent === t.verifier || closed) {
-          hub.modules.check.cancel(hub, proof.id, request.invite, "The paused verification needs a new assignment.");
-          cancelled = true;
-        }
-      }
-      if (!cancelled && proof.state === "asking") hub.modules.check.decide(hub, proof.id);
-    }
-  }
+  if (state === "verify") cancelPausedVerification(hub, t, t.verifier);
   if (again && t.kind === "module") repeatParts(hub, t.id);
   else weighTree(hub, t.id);
 }
@@ -834,8 +890,10 @@ export function close(hub, id, how, { last, rounds, ...facts }, why, result = {}
   }
   const reported = hub.tables.trouble.count("task = ? AND solved IS NULL AND era IS NULL AND class IN ('test', 'repository')", t.id);
   const undecided = how === "undecided" && !tries;
+  const exhausted = next === "held" && how === "again";
   return move(hub, t.id, next, by, {
     ...change, ...(how === "undecided" && { how }),
+    ...(exhausted && { class: "test", code: "tries.used", thing: "task/" + t.id }),
     level: reported || next !== "held" || undecided ? 1 : 2,
     text, story: undecided ? undefined : "task.repeated"
   });
@@ -1336,9 +1394,14 @@ export const task = {
           const facts = [...p.facts, `pausing ${t.id} holds current work until resumed`];
           return { preview: true, scope: p.scope, facts, summary: facts.join("; "), say: facts.join("; ") };
         }
-        if (human) halt(hub, "task/" + t.id, { why }, caller);
+        if (human) {
+          halt(hub, "task/" + t.id, { why }, caller);
+          weighDependents(hub, t.id);
+          inform(hub, t, caller.name, "paused");
+          return;
+        }
         inform(hub, t, caller.name, "paused");
-        const pause = human && (t.state === "doing" ? t.owner : t.state === "verify" ? t.verifier : null);
+        const pause = t.state === "doing" ? t.owner : t.state === "verify" ? t.verifier : null;
         move(hub, t.id, "held", caller.name, { level: 1, text: why, pause });
       }
     },
@@ -1347,8 +1410,16 @@ export const task = {
       args: "<id:task>", eg: ["swarm task free T11"],
       run(hub, { id }, caller) {
         const { t } = pausable(hub, id, caller);
-        if (!liftPauses(hub, t, caller) && t.state !== "held") fail("state", "this task is not paused");
-        go(hub, t.number, caller.name);
+        const lifted = liftPauses(hub, t, caller);
+        if (!lifted && t.state !== "held") fail("state", "this task is not paused");
+        if (t.state === "held" || t.kind === "request" && t.state === "waiting") go(hub, t.number, caller.name);
+        else {
+          resumePaused(hub, t, caller);
+          weighTree(hub, t.id);
+          complete(hub, t.id);
+          weighDependents(hub, t.id);
+          if (t.state === "landing") hub.modules.repo?.retry?.(hub, t);
+        }
         inform(hub, t, caller.name, "released");
       }
     },
@@ -1399,7 +1470,7 @@ export const task = {
   },
   on: {
     "edge.*": { at: () => "each", run(hub, { kind, ref }) {
-      if (kind === "edge.valid") hub.tx(() => weighTree(hub, ref.slice(5)));
+      if (["edge.valid", "edge.refused"].includes(kind)) hub.tx(() => weighTree(hub, ref.slice(5)));
       if (hub.live.helm) hub.after(() => reconcile(hub));
     } },
     "zone.moved": { at: () => "each", run(hub, event) {
@@ -1468,7 +1539,8 @@ export const task = {
 
 function complete(hub, parent) {
   const t = parent && hub.tables.task.get(parent);
-  if (!t || t.era || t.spec?.limits?.hands?.best || !localZone(hub, t.zone) || OVER.includes(t.state) || !hub.tables.task.count("parent = ?", parent)
+  if (!t || t.era || t.spec?.limits?.hands?.best || !localZone(hub, t.zone) || OVER.includes(t.state) || halted(hub, "task/" + parent).length
+      || !hub.tables.task.count("parent = ?", parent)
       || hub.tables.task.count("parent = ? AND state NOT IN ('done', 'dropped')", parent)) return;
   if (t.kind === "request" && hub.tables.point.count("request=?", t.id)) {
     const key = "task.points/" + t.id;
@@ -1499,6 +1571,7 @@ function complete(hub, parent) {
 
 function accept(hub, t, caller, why) {
   within(hub, caller, t.zone);
+  if (halted(hub, "task/" + t.id).length) fail("state", "a person has paused this task; lift the pause before continuing");
   if (t.state === "done") return;
   if (t.state === "dropped" || t.state === "landing") fail("state", "cannot accept this state");
   protect(hub, t, caller);

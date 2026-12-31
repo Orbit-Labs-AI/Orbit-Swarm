@@ -297,7 +297,7 @@ export function reconsider(hub) {
       }
     }
     loan.update(hub, row, -1);
-    hub.count("lease.held");
+    hub.count("lease.held", 1, { zone: row.request?.zone ?? undefined });
     notify(hub, row);
   }
   if (candidates.length) {
@@ -338,13 +338,13 @@ export function reserve(hub, raw) {
     table.add({ id, ...row, allot: allot || null, digest, asked, ahead, boot: hub.live.resourceBoot, state: "waits",
       ...(waitBudget && { why: "waiting for budget" }) });
     if (!allot && !waitBudget) finish(hub, table.get(id), permitted ? "budget exhausted" : "not lent");
-    hub.count("lease.asked");
+    hub.count("lease.asked", 1, { zone: row.request?.zone ?? undefined });
     reconsider(hub);
     const pending = table.get(id);
     if (pending.state === "waits") {
       if (!row.request.queue) finish(hub, pending, "full");
       else {
-        hub.count("lease.waited");
+        hub.count("lease.waited", 1, { zone: row.request?.zone ?? undefined });
         if (typeof row.request.queue === "number")
           hub.later("lease.wait/" + id, row.request.queue, () => hub.tx(() => reconsider(hub)));
       }

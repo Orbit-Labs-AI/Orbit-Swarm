@@ -147,15 +147,45 @@ export function forgeIO(hub, config) {
   };
 }
 
+export function recordServiceFailure(hub, service, error, { now = hub.now(), zone = null } = {}) {
+  if (!hub || !service || hub.closing || hub.store?.readOnly || hub.rest) return null;
+  const fails = hub.live.serviceFails ??= new Map();
+  const list = fails.get(service) ?? [];
+  const cutoff = now - 60_000;
+  while (list.length && list[0] < cutoff) list.shift();
+  list.push(now);
+  fails.set(service, list);
+  if (list.length >= 3) {
+    const reported = hub.live.serviceAwayAt ??= new Map();
+    if (now - (reported.get(service) ?? -Infinity) >= 60_000) {
+      reported.set(service, now);
+      const machine = hub.ledger?.id ?? "here";
+      const thing = `service/${service}@${machine}`;
+      return hub.emit("repo.failed", {
+        ref: thing, zone, by: "hub", level: 2,
+        class: "provider", code: "service.away", thing,
+        text: `External service ${service} failed ${list.length} times within 60 seconds.`,
+        detail: String(error?.message ?? error ?? ""),
+        data: { service, count: list.length, windowSec: 60, code: "service.away" }
+      });
+    }
+  }
+  return null;
+}
+
 function requestFor(hub, config) {
   const host = hostFor(hub, config);
   return async (path, args) => {
     try {
       const result = await host.request(path, args, config);
       if (result.status === 401) throw signInRequired();
+      if (result.status >= 500) recordServiceFailure(hub, "github", new Error("HTTP " + result.status), { zone: config.zone });
       return result;
     } catch (error) {
       if (error.service === "github") error.repository = config.id;
+      if (error.status !== 401 && error.status !== 403 && !error.signIn) {
+        recordServiceFailure(hub, "github", error, { zone: config.zone });
+      }
       throw error;
     }
   };

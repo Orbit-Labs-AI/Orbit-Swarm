@@ -13,7 +13,7 @@ import {
   validateQuestion, worthPerson
 } from "../modules/human/words.mjs";
 import { splitPoints } from "../modules/human/split.mjs";
-import { computePointState, parseCover } from "../modules/human/progress.mjs";
+import { computePointState, isRequestReadyForReview, parseCover, pointsOf } from "../modules/human/progress.mjs";
 
 const FENCE = "\x60\x60\x60";
 
@@ -398,6 +398,33 @@ test("F3 point: add, change, strike, mark, impossible, reopen, coverage and stat
   assert.deepEqual(hub.read("points", { id: req.id, state: ["no"] }).map(p => p.n), ["2.1"]);
 });
 
+test("F3 point progress weights leaf descendants and gates on module acceptance", t => {
+  const hub = kernel(t);
+  openZone(hub, "core", {}, "user");
+  const req = hub.tx(() => addTask(hub, { zone: "core", title: "Weighted request", kind: "request", state: "doing" }, "user"));
+  hub.modules.human.importBookPoints(hub, req.id, [{ n: "1", v: 1, words: "Weighted" }, { n: "2", v: 1, words: "Module check" }], "user");
+  const mod = hub.tx(() => addTask(hub, { zone: "core", title: "Mod", kind: "module", parent: req.id, state: "doing", spec: { covers: ["1@1"] } }, "user"));
+  const inner = hub.tx(() => addTask(hub, { zone: "core", title: "Inner", kind: "module", parent: mod.id, state: "done" }, "user"));
+  const l = hub.tx(() => addTask(hub, { zone: "core", title: "PartL", parent: inner.id, size: "L", state: "done", spec: { covers: ["1@1"] } }, "user"));
+  const s = hub.tx(() => addTask(hub, { zone: "core", title: "PartS", parent: mod.id, size: "S", state: "ready" }, "user"));
+  const p1 = () => pointsOf(hub, req.id).find(p => p.n === "1");
+  assert.deepEqual([p1().all, p1().done, p1().tasks.sort(), p1().state], [6, 5, [l.id, s.id].sort(), "doing"]);
+  hub.tables.task.set(s.id, { state: "done" });
+  hub.tables.task.set(mod.id, { state: "verify" });
+  assert.deepEqual([p1().all, p1().done, p1().state], [6, 6, "doing"], "module acceptance gates its point");
+  assert.equal(isRequestReadyForReview(hub, req.id), false);
+  const mod2 = hub.tx(() => addTask(hub, { zone: "core", title: "Mod2", kind: "module", parent: req.id, state: "verify", spec: { covers: ["2@1"] } }, "user"));
+  hub.tx(() => addTask(hub, { zone: "core", title: "Mod2Part", parent: mod2.id, size: "M", state: "done" }, "user"));
+  const p2 = () => pointsOf(hub, req.id).find(p => p.n === "2");
+  assert.deepEqual([p2().all, p2().done, p2().state], [2, 2, "doing"], "a module covering a point must pass its own acceptance");
+  hub.tables.task.set(mod.id, { state: "done" });
+  assert.equal(p1().state, "done");
+  assert.equal(isRequestReadyForReview(hub, req.id), false);
+  hub.tables.task.set(mod2.id, { state: "done" });
+  assert.equal(p2().state, "done");
+  assert.equal(isRequestReadyForReview(hub, req.id), true);
+});
+
 test("F3 board registration & stale proposal/batch guards (look-neon #32969 & make-types #32967)", async t => {
   const hub = kernel(t);
   const { ready, get, registry } = await import("../modules/type/registry.mjs");
@@ -480,8 +507,10 @@ test("F3 nested tasks via task.request and atomic importBookPoints (make-task #3
   const leaf = addTask(hub, { kind: "build", title: "Leaf work", zone: "core", parent: mod.id, state: "done", spec: { covers: ["1@1"] } }, lead.name);
   assert.equal(leaf.request, req.id);
   const pts = hub.modules.human.points(hub, req.id);
-  assert.equal(pts.find(p => p.n === "1").state, "done");
+  assert.equal(pts.find(p => p.n === "1").state, "doing", "the enclosing module must pass its own acceptance first");
   assert.deepEqual(pts.find(p => p.n === "1").tasks, [leaf.id]);
+  hub.tables.task.set(mod.id, { state: "done" });
+  assert.equal(hub.modules.human.points(hub, req.id).find(p => p.n === "1").state, "done");
   assert.equal(pts.find(p => p.n === "2").mark, "later");
   assert.equal(pts.find(p => p.n === "2").why, "Second milestone");
 });

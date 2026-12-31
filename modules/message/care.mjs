@@ -1,6 +1,6 @@
 import { chiefOf, leadOf } from "../../core/address.mjs";
 import { issue, voice, atHome } from "../../core/mail.mjs";
-import { lookup } from "./types.mjs";
+import { lookup, scopeOfMessage } from "./types.mjs";
 
 const hour = 3600000;
 const letters = (hub, names, body, zone) => {
@@ -61,11 +61,11 @@ export function quiet(hub, row, readers) {
   }
   if (n < 12 && pairCount < 20) return;
   row.wakes = null;
-  hub.count("message.quieted");
+  hub.count("message.quieted", 1, scopeOfMessage(hub, row));
   if (db.value("SELECT 1 FROM event WHERE kind='message.chatter' AND zone IS ? AND at>=?", zone, since)) return;
   const count = n >= 12 ? n : pairCount;
   const tokens = readers.reduce((sum, r) => sum + contextTokens(hub.tables.session.get(r.name)), 0);
-  hub.emit("message.chatter", { by: sender, zone, class: "hang", level: 2, data: { code: "chatter", wakes: count, tokens } });
+  hub.emit("message.chatter", { by: sender, zone, class: "hang", code: "chatter", thing: "session/" + sender, level: 2, data: { code: "chatter", wakes: count, tokens } });
   letters(hub, [chiefOf(hub, zone)?.name], "Paused automatic wakes after " + count + " messages; estimated context " + tokens + " tokens.", zone);
 }
 
@@ -132,7 +132,7 @@ export function checkCircle(hub, name) {
   const zone = hub.tables.session.get(name)?.zone;
   const ref = "session/" + name;
   if (hub.store.value("SELECT 1 FROM event WHERE kind='message.waiting' AND ref=? AND at>=?", ref, hub.now() - hour)) return;
-  hub.emit("message.waiting", { by: name, ref, zone, class: "hang", level: 2, data: { code: "waiting", names } });
+  hub.emit("message.waiting", { by: name, ref, zone, class: "hang", code: "waiting", thing: ref, level: 2, data: { code: "waiting", names } });
   letters(hub, [...names, chiefOf(hub, zone)?.name], names.join(" waits for ") + " waits for " + name + ". Please answer with what you know.", zone);
 }
 
@@ -168,5 +168,5 @@ export function raise(hub, { message, reader }) {
     if (target === "user") escalateHuman(hub, m, body);
   }
   letters(hub, [m.sender], reader + " has not received #" + m.id + "; notified " + target + ".", m.zone);
-  hub.count("message.raised");
+  hub.count("message.raised", 1, scopeOfMessage(hub, m));
 }

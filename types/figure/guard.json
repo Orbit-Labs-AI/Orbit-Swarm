@@ -1,0 +1,9 @@
+{
+  "board": "figure",
+  "id": "guard",
+  "format": 1,
+  "title": "Guard",
+  "zh": "内容审查",
+  "about": "Held texts per 1,000 screened and false alarm share.",
+  "differs": "Measures guard hold and false-alarm rates."
+}

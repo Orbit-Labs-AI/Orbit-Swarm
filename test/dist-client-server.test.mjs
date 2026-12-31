@@ -17,27 +17,11 @@ import { command, mcpClient } from "../surface/command.mjs";
 import { bridge } from "../surface/mcp.mjs";
 import { joinServer } from "../surface/join.mjs";
 
-const PORT_POOL = [5460, 5461, 5462, 5463, 5464, 5465, 5466, 5467, 5468, 5469];
 const FORBIDDEN_PORTS = new Set([4724, 4801, 4802, 4730, 4731, 4732, 4733, 4734, 4735, 4736, 4737, 4738, 4739, 4740, 4741]);
 const reservedPorts = new Set();
 
 async function allocPort(portsToRelease) {
-  for (const candidate of PORT_POOL) {
-    if (reservedPorts.has(candidate)) continue;
-    reservedPorts.add(candidate);
-    const free = await new Promise(resolve => {
-      const probe = net.createServer();
-      probe.once("error", () => resolve(false));
-      probe.listen(candidate, "127.0.0.1", () => probe.close(() => resolve(true)));
-    });
-    if (free) {
-      portsToRelease.push(candidate);
-      return candidate;
-    }
-    reservedPorts.delete(candidate);
-  }
-  // Safe ephemeral fallback only if all 5460-5469 are held by parallel test lanes
-  for (let tries = 0; tries < 20; tries++) {
+  for (let tries = 0; tries < 30; tries++) {
     const port = await new Promise((resolve, reject) => {
       const probe = net.createServer();
       probe.once("error", reject);

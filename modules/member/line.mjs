@@ -55,11 +55,33 @@ export function unpack(code) {
   return { pin, secret, url };
 }
 
-function protocol({ protocol: range }) {
+function protocol({ protocol: range }, hub, peer) {
   if (!Array.isArray(range) || range.length !== 2 || !range.every(Number.isSafeInteger) ||
-      range[0] > range[1] || range[0] > PROTOCOL.max || range[1] < PROTOCOL.min)
+      range[0] > range[1] || range[0] > PROTOCOL.max || range[1] < PROTOCOL.min) {
+    if (hub && !hub.closing && !hub.store?.readOnly && !hub.rest) {
+      const target = "line/" + (peer || "member");
+      try {
+        hub.emit("network.version", {
+          ref: target, by: "hub", level: 2, class: "network", code: "version.old", thing: target,
+          text: `Peer ${peer || "member"} uses an incompatible protocol version (${JSON.stringify(range)}).`,
+          data: { peer: peer || null, range, local: [PROTOCOL.min, PROTOCOL.max], code: "version.old" }
+        });
+      } catch {}
+    }
     throw problemOf("old", "update the older installation before joining");
-  return Math.min(range[1], PROTOCOL.max);
+  }
+  const negotiated = Math.min(range[1], PROTOCOL.max);
+  if (negotiated < PROTOCOL.max && hub && !hub.closing && !hub.store?.readOnly && !hub.rest) {
+    const target = "line/" + (peer || "member");
+    try {
+      hub.emit("network.version", {
+        ref: target, by: "hub", level: 2, class: "network", code: "version.old", thing: target,
+        text: `Peer ${peer || "member"} negotiated older protocol version ${negotiated} (current ${PROTOCOL.max}).`,
+        data: { peer: peer || null, negotiated, current: PROTOCOL.max, code: "version.old" }
+      });
+    } catch {}
+  }
+  return negotiated;
 }
 
 function principal(hub, device, name = device.person, programEnd) {
@@ -210,7 +232,7 @@ export function acceptMember(hub, details) {
         if (kind !== "join") throw closed();
         if (hub.now() >= reset) { attempts = 0; reset = hub.now() + 60000; }
         if (++attempts > 30) throw fail(429, "too many attempts; wait a minute");
-        const version = protocol(body);
+        const version = protocol(body, hub, body.name || pin);
         if (!small(body.name) || !small(body.secret) || !small(body.version) || body.system != null && !small(body.system)) throw invalid();
         const joiner = { code: body.secret, device: body.name, pin, version: body.version, system: body.system };
         const result = await release(() => memberWrite(hub, "member.join", joiner, () => {
@@ -224,7 +246,7 @@ export function acceptMember(hub, details) {
         });
       }
       if (kind === "hello") {
-        const version = protocol(body);
+        const version = protocol(body, hub, row?.id ?? pin);
         if (row.state === "cut") return release(() => {
           const person = hub.tables.person.get(row.person);
           const events = hub.store.all(

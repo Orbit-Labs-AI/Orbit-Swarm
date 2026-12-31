@@ -1,0 +1,9 @@
+{
+  "board": "figure",
+  "id": "hit",
+  "format": 1,
+  "title": "Cache hit",
+  "zh": "缓存命中率",
+  "about": "Share of prompt tokens served from cache.",
+  "differs": "Measures cache read share."
+}

@@ -27,18 +27,33 @@ const FAULT_TYPES = new Set(["login", "allowance", "pay", "network", "busy", "pr
 export function fault(error, until, sent) {
   const text = error?.message ?? (typeof error === "string" ? error : null);
   if (until == null) until = parseResetTime(text);
-  const code = error?.code ?? error?.codexErrorInfo;
+  const rawCode = error?.code ?? error?.codexErrorInfo;
   const hint = error?.data?.class;
-  const value = [code, text].join(" ");
+  const value = [rawCode, text].join(" ");
+  const isForbidden = /\b403\b|forbidden|not.available.in.your.(?:region|country)|region.(?:blocked|unsupported)|organization.policy/i.test(value);
+  const isModelGone = /model.not.found|model_not_found|model.*(?:deprecated|decommissioned|retired|does.not.exist|no.longer.available)|unknown.model/i.test(value);
+  const isSlow = /first.token|no.output|stream.*timed?.?out|response.*timed?.?out|provider.*slow|ETIMEDOUT/i.test(value);
+  const isStartFailed = /ENOENT|EPIPE|failed.to.start|cannot.spawn|spawn.*(?:error|failed)/i.test(value);
   const type = FAULT_TYPES.has(hint) ? hint :
-    error?.code === -32000 || /unauthorized|not.logged.in|authenticat|sign.in|invalid.api.key|\b401\b/i.test(value) ? "login" :
+    error?.code === -32000 || isForbidden || /unauthorized|not.logged.in|authenticat|sign.in|invalid.api.key|\b401\b/i.test(value) ? "login" :
     /usage.limit|quota|allowance|weekly.limit|exhausted/i.test(value) ? "allowance" :
     /credit|payment|budget|billing|\b402\b/i.test(value) ? "pay" :
+    isModelGone || isSlow ? "provider" :
     /ECONN|ENOTFOUND|network|timed?.?out/i.test(value) ? "network" :
     /rate.?limit|overloaded|too.many.requests|temporarily.unavailable|capacity|\bbusy\b|\b429\b|\b503\b|\b529\b/i.test(value) ? "busy" :
     /\b5\d\d\b|provider|internal.server/i.test(value) ? "provider" :
     /protocol|invalid.request|method.not.found|parse.error/i.test(value) ? "protocol" :
     "program";
+  const code =
+    type === "login" ? (isForbidden ? "forbidden" : "signed.out") :
+    type === "allowance" ? "empty" :
+    type === "pay" ? "credit.empty" :
+    type === "busy" ? "overloaded" :
+    type === "provider" ? (isModelGone ? "model.gone" : isSlow ? "slow" : "failing") :
+    type === "network" ? "line.broken" :
+    type === "protocol" ? "format.new" :
+    type === "program" ? (isStartFailed ? "start.failed" : "ended") :
+    rawCode;
   return fact("fault", { class: type, code, thing: error?.thing, until, sent, text });
 }
 

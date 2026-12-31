@@ -40,7 +40,7 @@ async function inspect(launch, place, argv) {
     text += chunk.toString();
   } });
   const detail = text.trim().split("\n")[0]?.slice(0, 160);
-  if (code !== 0) throw Error("wall or tool unavailable: " + argv[0] + (detail ? " (" + detail + ")" : ""));
+  if (code !== 0) throw Object.assign(Error("wall or tool unavailable: " + argv[0] + (detail ? " (" + detail + ")" : "")), { code: "tool.missing", tool: argv[0] });
   return text.trim();
 }
 

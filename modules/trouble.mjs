@@ -18,7 +18,7 @@ import {
 } from "./trouble/views.mjs";
 import {
   expectsOf, effortOf, watchEffort, advanceEffort, notifyChief, step, releaseBehind, solved, watch, humanAction, timer,
-  arm, ask, schedule, watchForRelapse, escalate, retry
+  arm, ask, schedule, watchForRelapse, escalate, retry, providerUntil
 } from "./trouble/response.mjs";
 import { classify, observe, take } from "./trouble/admission.mjs";
 import { queueLanding, compareLanding } from "./trouble/undo.mjs";
@@ -364,8 +364,17 @@ export const trouble = {
         }
         clicks.set(id, now);
         // Never reset tries; race via attempt generation fencing
-        const due = now;
+        const event = row.log != null ? hub.events.get(row.log) : null;
+        const floor = providerUntil(event, now);
+        const due = floor != null && floor > now ? floor : now;
         const attempt = (row.attempt ?? 0) + 1;
+        if (due > now) {
+          const at = clock(due, now);
+          step(hub, row, { state: "retrying", due, attempt, next: "The hub will try again at " + at + "." },
+            "Retry requested for “{title}”; the provider asked to wait until {at}.", { by: caller.name, at });
+          arm(hub, row);
+          return caller.json ? hub.tables.trouble.get(id) : `trouble ${id} will retry at ${at}`;
+        }
         step(hub, row, { state: "retrying", due, attempt, next: "Retrying now." }, "Retry requested for “{title}”.", { by: caller.name });
         retry(hub, id, due, attempt);
         return caller.json ? hub.tables.trouble.get(id) : `retrying trouble ${id}`;

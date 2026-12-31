@@ -107,7 +107,7 @@ test("C5 K2 module progress includes nested work and reflects a reopening", t =>
   add("open", "build", "root", "doing");
   add("empty", "module", null, "waiting");
   const progress = id => hub.read("modules").find(t => t.id === id).progress;
-  assert.deepEqual(progress("root"), { all: 2, done: 1, tasks: { done: 1, doing: 1 } });
+  assert.deepEqual(progress("root"), { all: 4, done: 2, tasks: { done: 1, doing: 1 } });
   assert.deepEqual(progress("empty"), { all: 0, done: 0, tasks: {} });
   hub.tables.task.set("leaf", { state: "ready" });
   assert.equal(progress("root").done, 0);

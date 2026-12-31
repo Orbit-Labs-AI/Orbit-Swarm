@@ -1,0 +1,9 @@
+{
+  "board": "figure",
+  "id": "open",
+  "format": 1,
+  "title": "Open work",
+  "zh": "在办的工作",
+  "about": "Current stage and dwell time of open tasks.",
+  "differs": "Inspects currently unfinished tasks."
+}

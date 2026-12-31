@@ -14,8 +14,10 @@ export const checkOf = (hub, id) => {
 };
 const fields = "zone name version command read reader source rule env times needs first covers reads code keep turn every valid awaits digest made by person".split(" ");
 export const definition = row => Object.fromEntries(fields.map(k => [k, row[k] ?? null]));
-const emit = (hub, row, what, data = {}, by = "hub") => hub.emit("check." + what, { ref: "check/" + row.id, zone: row.zone, by,
-  data: { check: row.id, version: row.version, state: row.state, ...data } });
+const emit = (hub, row, what, data = {}, by = "hub", extra = {}) => hub.emit("check." + what, {
+  ref: "check/" + row.id, zone: row.zone, by, ...extra,
+  data: { check: row.id, version: row.version, state: row.state, ...data }
+});
 
 export function missingSecrets(hub, row) {
   if (!row || hub.live?.node || !hub.tables.secret) return [];
@@ -184,7 +186,7 @@ export function report(hub, id, sample) {
   if (!Object.keys(next).length) return;
   const prior = row.history?.findLast(s => s.result !== "unknown" && !s.flip) ?? (row.state === "on" && { result: "pass" });
   hub.tables.checks.set(row.id, next);
-  if (sample.flip) emit(hub, row, "shaky", { name: row.name, runs: next.runs, rate: (next.flips ?? 0) / Math.min(20, next.runs), since: next.incidents?.[0] });
+  if (sample.flip) emit(hub, row, "shaky", { name: row.name, runs: next.runs, rate: (next.flips ?? 0) / Math.min(20, next.runs), since: next.incidents?.[0], code: "shaky" }, "hub", { level: 1, class: "test", code: "shaky", thing: "check/" + row.id });
   else if (prior && prior.result !== sample.result && sample.result !== "unknown") {
     emit(hub, row, "turned", { name: row.name, from: prior.result, to: sample.result, commit: sample.commit });
     if (sample.result === "fail") {
@@ -192,11 +194,57 @@ export function report(hub, id, sample) {
       else if (row.every) repair(hub, row, "Repair the scheduled check");
     }
   }
+  if (sample.result === "fail" && sample.author) checkSameCheckAuthors(hub, row, sample.author, sample.at ?? hub.now());
+  if (Number.isFinite(sample.took) && sample.took > 0) checkDurationRegression(hub, { ...row, ...next }, sample);
   if (next.state === "aside") {
     repair(hub, row, "Stabilize the check");
     warn(hub, row, "is advisory until it passes consistently", true);
   }
   if (next.state && next.state !== row.state) emit(hub, { ...row, ...next }, next.state === "aside" ? "aside" : "steady");
+}
+
+export function checkSameCheckAuthors(hub, row, author, now = hub.now()) {
+  if (!hub || !row || !author || hub.closing || hub.store?.readOnly || hub.rest) return null;
+  const tracker = hub.live.sameCheckAuthors ??= new Map();
+  const list = tracker.get(row.id) ?? [];
+  const cutoff = now - 86_400_000;
+  const fresh = list.filter(x => x.at >= cutoff);
+  fresh.push({ author, at: now });
+  tracker.set(row.id, fresh);
+  const authors = [...new Set(fresh.map(x => x.author))];
+  if (authors.length >= 3) {
+    const reported = hub.live.sameCheckReported ??= new Map();
+    if (now - (reported.get(row.id) ?? -Infinity) >= 86_400_000) {
+      reported.set(row.id, now);
+      return emit(hub, row, "turned", { name: row.name, authors, code: "same.check" }, "hub", {
+        level: 2, class: "test", code: "same.check", thing: "check/" + row.id,
+        text: `Check C${row.id} (${row.name}) failed for ${authors.length} distinct authors within 24 hours.`
+      });
+    }
+  }
+  return null;
+}
+
+export function checkDurationRegression(hub, row, sample) {
+  if (!hub || !row || !Number.isFinite(sample?.took) || sample.took <= 0 || hub.closing || hub.store?.readOnly || hub.rest) return null;
+  const durations = hub.live.checkDurations ??= new Map();
+  const list = durations.get(row.id) ?? [];
+  const prior = list.slice(-20);
+  list.push(sample.took);
+  if (list.length > 25) list.shift();
+  durations.set(row.id, list);
+  if (prior.length < 3) return null;
+  const sorted = [...prior].sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)];
+  if (!(median > 0)) return null;
+  const prev = prior.at(-1);
+  if (sample.took >= 3 * median && prev >= 3 * median) {
+    return emit(hub, row, "changed", { name: row.name, took: sample.took, median, code: "slower" }, "hub", {
+      level: 2, class: "test", code: "slower", thing: "check/" + row.id,
+      text: `Check C${row.id} (${row.name}) took 3x its recent median (${sample.took.toFixed(1)}s vs ${median.toFixed(1)}s) twice in a row.`
+    });
+  }
+  return null;
 }
 
 export function registerTask(hub, task) {

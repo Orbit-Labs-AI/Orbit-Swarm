@@ -126,7 +126,7 @@ export function halt(hub, ref, opts = {}, caller = local) {
     row.id = id;
     hub.tables.halt_meta.add({ halt_id: id, call_key: opts.key, reached: {}, frozen_pids: [] });
     delete hub.live.halts;
-    hub.count("human.halted." + (scope === "*" ? "all" : scope.split("/")[0]));
+    hub.count("human.halted." + (scope === "*" ? "all" : scope.split("/")[0]), 1, { zone: zoneOfScope(hub, scope) ?? undefined });
     hub.emit("halt.on", { ref: "halt/" + id, zone: zoneOfScope(hub, scope), by,
       data: { id, scope, why, now, then: then?.verb ?? null, until } });
     hub.after(() => schedule(hub, row, opts));

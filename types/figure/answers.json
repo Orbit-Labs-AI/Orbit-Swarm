@@ -1,0 +1,9 @@
+{
+  "board": "figure",
+  "id": "answers",
+  "format": 1,
+  "title": "Answers",
+  "zh": "答复",
+  "about": "Closed questions answered on time and response time.",
+  "differs": "Tracks question closure quality."
+}

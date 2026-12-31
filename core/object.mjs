@@ -129,6 +129,21 @@ export class Objects {
       throw Object.assign(problemOf("broken", "the board is damaged and takes nothing until it is restored"), { cause });
     }
   }
+  #reportMissing(digest, reason) {
+    if (!this.hub || this.hub.closing || this.hub.store?.readOnly || this.hub.rest) return;
+    const seen = this.hub.live.missingObjects ??= new Set();
+    if (seen.has(digest)) return;
+    seen.add(digest);
+    const machine = this.hub.ledger?.id ?? "here";
+    try {
+      this.hub.emit("data.missing", {
+        ref: "machine/" + machine, by: "hub", level: 3, class: "data", code: "object.missing",
+        thing: "store/" + machine,
+        text: `Stored object ${digest.slice(0, 12)} is missing or failed SHA-256 verification (${reason}).`,
+        data: { digest, reason, code: "object.missing" }
+      });
+    } catch {}
+  }
   inline(digest) { return this.#verified(digest).data; }
   review(digest) {
     const row = this.info(digest);
@@ -146,9 +161,14 @@ export class Objects {
         if (!n) return null;
         at += n;
       }
-      return sha(data) === digest ? data : null;
+      if (sha(data) === digest) return data;
+      this.#reportMissing(digest, "hash mismatch");
+      return null;
     } catch (error) {
-      if (error.code === "ENOENT" || error.code === "ELOOP") return null;
+      if (error.code === "ENOENT" || error.code === "ELOOP") {
+        this.#reportMissing(digest, error.code);
+        return null;
+      }
       throw error;
     } finally { if (file !== undefined) closeSync(file); }
   }

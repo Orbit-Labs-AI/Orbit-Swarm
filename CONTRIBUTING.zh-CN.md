@@ -87,7 +87,7 @@ swarm demo
 1. **Fork 与分支：** Fork `Orbit-Labs-AI/Orbit-Swarm`，同步 `main` 并从 `main` 切出聚焦单一主题的特性分支，禁止直接向 `main` 提交。
 2. **简洁提交：** 使用简短的英文祈使句约定式提交，如 `fix(core): preserve WAL checkpoint limit` 或 `docs(security): document offline signature checks`。提交信息与作者元数据中不得包含个人姓名、本机路径、邮箱或凭据。
 3. **向 `main` 发起合并请求：** 按 `.github/PULL_REQUEST_TEMPLATE.md` 填写内容，关联对应 Issue 或 RFC，用一句话说明对用户的影响，并附上验证命令结果。
-4. **通过 CI 与评审：** 等待必选检查全部通过并处理所有评审讨论。涉及受保护路径的改动必须通过 `@Orbit-Labs-AI/maintainers`（定义于 `.github/CODEOWNERS`）的代码所有者评审。
+4. **通过 CI 与评审：** 等待必选检查全部通过并处理所有评审讨论。涉及受保护路径的改动必须通过 `@yhyfhgs`（定义于 `.github/CODEOWNERS`）的代码所有者评审。
 5. **线性合入：** 维护者优先采用 squash 合并保持 `main` 历史线性清晰，合并后的特性分支会自动删除。
 
 ### 分支保护、标签保护与发布节奏
@@ -102,7 +102,7 @@ swarm demo
 
 当前 `main` 上的必选状态检查为 `test (ubuntu-latest, 0..3)`、`test (macos-15, 0..3)`、`Signed install on linux-x64` 与 `Signed install on darwin-arm64`。CI 工作流（`.github/workflows/test.yml`）同时会在每个合并请求上执行双系统四分片 `slow` 测试集以及其余两个目标平台（`linux-arm64` 与 `darwin-x64`）的签名安装验证。
 
-发布遵循预发布到稳定版的节奏：`v0.1.0-rc.1`、`v0.1.1-rc.1` 等候选版本先验证四平台可复现构建，再打稳定版标签（首个公开发布的稳定版为 `v0.1.0`，`docs/reference/features.json` 中追踪的下一目标为 `0.1.1-rc.1`）。推送 `v*` 标签会触发 `.github/workflows/release.yml`，在四个平台分别构建两次未签名产物以核对字节级可复现性，并仅上传为草稿发布；签名与正式发布严格在离线环境中完成，详见 [GOVERNANCE.zh-CN.md](GOVERNANCE.zh-CN.md)。
+发布遵循预发布到稳定版的节奏：首个公开发布版本为 `v0.1.0-rc.1` 候选版，用于在 `v0.1.0` 正式版前验证四平台可复现构建，`docs/reference/features.json` 当前追踪的目标版本同样为 `0.1.0-rc.1`。推送 `v*` 标签会触发 `.github/workflows/release.yml`，在四个平台分别构建两次未签名产物以核对字节级可复现性，并仅上传为草稿发布；签名与正式发布严格在离线环境中完成，详见 [GOVERNANCE.zh-CN.md](GOVERNANCE.zh-CN.md)。
 
 ## 防投毒与供应链规范
 

@@ -15,7 +15,7 @@ const rootPlanOps = new Set(["me", "task", "task.show", "tasks", "task.list", "p
 
 const projecting = new AsyncLocalStorage();
 const outside = new Set(["member.invite", "member.allow", "secret.allow", "public.on", "program.add", "program.set"]);
-const personOnly = () => fail(403, "only a person does this");
+const personOnly = () => problemOf("person", "only a person does this");
 const MISSING_NEXT = Object.freeze({
   task: "swarm task list", message: "swarm inbox", file: "swarm file list",
   resource: "swarm resource list", zone: "swarm zone list", agent: "swarm agent list",
@@ -56,8 +56,10 @@ function entrance(hub, who, presentation = false, bill = true) {
     if (who.caller.trust || who.caller.person) who = who.caller;
     else return { window: hub, scope: access(hub, local), presentation: { caller: who.caller, owner: false } };
   }
-  if (presentation && typeof who?.owner === "boolean" && !who.name && (!who.person || who.person === "user") && !who.trust)
-    return { window: hub, scope: access(hub, local), presentation: who };
+  if (presentation && typeof who?.owner === "boolean" && !who.name && (!who.person || who.person === "user") && !who.trust) {
+    const scope = access(hub, local);
+    return { window: scope.blockedZones?.size ? through(hub, local) : hub, scope, presentation: who };
+  }
   if (who != null && !who.name) throw fail(403, "this entrance is closed");
   const caller = who?.person === "user" && !who.trust && !who.end ? { ...who, trust: "own" } : who ?? local;
   if (bill && (parent?.caller !== caller || parent.hub !== hub)) charge(hub, caller);
@@ -86,8 +88,10 @@ export function refusal(fn, scope, name) {
 export const canOffer = (fn, a, name = fn.name) => !refusal(fn, a, name);
 
 function permitted(fn, a, name, list, given) {
+  const upgradeSafe = UPGRADE_SAFE_OPS.has(name) || Boolean(fn && UPGRADE_SAFE_OPS.has(fn.command));
+  if (!upgradeSafe && a.callerBlock) throw oldFieldProblem(a.callerBlock);
   const error = refusal(fn, a, name);
-  if (error === "unknown" && fn && !UPGRADE_SAFE_OPS.has(name) && !UPGRADE_SAFE_OPS.has(fn.command)) {
+  if (error === "unknown" && fn && !upgradeSafe) {
     if (a.criticalBlocks?.global) throw oldFieldProblem(a.criticalBlocks.global);
     if (a.blockedZones?.size) {
       if (given?.zone && a.blockedZones.has(given.zone)) throw oldFieldProblem(a.blockedZones.get(given.zone));
@@ -145,7 +149,8 @@ function handle(window, kinds, word, caller, read = false, hub = null, scope = n
 
 function resolve({ scope, window, hub }, fn, given, list) {
   const args = { ...given }, found = [];
-  if (args.zone && scope.blockedZones?.has(args.zone)) throw oldFieldProblem(scope.blockedZones.get(args.zone));
+  const upgradeSafe = UPGRADE_SAFE_OPS.has(fn.name) || UPGRADE_SAFE_OPS.has(fn.command);
+  if (!upgradeSafe && args.zone && scope.blockedZones?.has(args.zone)) throw oldFieldProblem(scope.blockedZones.get(args.zone));
   for (const part of fn.parts ?? []) {
     const name = part.option ?? part.word, value = args[name];
     if (value == null) continue;
@@ -176,9 +181,13 @@ function resolve({ scope, window, hub }, fn, given, list) {
   const isRootPlanOp = rootPlanOps.has(fn.name) || rootPlanOps.has(fn.command);
   const rootPlanSelf = Boolean(scope.rootPlan && isRootPlanOp && explicit == null && ownRootPlan(found[0]));
   function require(right, zone) {
-    if (scope.criticalBlocks?.global) throw oldFieldProblem(scope.criticalBlocks.global);
-    if (zone && zone !== "*" && scope.blockedZones?.has(zone)) throw oldFieldProblem(scope.blockedZones.get(zone));
-    if (allows(scope, right, zone)) return;
+    if (!upgradeSafe) {
+      if (scope.callerBlock) throw oldFieldProblem(scope.callerBlock);
+      if (scope.criticalBlocks?.global) throw oldFieldProblem(scope.criticalBlocks.global);
+      if (zone && zone !== "*" && scope.blockedZones?.has(zone)) throw oldFieldProblem(scope.blockedZones.get(zone));
+    }
+    const effective = upgradeSafe ? { ...scope, criticalBlocks: undefined, callerBlock: undefined } : scope;
+    if (allows(effective, right, zone)) return;
     if (right === "work" && task && zone === task.zone && scope.canFinish?.(task)) return;
     if (right === "work" && planForRoot && scope.rootPlan.canPlanZone(zone)) return;
     if (zone === "*") throw fail(403, `this requires ${right} on the whole board; ask a board administrator`);
@@ -260,6 +269,7 @@ export function row(hub, ref, who) {
   if ((hub.readOnly || hub.mode === "read") && !context.presentation && !isLocalOwner(context.scope.caller)) {
     throw problemOf("state", "database is in read-only mode; only the local owner may read while restoring", {}, { mode: "read", next: "swarm doctor" });
   }
+  if (context.scope.callerBlock) throw oldFieldProblem(context.scope.callerBlock);
   const blocks = context.scope.criticalBlocks ?? criticalAside(hub);
   if (blocks?.global) throw oldFieldProblem(blocks.global);
   const at = ref.indexOf("/"), kind = ref.slice(0, at), key = ref.slice(at + 1);
@@ -313,7 +323,7 @@ function* inputs({ fn, args, caller, place, batch, scope, who }) {
   if (caller.stdin != null) fields.push([caller, "stdin"]);
   for (const [target, key, label = key] of fields) {
     const value = target[key];
-    if (value == null || fn.name === "guard.check" && key === "words") continue;
+    if (value == null || fn.name === "guard.check" && key === "words" || fn.ownScreen?.includes(key)) continue;
     const checks = [], texts = [];
     const command = fn.name === "run" && key === "command" && Array.isArray(value);
     for (const text of command ? [JSON.stringify(value)] : [value].flat()) {

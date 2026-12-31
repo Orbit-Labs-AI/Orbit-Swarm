@@ -133,7 +133,8 @@ import { machineName, stateDirOf } from "../../core/move.mjs";
 import { writeJsonAtomic } from "../../core/release.mjs";
 import { DAY_MS, HOUR_MS, MINUTE_MS, evaluateHousekeepingLag, nextLocalHourSchedule,
   planSampleThinning } from "../../core/watch-policy.mjs";
-import { cacheOf, dbFileOf, checkDisk, checkWal, checkMemory, emit, probeFront } from "./monitor.mjs";
+import { cacheOf, dbFileOf, checkDisk, checkWal, checkMemory, checkHandles, emit, probeFront } from "./monitor.mjs";
+import { hash } from "node:crypto";
 import { utcDayFromMs, weekStartDay } from "../stats/telemetry-wire.mjs";
 
 const schedule = (hub, nowMs, lastRanLocalDate) =>
@@ -345,6 +346,7 @@ export function due(hub, row) {
   } else if (job === "memory") {
     hub.after(() => {
       checkMemory(hub);
+      try { checkHandles(hub); } catch {}
       recordHousekeepingOk(hub, job);
     });
   } else if (job === "wal") {
@@ -394,6 +396,7 @@ export async function runPrune(hub, { now = hub.now(), stateDir = stateDirOf(hub
       db.run("DELETE FROM intake_receipt WHERE at < ?", now - 400 * DAY_MS);
     }
   }
+  const guardPruned = hub.modules.guard?.prune ? hub.modules.guard.prune(hub, { now }) : { screening: 0, trail: 0 };
   let shiftFoldersPruned = 0;
   try {
     const swept = await sweepShiftFolders({
@@ -404,7 +407,50 @@ export async function runPrune(hub, { now = hub.now(), stateDir = stateDirOf(hub
     });
     shiftFoldersPruned = swept.removed.length;
   } catch {}
-  return { samplesThinned, crashPruned, fleetSealed, fleetPruned, shiftFoldersPruned };
+  let objectIssues = 0;
+  try {
+    objectIssues = auditObjects(hub, { sampleRate: 0.01, now }).missing.length;
+  } catch {}
+  return { samplesThinned, crashPruned, fleetSealed, fleetPruned, guardPruned, shiftFoldersPruned, objectIssues };
+}
+
+export function auditObjects(hub, { sampleRate = 0.01, now = hub.now() } = {}) {
+  if (!hub.store || hub.closing) return { checked: 0, missing: [] };
+  const total = hub.store.value("SELECT count(*) FROM object") ?? 0;
+  if (!total) return { checked: 0, missing: [] };
+  const want = Math.max(1, Math.min(total, Math.ceil(total * sampleRate)));
+  const rows = hub.store.all("SELECT digest, form, bytes, body FROM object ORDER BY digest LIMIT ?", want);
+  const missing = [];
+  for (const row of rows) {
+    let reason = null;
+    if (row.form < 2) {
+      try {
+        const data = hub.objects?.inline?.(row.digest);
+        if (!data || hash("sha256", data) !== row.digest) reason = "hash mismatch";
+      } catch (err) {
+        reason = err?.message || "corrupt inline object";
+      }
+    } else if (row.form === 2) {
+      const file = hub.objects?.path?.(row.digest);
+      if (!file || !fs.existsSync(file)) reason = "missing object file";
+      else {
+        try {
+          const data = fs.readFileSync(file);
+          if (data.length !== row.bytes || hash("sha256", data) !== row.digest) reason = "hash mismatch";
+        } catch (err) {
+          reason = err?.message || "unreadable object file";
+        }
+      }
+    }
+    if (reason) {
+      missing.push({ digest: row.digest, reason });
+      emit(hub, "data.missing", { digest: row.digest, reason, at: now, code: "object.missing" }, {
+        level: 3, class: "data", code: "object.missing", thing: "store/" + machineName(hub),
+        text: `Stored object ${row.digest.slice(0, 12)} failed verification (${reason}).`
+      });
+    }
+  }
+  return { checked: rows.length, missing };
 }
 
 export async function makeBackup(hub, why, { key, skipBoot, signal } = {}) {
@@ -560,7 +606,7 @@ export async function checkDatabase(hub, full = false, { nightly = false, caller
   });
   try {
     emit(hub, "hub.corrupt", { check, newestBackup, newestPeer }, {
-      level: 3, class: "data", code: "db.corrupt", thing: "db/" + machineName(hub), text: say
+      level: 3, class: "data", code: "damaged", thing: "store/" + machineName(hub), text: say
     });
     failure(hub, "check", say);
   } catch { /* Never rely on a damaged database to persist its own corruption alert. */ }

@@ -118,3 +118,81 @@ test("#36966 a follower public entrance fails closed when the leader loses its m
   assert.equal(b.tables.device.get("cleo.desk"), undefined);
   assert.equal(a.tables.invite.first().used, null);
 });
+
+test("DELTA-01 lagged follower entrance awaits leader group-ledger head and never serves data to a revoked member.cut member", { timeout: 15000 }, async t => {
+  const group = cluster(t), { a, b, c } = group;
+  await a.live.helm.tick();
+  await withDocs(group);
+  await a.do("task.add", { args: { zone: "docs", title: "secret roadmap" } }, local);
+  for (const h of [b, c]) for (const line of a.ledger.follow("a", h.ledger.seq("a"))) h.ledger.apply(line);
+  const door = await followerEntrance(t, b);
+  const { code } = await a.do("member.invite", { args: { name: "ana", zone: ["docs"], right: "work" } }, local);
+  const line = await openDoor(t, door);
+  const joined = await line.request("join", { protocol: [1, 1], version: "1.0", name: "desk", secret: unpack(code).secret, system: "synthetic" });
+  assert.equal(joined.state, "open");
+  const before = await line.request("read", { read: "tasks" });
+  assert.ok(before.rows.some(r => r.title === "secret roadmap"));
+
+  // Intercept append replication to follower b while quorum {a, c} commits member.cut ana
+  const origReq = a.peer.request;
+  let holdB = true;
+  a.peer.request = async (to, kind, args) => {
+    if (holdB && to === "b" && kind === "helm" && args.op === "append") {
+      return { term: b.live.helm.term() };
+    }
+    return origReq(to, kind, args);
+  };
+  try {
+    await a.do("member.cut", { args: { who: "ana", why: "revoked" } }, local);
+    assert.equal(a.tables.person.get("ana")?.state, "cut");
+    assert.equal(b.tables.person.get("ana")?.state, "open", "follower b must lag behind leader a before barrier");
+    assert.ok(a.ledger.seq(a.ledger.group) > b.ledger.seq(b.ledger.group));
+
+    // Follower rejects fenced barrier immediately
+    await assert.rejects(() => b.live.helm.barrier(new Set(["a"])), { status: 503 });
+
+    // Start read on lagged follower b; deliver lagged group entry mid-barrier after 150 ms so barrier catches up
+    const readPromise = line.request("read", { read: "tasks" });
+    setTimeout(() => {
+      holdB = false;
+      for (const entry of a.ledger.follow(a.ledger.group, b.ledger.seq(b.ledger.group))) {
+        b.ledger.apply(entry, { decided: true });
+      }
+    }, 150);
+    await assert.rejects(readPromise, err => err.status === 403 || err.status === 503);
+    assert.equal(b.tables.person.get("ana")?.state, "cut");
+  } finally {
+    holdB = false;
+    a.peer.request = origReq;
+  }
+
+  // Follower barrier must also reject bare boolean or mismatched sum from confirm
+  const origBReq = b.peer.request;
+  b.peer.request = async (to, kind, args) => {
+    if (kind === "helm" && args.op === "confirm") return true;
+    return origBReq(to, kind, args);
+  };
+  try {
+    await assert.rejects(() => b.live.helm.barrier(), { status: 503 });
+    b.peer.request = async (to, kind, args) => {
+      if (kind === "helm" && args.op === "confirm") return { ok: true, at: [b.ledger.group, b.ledger.seq(b.ledger.group), "wrong-sum"] };
+      return origBReq(to, kind, args);
+    };
+    await assert.rejects(() => b.live.helm.barrier(), { status: 503 });
+  } finally {
+    b.peer.request = origBReq;
+  }
+});
+
+test("forwarded write RPC timeout on an open Link returns maybe (409) instead of false 503 offline, and defaults above 5 s", { timeout: 10000 }, async t => {
+  const { duplexPair } = await import("node:stream");
+  const [s1, s2] = duplexPair();
+  const client = new Link(s1, { dial: true, hello: "peer" });
+  const server = new Link(s2, { dial: false, hello: "peer", handle: async () => new Promise(() => {}) });
+  t.after(() => { client.close(); server.close(); });
+  await Promise.all([client.ready, server.ready]);
+  // Explicit short timeout on open link for "call" must report uncertain outcome ("maybe" / 409), not 503 "the member line is offline"
+  await assert.rejects(() => client.request("call", { verb: "write" }, 50), err => err.code === "maybe" && err.status === 409);
+  // Read timeout still returns 503 away
+  await assert.rejects(() => client.request("read", { read: "tasks" }, 50), err => err.code === "away" && err.status === 503);
+});

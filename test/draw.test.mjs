@@ -9,16 +9,33 @@ import { after, before, test } from "node:test";
 import { nodes, scripts, speak, wordsIn } from "./browser.mjs";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "draw-")), load = (file) => import("../" + file), web = (name) => load("web/" + name + ".js");
-let hub, door, cookie, under = 0, asked = 0;
+let hub, end, door, cookie, under = 0, asked = 0, shuttingDown = false;
+const uiTimeouts = new Set(), uiIntervals = new Set();
+const realSetTimeout = globalThis.setTimeout, realClearTimeout = globalThis.clearTimeout;
+const realSetInterval = globalThis.setInterval, realClearInterval = globalThis.clearInterval;
 /** Somebody beside the owner, who works in core and leads ui. */
 const dora = { name: "dora", person: "dora", role: "person", trust: "member", proof: "device", final: true };
 const refused = new Set();
 before(async () => {
+  globalThis.setTimeout = function(fn, ms, ...args) {
+    const id = realSetTimeout.call(this, (...a) => { uiTimeouts.delete(id); return typeof fn === "function" ? fn(...a) : undefined; }, ms, ...args);
+    if (shuttingDown) id.unref?.();
+    uiTimeouts.add(id);
+    return id;
+  };
+  globalThis.clearTimeout = function(id) { uiTimeouts.delete(id); return realClearTimeout.call(this, id); };
+  globalThis.setInterval = function(fn, ms, ...args) {
+    const id = realSetInterval.call(this, fn, ms, ...args);
+    if (shuttingDown) id.unref?.();
+    uiIntervals.add(id);
+    return id;
+  };
+  globalThis.clearInterval = function(id) { uiIntervals.delete(id); return realClearInterval.call(this, id); };
   for (const key of ["PI_SESSION_FILE", "PI_SESSION_ID", "SWARM_SESSION", "SWARM_KEY", "ORBIT_SESSION", "ORBIT_ZONE", "REX_BLOCK", "REX_SERVER"]) delete process.env[key];
   Object.assign(process.env, { SWARM_ROOT: root, SWARM_PORT: "0", SWARM_INBOXES: path.join(root, "inbox"), SWARM_PI_SESSIONS: path.join(root, "pi"), MCP_POOL_HOME: path.join(root, "pool") });
   fs.mkdirSync(path.join(root, "state"), { recursive: true });
   const { begin } = await load("core/main.mjs"), { pageServer, Program } = await load("core/http.mjs"), { lineFor } = await load("modules/board.mjs"), { signIn } = await load("test/login.mjs"), { play } = await load("test/scene.mjs");
-  ({ hub } = await begin({ port: null }));
+  ({ hub, end } = await begin({ port: null }));
   for (const [name, value] of [["dispatch", false], ["sampling", false], ["callRate", 1_000_000]]) hub.setTo(name, value);
   hub.hand = async () => true;
   await play(hub, "lively", load, { isStill: true, hours: 2.5 });
@@ -40,7 +57,22 @@ before(async () => {
   await (await web("act")).learnVerbs();
   await (await web("sheet")).pages.send(); // the pages of single things come later in a browser
 });
-after(async () => { await door?.shut(); await hub?.close(); fs.rmSync(root, { recursive: true, force: true }); });
+after(async () => {
+  shuttingDown = true;
+  const clearTracked = () => {
+    for (const id of uiTimeouts) realClearTimeout(id);
+    for (const id of uiIntervals) realClearInterval(id);
+    uiTimeouts.clear(); uiIntervals.clear();
+  };
+  clearTracked();
+  await door?.shut();
+  if (end) await end(); else await hub?.close();
+  await new Promise(setImmediate);
+  clearTracked();
+  globalThis.setTimeout = realSetTimeout; globalThis.clearTimeout = realClearTimeout;
+  globalThis.setInterval = realSetInterval; globalThis.clearInterval = realClearInterval;
+  fs.rmSync(root, { recursive: true, force: true });
+});
 
 /** Draws until nothing more is asked for, and gives back what stands there then. */
 async function drawn(view) {

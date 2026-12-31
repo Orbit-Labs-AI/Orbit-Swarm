@@ -132,7 +132,7 @@ function standDown(hub, z, chief, kind, why, extra = {}) {
     ...(human && { human }), ...(replace && { replaced: chief, ...(extra.role && { role: extra.role }) }), ...(extra.backlog && { backlog: extra.backlog }) };
   hub.tables.zone.set(zone, { acting, ...((replace || kind === "gone") && { chief: null }) });
   hub.touch("zone/" + zone);
-  if (!replace) hub.count("zone.acting." + kind);
+  if (!replace) hub.count("zone.acting." + kind, 1, { zone });
   hub.emit("zone.acting", { ref: "zone/" + zone, zone, by: "hub", level: 1,
     data: { kind, zone, [replace ? "replaced" : "chief"]: chief, actingBy: fallback.name, human, why, ...extra } });
   if (human) escalateLeaderless(hub, zone, { kind: "chief-" + kind, why });

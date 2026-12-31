@@ -102,45 +102,14 @@ const SUPPORTED_SPLITS = {
 
 
 
-const BUILTIN_FIGURE_CATALOG = [
-  ["progress", "Progress", "进度", "Weighted share of finished tasks.", "Tracks completion across all tasks."],
-  ["accepted", "Accepted", "通过的任务", "Net verified tasks accepted in the window.", "Counts accepted minus reopened tasks."],
-  ["modules", "Modules", "模块", "Per-module completion, holds, overdue and cost.", "Breaks work down by module."],
-  ["flow", "Lead time", "从提出到合入", "Median duration and stage shares of finished tasks.", "Measures end-to-end task lead time."],
-  ["open", "Open work", "在办的工作", "Current stage and dwell time of open tasks.", "Inspects currently unfinished tasks."],
-  ["first", "First pass", "一次通过率", "Share of judged tasks passing without rework.", "Measures first-attempt verification rate."],
-  ["rounds", "Rounds", "轮次", "Distribution of verification rounds per judged task.", "Counts rework rounds across tasks."],
-  ["checks", "Checks", "检查", "Execution count, pass rate, flakiness and duration of checks.", "Tracks automated check reliability."],
-  ["testers", "Testers", "测试者", "Verification outcomes grouped by tester.", "Compares verification outcomes across testers."],
-  ["cost", "Cost", "花费", "Total model spending in the window.", "Tracks total spend across turns."],
-  ["cost-task", "Cost per task", "单任务花费", "Average spend per accepted task.", "Measures cost divided by accepted tasks."],
-  ["tokens", "Tokens", "Token", "Input, cache read, cache write and output tokens.", "Tracks token consumption by kind."],
-  ["hit", "Cache hit", "缓存命中率", "Share of prompt tokens served from cache.", "Measures cache read share."],
-  ["context", "Context fill", "上下文占用", "Context window utilization distribution.", "Tracks prompt context fullness."],
-  ["allowance", "Allowance", "额度", "Remaining allowance and hours until depletion.", "Forecasts account quota headroom."],
-  ["messages", "Messages", "消息", "Messages sent and letters delivered by type.", "Counts communication volume."],
-  ["delivery", "Delivery", "送达", "Median and p95 message handoff and read latency.", "Measures message delivery speed."],
-  ["answers", "Answers", "答复", "Closed questions answered on time and response time.", "Tracks question closure quality."],
-  ["guard", "Guard", "内容审查", "Held texts per 1,000 screened and false alarm share.", "Measures guard hold and false-alarm rates."],
-  ["missed", "Missed", "漏过率", "Sampled post-hoc audit of unheld texts.", "Measures guard miss rate."],
-  ["agents", "Agents", "Agent", "Time agents spend working, waiting, blocked or idle.", "Tracks agent time allocation."],
-  ["models", "Models", "模型", "Per-model verification pass rate, common mix and cost.", "Compares model effectiveness."],
-  ["load", "Machine load", "机器负载", "Host utilization across machines.", "Tracks machine load."],
-  ["faults", "Faults", "故障", "Fault frequency and open incidents by class and cause.", "Measures system trouble incidence."],
-  ["mended", "Mended", "修复", "Repaired troubles and time to resolution.", "Tracks trouble recovery."],
-  ["log", "Log", "日志", "Event counts by severity level and kind.", "Counts logged hub events."]
-];
-
 const FIGURE_SPLIT_CHOICES = [...new Set(Object.values(SUPPORTED_SPLITS).flat())];
 const TYPE_ID = /^[a-z][a-z0-9-]{0,31}$/;
 const mapBaseName = id => id === "cost-task" ? "cost.task" : id;
 
 export function registerFigureBoard(hub) {
   if (registerBoard(hub, "figure")) return;
-  const builtins = BUILTIN_FIGURE_CATALOG.map(([id, title, zh, about, differs]) => ({
-    board: "figure", id, format: 1, title, zh, about, differs
-  }));
-  const seen = new Set(builtins.map(b => b.id));
+  const builtins = [];
+  const seen = new Set();
   for (const [name, def] of hub?.figures ?? []) {
     if (!TYPE_ID.test(name) || seen.has(name) || typeof def === "function") continue;
     seen.add(name);
@@ -152,7 +121,9 @@ export function registerFigureBoard(hub) {
     });
   }
   registerBoard(hub, "figure", {
-    title: "Figures", zh: "统计指标", builtins,
+    title: "Figures", zh: "统计指标",
+    folder: new URL("../../types/figure/", import.meta.url),
+    ...(builtins.length ? { builtins } : {}),
     uses(window, id) {
       if (!window.tables?.alert) return { items: 0, open: 0, last: null };
       const fig = mapBaseName(id);
@@ -168,7 +139,7 @@ export function registerFigureBoard(hub) {
     keys: {
       only: { type: "rule", order: "and", gives: "flag", about: "Narrows which rows count in this figure" },
       by: { type: "one", order: "free", choices: FIGURE_SPLIT_CHOICES, about: "Default split dimension for this figure" },
-      goal: { type: "rule", order: "and", gives: "flag", about: "Target condition on the figure value" }
+      goal: { type: "rule", order: "free", gives: "flag", about: "Target condition on the figure value" }
     },
     facts: {
       zone: "text", type: "text", tags: { list: "text" }, size: "text", class: "text",

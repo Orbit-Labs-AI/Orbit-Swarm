@@ -123,7 +123,7 @@ function attempt(hub, req, external) {
   if (tries >= 10 || !tries && bucket.tries.size >= 1000) {
     if (bucket.reported !== bucket.reset) {
       bucket.reported = bucket.reset;
-      hub.emit("access.refused", { class: "access", by: "hub", data: { entrance: "enter", external, why: "rate" } });
+      hub.emit("access.refused", { class: "access", code: "refused", thing: "device/" + (peer ?? "unknown"), level: 2, by: "hub", data: { entrance: "enter", external, why: "rate", code: "refused" } });
     }
     throw fail(429, "too many attempts; try again in a minute");
   }

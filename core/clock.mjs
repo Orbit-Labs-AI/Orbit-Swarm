@@ -117,7 +117,8 @@ export class Clock {
           this.rearm(away);
           const machine = h.ledger?.id ?? "here";
           h.emit(away ? "hub.away" : "hub.clock", away
-            ? { by: "hub", level: 1, ref: "machine/" + machine, data: { by: Math.round(spent - BEAT) } }
+            ? { by: "hub", level: 1, class: "machine", code: "slept", thing: "machine/" + machine,
+                ref: "machine/" + machine, data: { by: Math.round(spent - BEAT), code: "slept", thing: "machine/" + machine } }
             : { by: "hub", level: 2, class: "machine", code: "clock.jump", thing: "clock/" + machine,
                 ref: "machine/" + machine, data: { by: Math.round(jump), code: "clock.jump", thing: "clock/" + machine } });
           h.reactions.settle();

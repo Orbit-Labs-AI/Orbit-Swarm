@@ -1,0 +1,9 @@
+{
+  "board": "figure",
+  "id": "models",
+  "format": 1,
+  "title": "Models",
+  "zh": "模型",
+  "about": "Per-model verification pass rate, common mix and cost.",
+  "differs": "Compares model effectiveness."
+}

@@ -1,0 +1,9 @@
+{
+  "board": "figure",
+  "id": "checks",
+  "format": 1,
+  "title": "Checks",
+  "zh": "检查",
+  "about": "Execution count, pass rate, flakiness and duration of checks.",
+  "differs": "Tracks automated check reliability."
+}

@@ -95,7 +95,16 @@ function record(hub, s, item) {
   store.run(`UPDATE session SET input=input+?, read=read+?, write=write+?, output=output+?,
     cached=cached+?, unpriced=unpriced+?, cost=cost+? WHERE name=?`,
     input ?? 0, read ?? 0, write ?? 0, output ?? 0, read ?? 0, unpriced, cost, s.name);
-  if (unpriced) hub.count("price.unknown", n, { zone });
+  const taskRow = task && hub.tables.task?.get(task);
+  const scope = { zone: zone || undefined, private: Boolean(taskRow && (taskRow.private || taskRow.spec?.private)) };
+  if (unpriced) hub.count("price.unknown", n, scope);
+  for (const [kind, value] of [["input", input], ["output", output], ["read", read], ["write", write]])
+    if (Number.isFinite(value) && value > 0) hub.count("tokens." + kind, value, scope);
+  const modelKey = keyOf(model);
+  const modelFamily = ["astra", "claude", "codex", "deepseek", "gemini", "gpt", "haiku", "helium", "kimi", "minimax", "neon", "opus", "other", "sonnet"];
+  const modelName = modelFamily.includes(modelKey) ? modelKey
+    : modelFamily.includes(MODELS[modelKey]?.family) ? MODELS[modelKey].family : "other";
+  hub.count("model.turns." + modelName, n, scope);
   if (closed) recordClosedAdjustment(hub, closed, sample, { zone, person, machine, harness, account, model, role }, at);
   else markStale(store, "turns", utcHour(at));
   return { task, era, result: { id: id == null ? null : String(id), at, model, turns: n, nano, source, unpriced: !!unpriced } };

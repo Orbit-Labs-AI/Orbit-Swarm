@@ -218,7 +218,7 @@ function raise(hub, input, caller, batch) {
     const nextBody = input.eventSeq != null ? { ...target.body, eventSeq: input.eventSeq } : target.body;
     save(hub, target, { count, about: [...new Set([...target.about, ...about])], ...(input.eventSeq != null && { body: nextBody }) });
     waitFor(hub, tasks, target.id, caller.name);
-    hub.count("human.joined");
+    hub.count("human.joined", 1, { zone: target.zone ?? zone ?? undefined });
     return { id: target.id, state: target.state, joined: true, inhibited: Boolean(decision.inhibited), count };
   }
 
@@ -260,8 +260,8 @@ function raise(hub, input, caller, batch) {
   const id = hub.tables.notice.add(row);
   row.id = id;
   waitFor(hub, tasks, id, caller.name);
-  hub.count("human.raised." + type.form);
-  if (input.urgent) hub.count("human.urgent");
+  hub.count("human.raised." + type.form, 1, { zone: zone ?? undefined });
+  if (input.urgent) hub.count("human.urgent", 1, { zone: zone ?? undefined });
   if (state === "queued") return { id, state };
   if (state === "open" && person && !batch && !q.parts) {
     const answered = standing(hub, row, type, requiredRight, input.issuerCheck);

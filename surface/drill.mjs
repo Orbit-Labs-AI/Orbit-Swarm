@@ -147,3 +147,11 @@ export async function drill(spec, signal) {
     return result;
   } finally { await world.stop(); }
 }
+
+if (import.meta.main) {
+  const chunks = [];
+  for await (const chunk of process.stdin) chunks.push(chunk);
+  const spec = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+  const out = await drill(spec);
+  process.stdout.write(JSON.stringify(out));
+}

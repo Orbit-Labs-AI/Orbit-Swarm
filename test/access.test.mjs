@@ -228,7 +228,7 @@ test("R3 an agent missing human proof cannot learn which target exists", async t
   h.tables.post.add({ session: "writer", zone: "docs", role: "build", state: "held", since: 1 });
   for (const id of ["A", "absent"])
     await assert.rejects(h.do("article.end", { args: { id }, proof: "terminal" }, { ...local, name: "writer" }),
-      { status: 403, message: "only a person does this" });
+      { status: 403, code: "person", error: "person", message: "only a person does this" });
 });
 
 test("M3 a batch holds the original guard answer for a separate record and never runs the line", t => {

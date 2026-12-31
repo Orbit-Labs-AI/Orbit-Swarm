@@ -6,7 +6,7 @@ import { inline } from "../../core/object.mjs";
 import { fields, placement, register, TEXT_LIMIT } from "./fields.mjs";
 import { absent, atPlace, boundary, may, resolve, recount, version, where } from "./read.mjs";
 import { address, decide, screenAddress } from "./version.mjs";
-import { charge, remindClash, settleIn, similarTitle, track } from "./fresh.mjs";
+import { charge, remindClash, sendRateNotice, settleIn, similarTitle, track } from "./fresh.mjs";
 import { checkKitText, fixed, kitFields } from "./kit.mjs";
 import { enforceRoom, personOf, versionPersonSql, withRoom } from "./room.mjs";
 import { fetchUpload, head, uploadScope } from "./upload.mjs";
@@ -142,20 +142,24 @@ export async function checked(hub, caller, target, data, input, holder, origin) 
   const cap = Math.min(type.take("most"), setting(hub, "entryMost", 64 * 1024 ** 2));
   if (data.length > cap) fail("this version is too large for its type");
   let text, guard, server;
-  if (data.length <= TEXT_LIMIT && !data.includes(0) && !type.is("picture") && Buffer.from(data.toString()).equals(data)) {
-    text = data.toString();
-    if (/^(?:<{7}|>{7})(?: |$)/m.test(text)) fail("the text still holds a merge marker");
-    if (text.trim()) {
+  if (data.length <= TEXT_LIMIT && !data.includes(0) && Buffer.from(data.toString()).equals(data)) {
+    const rawText = data.toString();
+    if (!type.is("picture")) {
+      text = rawText;
+      if (/^(?:<{7}|>{7})(?: |$)/m.test(text)) fail("the text still holds a merge marker");
+    }
+    const candidate = text ?? (input.text != null ? rawText : "");
+    if (candidate.trim()) {
       const inspect = data.length > 16384 ? scan : check;
       if (type.is("server")) server = parsed(type, row, text, input.data);
       const secretRefs = server && [...Object.values(server.env ?? {}), ...Object.values(server.headers ?? {})];
-      guard = await inspect(hub, { text, from: caller, origin, secretRefs, forward: !!input[relay], where: under ? "kit" : "file",
-        place: row.zone, zone: row.zone, scope: boundary(hub, row.zone), self: true });
+      guard = await inspect(hub, { text: candidate, from: caller, origin, secretRefs, forward: !!input[relay], where: under ? "kit" : "file",
+        place: row.zone, zone: row.zone, scope: boundary(hub, row.zone), task: input.task ?? row.task, self: true });
       if (guard.action === "refuse") fail(guard.say);
-      if (guard.text !== text) {
+      if (guard.text !== candidate) {
         if (under || input.digest || input.back || input.copy || input[released]) fail("the guard would alter the file; remove the sensitive text first");
-        text = guard.text;
-        data = Buffer.from(text);
+        if (text != null) text = guard.text;
+        data = Buffer.from(guard.text);
       }
     }
   }
@@ -375,6 +379,15 @@ function commit(hub, p, caller, batch) {
     if (input.share != null) hub.store.run("UPDATE version SET share=?,previous=? WHERE entry=? AND n=?", input.share, before, row.id, next);
     track(hub, artifact.get(row.id), result, by);
     emit(hub, row, "changed", by, { type: row.kind, title: row.title, version: next, before, task: row.task, new: !before, merged: !!merged });
+    {
+      const taskRow = row.task && hub.tables.task?.get(row.task);
+      const scope = { zone: row.zone, private: Boolean(taskRow && (taskRow.private || taskRow.spec?.private)) };
+      const roots = ["brief", "briefing", "data", "decision", "doc", "evidence", "file", "handover", "instruction", "kit", "lesson", "link", "picture", "plan", "plugin", "prompt", "report", "rubric", "run", "server", "skill", "tools", "verdict", "view"];
+      const custom = type.by !== "program" || Boolean(type.scope);
+      const root = custom || !roots.includes(type.id) ? "own" : type.id;
+      hub.count("context." + (merged ? "merged" : !before ? "added" : "updated") + "." + root, 1, scope);
+      if (custom) hub.countOwnType?.(type, (board, name) => get(hub, board, name), scope);
+    }
     if (input.tell?.length && hub.modules.message?.send) {
       const ref = "A" + row.id + "@" + next;
       const text = input.why?.trim() || where(row) + " (" + ref + ")";
@@ -457,6 +470,7 @@ export async function batchWrite(hub, inputs, caller, batch, finish) {
       });
     } catch (error) {
       if (error?.[retry] && attempt < 4) continue;
+      sendRateNotice(hub, error);
       throw error;
     } finally { hub.objects.free(holder); }
   }

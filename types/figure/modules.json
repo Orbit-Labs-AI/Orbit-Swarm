@@ -1,0 +1,9 @@
+{
+  "board": "figure",
+  "id": "modules",
+  "format": 1,
+  "title": "Modules",
+  "zh": "模块",
+  "about": "Per-module completion, holds, overdue and cost.",
+  "differs": "Breaks work down by module."
+}

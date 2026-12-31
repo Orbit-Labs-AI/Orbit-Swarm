@@ -541,10 +541,9 @@ function holdForCeiling(hub, event, fallbackZone) {
   const activeTasks = [...doing, ...verifying];
   const zh = hub.setting("userLanguage") === "zh";
   const limitsText = describeCeiling(hit, spent, ceiling, zh);
+  const enLimitsText = describeCeiling(hit, spent, ceiling, false);
   const cmd = `swarm agent go ${event.name} --more 2`;
-  const waitLine = zh
-    ? `${event.name} 已达会话上限（${limitsText}）；可运行 ${cmd} 提高上限并继续`
-    : `${event.name} reached its session ceiling (${limitsText}); run ${cmd} to continue`;
+  const waitLine = `${event.name} reached its session ceiling (${enLimitsText}); run ${cmd} to continue`;
   for (const t of activeTasks) {
     if (!localZone(hub, t.zone)) continue;
     hub.modules.task.move(hub, t.id, "held", "hub", { lacks: "ceiling", waits: waitLine, text: waitLine });

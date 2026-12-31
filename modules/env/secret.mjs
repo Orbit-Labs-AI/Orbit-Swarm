@@ -49,34 +49,130 @@ export async function secretsFor(hub, spec, env) {
   return values;
 }
 
+const isWrap = b => b === 0x0a || b === 0x0d || b === 0x20 || b === 0x09;
+
 function forms(value) {
   const bytes = Buffer.from(value), hex = bytes.toString("hex"), url = encodeURIComponent(value);
+  const b64 = bytes.toString("base64"), b64url = bytes.toString("base64url");
   const rfc3986 = url.replace(/[!'()*]/g, ch => "%" + ch.charCodeAt(0).toString(16).toUpperCase());
-  return new Set([value, bytes.toString("base64"), bytes.toString("base64url"), url, url.replaceAll("%20", "+"),
+  const json = JSON.stringify(value).slice(1, -1);
+  const jsonAscii = json.replace(/[^\x20-\x7e]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
+  const exact = new Set([value, json, jsonAscii, b64, b64url, url, url.replaceAll("%20", "+"),
     url.replace(/%[A-F0-9]{2}/g, part => part.toLowerCase()), rfc3986, rfc3986.replace(/%[A-F0-9]{2}/g, part => part.toLowerCase()),
     hex, hex.toUpperCase()]);
+  const wrapped = new Set();
+  if (b64.length >= 8) wrapped.add(b64);
+  if (b64url.length >= 8) wrapped.add(b64url);
+  const b64Unpadded = b64.replace(/=+$/, "");
+  if (b64Unpadded.length >= 8) {
+    exact.add(b64Unpadded);
+    wrapped.add(b64Unpadded);
+  }
+  if (bytes.length >= 6) {
+    const withNl = Buffer.from(value + "\n");
+    for (const form of [withNl.toString("base64"), withNl.toString("base64url"), hex, hex.toUpperCase()]) {
+      exact.add(form);
+      wrapped.add(form);
+    }
+  }
+  if (bytes.length >= 12) {
+    wrapped.add(value);
+    if (Buffer.byteLength(json) >= 12) wrapped.add(json);
+  }
+  return { exact, wrapped };
+}
+
+function matchWrapped(data, start, needle, maxExtra, maxGap = 32) {
+  if (data[start] !== needle[0]) return -1;
+  let i = start + 1, j = 1, extra = 0;
+  while (j < needle.length) {
+    if (i >= data.length) return -1;
+    if (data[i] === needle[j]) {
+      i++;
+      j++;
+      continue;
+    }
+    if (!isWrap(data[i])) return -1;
+    let gap = 0;
+    while (i < data.length && data[i] !== needle[j] && isWrap(data[i]) && gap < maxGap && extra < maxExtra) {
+      i++;
+      gap++;
+      extra++;
+    }
+    if (i >= data.length || data[i] !== needle[j]) return -1;
+    i++;
+    j++;
+  }
+  return i - start;
+}
+
+function findWrapped(data, at, end, pattern) {
+  const { text: needle, maxExtra, maxSpan } = pattern;
+  const first = needle[0], last = needle[needle.length - 1];
+  let pos = at;
+  while (pos < end) {
+    const idx = data.indexOf(first, pos);
+    if (idx < 0 || idx >= end) return null;
+    const endPos = data.indexOf(last, idx + needle.length - 1);
+    if (endPos < 0) return null;
+    if (idx < endPos - maxSpan + 1) {
+      pos = endPos - maxSpan + 1;
+      continue;
+    }
+    const len = matchWrapped(data, idx, needle, maxExtra);
+    if (len > 0) return { index: idx, length: len };
+    pos = idx + 1;
+  }
+  return null;
 }
 
 export function redact(values) {
-  const patterns = Object.entries(values).flatMap(([name, value]) => [...forms(value)].map(form => ({
-    text: Buffer.from(form), mask: Buffer.from("«" + name + "»")
-  }))).sort((a, b) => b.text.length - a.text.length);
-  const keep = (patterns[0]?.text.length ?? 1) - 1;
+  const patterns = [];
+  for (const [name, value] of Object.entries(values)) {
+    const mask = Buffer.from("«" + name + "»");
+    const { exact, wrapped } = forms(value);
+    for (const form of exact) {
+      const text = Buffer.from(form);
+      if (!text.length) continue;
+      patterns.push({ text, mask, wrapped: false, maxSpan: text.length });
+    }
+    for (const form of wrapped) {
+      const text = Buffer.from(form);
+      if (text.length < 2) continue;
+      const maxExtra = Math.min(4096, Math.max(64, text.length));
+      patterns.push({ text, mask, wrapped: true, maxExtra, maxSpan: text.length + maxExtra });
+    }
+  }
+  patterns.sort((a, b) => b.text.length - a.text.length || Number(a.wrapped) - Number(b.wrapped));
+  const keep = patterns.reduce((max, p) => Math.max(max, p.maxSpan), 1) - 1;
   let tail = Buffer.alloc(0);
-  // Keep every possible incomplete match on this node, including across pipe reads.
+  // Keep every possible incomplete match on this node, including across pipe reads and wrapped lines.
   function replace(data, end) {
     const parts = [];
     let at = 0;
     while (at < end) {
-      let next = end, hit;
+      let next = end, hit, hitLen = 0;
       for (const pattern of patterns) {
-        const index = data.indexOf(pattern.text, at);
-        if (index >= at && index < next) { next = index; hit = pattern; }
+        if (!pattern.wrapped) {
+          const index = data.indexOf(pattern.text, at);
+          if (index >= at && (index < next || index === next && pattern.text.length > hitLen)) {
+            next = index;
+            hitLen = pattern.text.length;
+            hit = pattern;
+          }
+        } else {
+          const found = findWrapped(data, at, Math.min(end, next + 1), pattern);
+          if (found && (found.index < next || found.index === next && found.length > hitLen)) {
+            next = found.index;
+            hitLen = found.length;
+            hit = pattern;
+          }
+        }
       }
       parts.push(data.subarray(at, next));
       if (!hit) { at = end; break; }
       parts.push(hit.mask);
-      at = next + hit.text.length;
+      at = next + hitLen;
     }
     return { clean: Buffer.concat(parts), rest: data.subarray(at) };
   }

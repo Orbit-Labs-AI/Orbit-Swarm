@@ -102,7 +102,7 @@ function ask(hub, p, step) {
   }
   const rule = policy(hub, p);
   const apart = new Set(names.flatMap(name => step.answers[name].apart ?? []));
-  if (!rule.single && (taskId(p.about) || ["open", "hard"].includes(rule.level))) for (const family of rule.authorFamilies) apart.add(family);
+  if (!rule.single && (rule.security || rule.trial || taskId(p.about) || ["open", "hard"].includes(rule.level))) for (const family of rule.authorFamilies) apart.add(family);
   const exclude = [...new Set([...rule.participants, ...p.asked.map(a => a.agent)])];
   const data = { proof: p.id, about: p.about, person: p.person, names, apart: [...apart], exclude, security: !!rule.security,
     kind: person ? "person" : "agent", private: p.sheet.private };
@@ -232,8 +232,18 @@ export function invite(hub, id, assignment) {
 
 export function cancel(hub, id, invite, why, { quiet = false } = {}) {
   const p = fetch(hub, id);
-  if (p.ended != null || !p.asked.some(a => a.invite === invite && !a.void)) return;
-  saveInvitations(hub, p.id, p.asked.map(a => a.invite === invite ? { ...a, void: why } : a));
+  const target = p.asked.find(a => a.invite === invite && !a.void);
+  if (p.ended != null || !target) return;
+  const asked = p.asked.map(a => a.invite === invite ? { ...a, void: why } : a);
+  saveInvitations(hub, p.id, asked);
+  if (target.done?.length) {
+    const stillActive = name => asked.some(a => !a.void && a.agent === target.agent && (a.how ?? "agent") === (target.how ?? "agent") && a.done?.includes(name));
+    for (const v of answers(hub, p)) {
+      if (v.void || v.took || v.by !== target.agent || v.how !== (target.how ?? "agent")) continue;
+      if (!target.done.includes(v.name) || stillActive(v.name)) continue;
+      hub.tables.verdict.set(v.id, { void: why });
+    }
+  }
   if (!quiet) decide(hub, id);
 }
 

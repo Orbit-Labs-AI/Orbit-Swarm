@@ -2,8 +2,8 @@ import { record } from "../../core/guard.mjs";
 import { may, through, zones } from "../../core/rights.mjs";
 import { actions, follow, installType, outputs, previewFile, recordHeld, screenSubmission } from "./approval.mjs";
 import { allow, collect, label, resolve } from "./pack.mjs";
-import { digest, list, registry, unread } from "./registry.mjs";
-import { proposals } from "./storage.mjs";
+import { digest, list, registry, syncProgram, unread } from "./registry.mjs";
+import { paired, proposals } from "./storage.mjs";
 import { page } from "../../core/answer.mjs";
 import { clock } from "../../core/text.mjs";
 import { draw } from "./draw.mjs";
@@ -238,6 +238,7 @@ export const on = {
   "type.added": { at: () => "each", run: hub => reportAside(hub) }
 };
 export const start = hub => {
+  if (paired(hub)) hub.care("type.program", ["lead"], () => syncProgram(hub));
   for (const row of proposals(hub)) hub.tx(() => follow(hub, row));
   reportAside(hub);
 };

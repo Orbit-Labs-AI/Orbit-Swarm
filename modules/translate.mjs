@@ -9,7 +9,7 @@ const PAGES = new Set(["boot", "patch", "zone", "zones", "task", "tasks", "sessi
   "run", "runs", "pull", "pulls", "event", "log", "trouble", "troubles", "notice", "notices"]);
 const FIELDS = new Set(["boardTitle", "boardDescription", "title", "goal", "why", "note", "done", "said", "result", "reason", "subject", "effect", "next", "what", "label", "text", "lead",
   "do", "expect", "otherwise"]);
-const SKIP = new Set(["messages", "message", "words", "points", "updates", "answer", "notes", "detail", "preview", "historyRaw", "translations"]);
+const SKIP = new Set(["messages", "message", "words", "points", "updates", "answer", "notes", "detail", "preview", "historyRaw", "translations", "repair"]);
 // The owner's own models may read internal descriptions. Credentials, accounts, host information and spending never enter a prompt.
 const prose = text => text && text.length <= 1400 && (HAN.test(text) || /[a-z]{2}/i.test(text))
   && !/^(?:[A-Z\d_]+|[\w-]+\.[\w.-]+|\S+[-_]\S+|[a-z]+[A-Z]\w*|[a-z\d]{7,64}:[^ ]+)$/.test(text)

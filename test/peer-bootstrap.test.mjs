@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { test } from "node:test";
 import { digest as guardDigest } from "../modules/guard/common.mjs";
+import { registry } from "../modules/type/registry.mjs";
 import { activeSet } from "../modules/guard/sets.mjs";
 import { local } from "../core/rights.mjs";
 
@@ -61,6 +62,9 @@ function simulate010Builtins(hub) {
     }
     store.run("UPDATE head SET n=?, sum=?, at=? WHERE name='*1'", lastN, lastSum, lastAt);
   });
+
+  // Simulated 0.1.0 binary does not ship 0.1.1-only notice/access-reply in its program catalogue
+  registry(hub).boards.get("notice")?.program.delete("access-reply");
 
   // Refresh active guard cache so it starts warm with the simulated 0.1.0 ruleset
   activeSet(hub);

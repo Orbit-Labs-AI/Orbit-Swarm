@@ -1,3 +1,4 @@
+import acpHarnesses from "../harness/acp.json" with { type: "json" };
 import models from "../harness/models.json" with { type: "json" };
 import { stripVTControlCharacters } from "node:util";
 import { SOCKET } from "../core/paths.mjs";
@@ -42,7 +43,10 @@ const labels = {
   design: ["Designer","设计师"], docs: ["Writer","撰写者"], research: ["Researcher","研究者"], fix: ["Fixer","修复者"]
 };
 const label = (m, name) => labels[name]?.[+(m.lang === "zh")] ?? name;
-const harness = { claude: "Claude Code", codex: "Codex", pi: "Pi", agy: "Antigravity", play: "Play" };
+const harness = {
+  claude: "Claude Code", codex: "Codex", pi: "Pi", play: "Play",
+  ...Object.fromEntries(acpHarnesses.map(({ id, name }) => [id, name]))
+};
 
 const clean = s => stripVTControlCharacters(String(s ?? "")).replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]+/g, " ").trim();
 export const sanitizeTerminalText = input => clean(input).replace(/\s+/g, " ");

@@ -29,6 +29,21 @@ test("F3 mask replaces known secrets via mask.also longest-first and cleans up",
   assert.equal(mask("secret-val"), "secret-val");
 });
 
+test("F3 (#36940 L1) mask.also redacts base64, base64url, and hex forms and releases them cleanly", t => {
+  t.after(() => mask.clear());
+  const customKey = "M4K3Y_9f8e7d6c5b4a3210ZzYyXx";
+  const raw = Buffer.from(customKey);
+  const b64 = raw.toString("base64");
+  const b64url = raw.toString("base64url");
+  const hex = raw.toString("hex");
+  const un = mask.also("CUSTOM", customKey);
+  assert.equal(mask(`raw=${customKey} b64=${b64} url=${b64url} hex=${hex} HEX=${hex.toUpperCase()}`),
+    "raw=<secret CUSTOM> b64=<secret CUSTOM> url=<secret CUSTOM> hex=<secret CUSTOM> HEX=<secret CUSTOM>");
+  un();
+  assert.equal(mask(b64), b64);
+  assert.equal(mask(hex), hex);
+});
+
 test("F3 releasing one registration does not unmask a value still held by another", t => {
   t.after(() => mask.clear());
   const value = "private shared sample";

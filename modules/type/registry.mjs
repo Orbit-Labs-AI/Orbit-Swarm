@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fields, fill, object, own, refuse } from "./fields.mjs";
-import { allocate, current, dependencies, leading, insert, readEvidence, refOf, scopes } from "./storage.mjs";
+import { allocate, current, dependencies, leading, paired, insert, readEvidence, refOf, scopes } from "./storage.mjs";
 import { play } from "./try.mjs";
 import { declaration, expressions, merge, take } from "./options.mjs";
 
@@ -101,51 +101,126 @@ function orderedBoards(boards) {
   return out;
 }
 
+const programSync = new WeakMap();
+const NOOP = Symbol("type.program.noop");
+
+function storedType(hub, boardName, id) {
+  const depRow = current(hub, boardName, "", id);
+  if (!depRow) return undefined;
+  const dep = restoreType(hub, depRow, undefined, new Set());
+  return dep.aside ? undefined : dep;
+}
+
+function inspectProgram(hub, type, lookup) {
+  const row = current(hub, type.board, "", type.id);
+  const parent = type.parent ? (storedType(hub, type.board, type.parent.id) ?? type.parent) : undefined;
+  if (!row) return { action: "add", row, parent };
+  if (row.by !== "program") return { action: "clash", row, parent };
+  let storedBody = null, storedDeps = [];
+  try { storedBody = JSON.parse(row.body); } catch {}
+  try { storedDeps = JSON.parse(row.dependencies ?? "[]"); } catch {}
+  const defChanged = !storedBody || canonical(definitionOf(storedBody)) !== canonical(definitionOf(type.body));
+  const baseChanged = Boolean(parent && (row.parentDigest !== parent.digest || row.based !== parent.v));
+  const depChanged = dependencies(type).some(d => {
+    const dep = lookup(d.board, d.name);
+    const cur = Array.isArray(storedDeps) && storedDeps.find(x => x.board === d.board && x.name === d.name);
+    return Boolean(dep && (!cur || cur.digest !== dep.digest || cur.pin !== (":" + dep.id + "@" + dep.v)));
+  });
+  return { action: defChanged || baseChanged || depChanged ? "upgrade" : "same", row, parent };
+}
+
+export function needsProgramSync(hub) {
+  const store = registry(hub);
+  if (!store.ready || !hub.tables?.type) return false;
+  const lookup = (boardName, id) => storedType(hub, boardName, id) ?? store.boards.get(boardName)?.program.get(id);
+  for (const conf of orderedBoards(store.boards)) for (const type of conf.program.values()) {
+    if (inspectProgram(hub, type, lookup).action !== "same") return true;
+  }
+  return false;
+}
+
+function writeProgramTypes(hub) {
+  const store = registry(hub);
+  const hadStored = Boolean(hub.store.value("SELECT 1 FROM type LIMIT 1"));
+  const lookup = (boardName, id) => storedType(hub, boardName, id) ?? store.boards.get(boardName)?.program.get(id);
+  let changed = false;
+  for (const conf of orderedBoards(store.boards)) for (const type of conf.program.values()) {
+    const { action, row, parent } = inspectProgram(hub, type, lookup);
+    if (action === "same") continue;
+    if (action === "clash") refuse("program type conflicts with " + type.id, "clash");
+    if (action === "add") {
+      const body = hadStored ? compatCases(type.body) : type.body;
+      const staleBase = Boolean(parent && (parent.digest !== type.parent?.digest || parent.v !== type.parent?.v));
+      const staleDep = dependencies(type).some(d => {
+        const dep = lookup(d.board, d.name);
+        return dep && (dep.digest !== d.digest || (":" + dep.id + "@" + dep.v) !== d.pin);
+      });
+      const built = body !== type.body || staleBase || staleDep ? build(hub, body, parent, { program: true, lookup }) : type;
+      insert(hub, built, { state: "valid", origin: "program" });
+      changed = true;
+    } else {
+      const v = allocate(hub, type.board, "", type.id);
+      const built = build(hub, compatCases(type.body), parent, { program: true, v, lookup });
+      insert(hub, built, { state: "valid", prior: row.version, origin: "program" });
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+function canSyncProgram(hub) {
+  return Boolean(
+    registry(hub).ready && hub.tables?.type && hub.ledger && hub.live?.helm
+    && !hub.store.readOnly && !hub.closing && !hub.live.restarting && !hub.live.successor
+    && !hub.ledger.picture?.dirty && hub.ledger.seq(hub.ledger.seed) > 0 && leading(hub)
+  );
+}
+
+// On a paired cluster, only the confirmed leader writes built-in program type additions/upgrades,
+// always through helm.propose so every peer applies the same *1 group line and timestamps.
+export function syncProgram(hub) {
+  if (!canSyncProgram(hub) || !needsProgramSync(hub)) return;
+  let state = programSync.get(hub);
+  if (!state) programSync.set(hub, state = { running: false, tries: 0 });
+  if (state.running) return;
+  hub.later("type.program", 0, async () => {
+    if (state.running || !canSyncProgram(hub) || !needsProgramSync(hub)) return;
+    state.running = true;
+    try {
+      await hub.live.helm.propose(() => {
+        if (!writeProgramTypes(hub)) throw NOOP;
+      });
+      state.tries = 0;
+    } catch (error) {
+      if (error === NOOP || hub.closing) {
+        state.tries = 0;
+        return;
+      }
+      if (error.name === "AbortError" || error.code === "away" || error.code === "maybe" || error.errcode === 5) {
+        if (canSyncProgram(hub) && needsProgramSync(hub)) {
+          const wait = Math.min(5000, 250 * 2 ** Math.min(4, state.tries++));
+          hub.later("type.program", wait, () => syncProgram(hub));
+        }
+        return;
+      }
+      hub.fault("upgrading program types", error);
+    } finally {
+      state.running = false;
+    }
+  });
+}
+
 export function ready(hub) {
   const store = registry(hub);
   for (const name of store.boards.keys()) configure(hub, name);
   if (!hub.tables?.type) return;
-  if (leading(hub) && !hub.store.readOnly) hub.tx(() => {
-    const storedFor = (boardName, id) => {
-      const depRow = current(hub, boardName, "", id);
-      if (!depRow) return undefined;
-      const dep = restoreType(hub, depRow, undefined, new Set());
-      return dep.aside ? undefined : dep;
-    };
-    const lookup = (boardName, id) => storedFor(boardName, id) ?? store.boards.get(boardName)?.program.get(id);
-    for (const conf of orderedBoards(store.boards)) for (const type of conf.program.values()) {
-      const row = current(hub, type.board, "", type.id);
-      const parent = type.parent ? (storedFor(type.board, type.parent.id) ?? type.parent) : undefined;
-      if (!row) {
-        const staleBase = Boolean(parent && (parent.digest !== type.parent?.digest || parent.v !== type.parent?.v));
-        const staleDep = dependencies(type).some(d => {
-          const dep = lookup(d.board, d.name);
-          return dep && (dep.digest !== d.digest || (":" + dep.id + "@" + dep.v) !== d.pin);
-        });
-        const built = staleBase || staleDep ? build(hub, type.body, parent, { program: true, lookup }) : type;
-        insert(hub, built, { state: "valid", origin: "program" });
-      } else if (row.by !== "program") {
-        refuse("program type conflicts with " + type.id, "clash");
-      } else {
-        let storedBody = null, storedDeps = [];
-        try { storedBody = JSON.parse(row.body); } catch {}
-        try { storedDeps = JSON.parse(row.dependencies ?? "[]"); } catch {}
-        const defChanged = !storedBody || canonical(definitionOf(storedBody)) !== canonical(definitionOf(type.body));
-        const baseChanged = Boolean(parent && (row.parentDigest !== parent.digest || row.based !== parent.v));
-        const depChanged = dependencies(type).some(d => {
-          const dep = lookup(d.board, d.name);
-          const cur = Array.isArray(storedDeps) && storedDeps.find(x => x.board === d.board && x.name === d.name);
-          return Boolean(dep && (!cur || cur.digest !== dep.digest || cur.pin !== (":" + dep.id + "@" + dep.v)));
-        });
-        if (defChanged || baseChanged || depChanged) {
-          const v = allocate(hub, type.board, "", type.id);
-          const built = build(hub, compatCases(type.body), parent, { program: true, v, lookup });
-          insert(hub, built, { state: "valid", prior: row.version, origin: "program" });
-        }
-      }
-    }
-  });
+  if (!hub.store.readOnly && leading(hub) && (!paired(hub) || hub.store.inTransaction)) {
+    hub.tx(() => writeProgramTypes(hub));
+  }
   store.ready = true;
+  if (!hub.store.readOnly && paired(hub) && !hub.store.inTransaction && hub.ledger && hub.live?.helm) {
+    syncProgram(hub);
+  }
 }
 
 function freeze(x) {

@@ -1,0 +1,3767 @@
+{
+  "schemaVersion": 1,
+  "packageVersion": "0.1.0",
+  "protocol": "1.1",
+  "releaseTarget": "0.1.1-rc.1",
+  "layers": [
+    {
+      "id": "kernel",
+      "title": {
+        "en": "Kernel, Storage & Cluster",
+        "zh": "内核、存储与集群"
+      },
+      "summary": {
+        "en": "Single-file SQLite hub, supervised keeper, content-addressed objects, replicated ledger, quorum election, scoped access, and custom schema extensions.",
+        "zh": "单文件 SQLite 调度服务、守护进程、内容寻址对象库、多机账本复制、多数派选举、分层权限与自定义类型扩展。"
+      },
+      "categories": [
+        {
+          "id": "kernel-runtime",
+          "en": "Kernel & Runtime",
+          "zh": "内核与运行时"
+        },
+        {
+          "id": "storage-durability",
+          "en": "Storage & Durability",
+          "zh": "存储与持久性"
+        },
+        {
+          "id": "cluster-replication",
+          "en": "Cluster & Replication",
+          "zh": "集群与复制"
+        },
+        {
+          "id": "identity-access",
+          "en": "Identity & Access",
+          "zh": "身份与权限"
+        },
+        {
+          "id": "extensibility-schema",
+          "en": "Extensibility & Schema",
+          "zh": "扩展与类型"
+        }
+      ]
+    },
+    {
+      "id": "boards",
+      "title": {
+        "en": "Boards: Messages, Tasks, Library & Team",
+        "zh": "看板：消息、任务、资料库与团队"
+      },
+      "summary": {
+        "en": "Structured collaboration boards for directed threads, dependency-enforced tasks, versioned knowledge kits, agent posts, and human attention queues.",
+        "zh": "围绕定向消息、依赖驱动的任务状态机、版本化资料库、Agent 岗位与人工待办队列构建的协作看板。"
+      },
+      "categories": [
+        {
+          "id": "messages",
+          "en": "Messages",
+          "zh": "消息"
+        },
+        {
+          "id": "tasks",
+          "en": "Tasks",
+          "zh": "任务"
+        },
+        {
+          "id": "library",
+          "en": "Library",
+          "zh": "资料库"
+        },
+        {
+          "id": "team",
+          "en": "Team",
+          "zh": "团队"
+        }
+      ]
+    },
+    {
+      "id": "execution",
+      "title": {
+        "en": "Execution: Harnesses, Walls, Checks, Repo & Runs",
+        "zh": "执行：Harness、隔离墙、检查、代码库与运行"
+      },
+      "summary": {
+        "en": "Isolated coding-agent execution across built-in and ACP harnesses, OS sandbox walls, leased resources, independent proof checks, and batched Git landing.",
+        "zh": "面向内置与 ACP Harness 的隔离执行、操作系统沙箱隔离墙、资源租约、独立检查证明与批量 Git 合入主线。"
+      },
+      "categories": [
+        {
+          "id": "harnesses-sessions",
+          "en": "Harnesses & Sessions",
+          "zh": "Harness 与会话"
+        },
+        {
+          "id": "walls-env",
+          "en": "Walls & Environment",
+          "zh": "隔离墙与环境"
+        },
+        {
+          "id": "resources-quotas",
+          "en": "Resources & Quotas",
+          "zh": "资源与额度"
+        },
+        {
+          "id": "checks-verification",
+          "en": "Checks & Verification",
+          "zh": "检查与验证"
+        },
+        {
+          "id": "repo-landing",
+          "en": "Repositories & Landing",
+          "zh": "代码库与合入主线"
+        },
+        {
+          "id": "runs",
+          "en": "Runs",
+          "zh": "运行"
+        }
+      ]
+    },
+    {
+      "id": "operations",
+      "title": {
+        "en": "Operations: Web UI, Sky, Mobile, Security, Telemetry & Updates",
+        "zh": "运维：Web 界面、星空、移动端、安全、遥测与更新"
+      },
+      "summary": {
+        "en": "Browser workbench, Sky topology replay, unified CLI/HTTP/MCP APIs, PWA mobile pairing, prompt-injection guards, trouble recovery, analytics, and signed updates.",
+        "zh": "Web 工作台、星空拓扑与历史回放、统一 CLI/HTTP/MCP 接口、PWA 移动端配对、注入防护、故障自愈、统计分析与签名更新。"
+      },
+      "categories": [
+        {
+          "id": "web-sky",
+          "en": "Web UI & Sky",
+          "zh": "Web 界面与星空"
+        },
+        {
+          "id": "cli-http-mcp",
+          "en": "CLI, HTTP & MCP",
+          "zh": "CLI、HTTP 与 MCP"
+        },
+        {
+          "id": "mobile-offline",
+          "en": "Mobile & Offline",
+          "zh": "移动端与离线"
+        },
+        {
+          "id": "security-guard",
+          "en": "Security & Guard",
+          "zh": "安全与防护"
+        },
+        {
+          "id": "trouble-telemetry",
+          "en": "Troubleshoot & Telemetry",
+          "zh": "故障与遥测"
+        },
+        {
+          "id": "updates-packaging",
+          "en": "Updates & Packaging",
+          "zh": "更新与打包"
+        }
+      ]
+    }
+  ],
+  "harnesses": [
+    {
+      "id": "claude",
+      "kind": "built-in",
+      "program": "claude",
+      "role": {
+        "en": "Claude Code native adapter",
+        "zh": "Claude Code 原生适配器"
+      }
+    },
+    {
+      "id": "codex",
+      "kind": "built-in",
+      "program": "codex",
+      "role": {
+        "en": "Codex native adapter",
+        "zh": "Codex 原生适配器"
+      }
+    },
+    {
+      "id": "pi",
+      "kind": "built-in",
+      "program": "pi",
+      "role": {
+        "en": "Pi native adapter (installable via swarm pi)",
+        "zh": "Pi 原生适配器（可通过 swarm pi 安装）"
+      }
+    },
+    {
+      "id": "play",
+      "kind": "built-in",
+      "program": "built-in",
+      "role": {
+        "en": "Deterministic scripted harness for demos and tests",
+        "zh": "用于演示与测试的确定性模拟 Harness"
+      }
+    },
+    {
+      "id": "agy",
+      "kind": "acp",
+      "program": "agy",
+      "role": {
+        "en": "Antigravity ACP adapter",
+        "zh": "Antigravity ACP 适配器"
+      }
+    },
+    {
+      "id": "opencode",
+      "kind": "acp",
+      "program": "opencode",
+      "role": {
+        "en": "OpenCode ACP adapter",
+        "zh": "OpenCode ACP 适配器"
+      }
+    },
+    {
+      "id": "dsh",
+      "kind": "acp",
+      "program": "dsh",
+      "role": {
+        "en": "DeepSeek Harness ACP adapter",
+        "zh": "DeepSeek Harness ACP 适配器"
+      }
+    },
+    {
+      "id": "goose",
+      "kind": "acp",
+      "program": "goose",
+      "role": {
+        "en": "goose ACP adapter",
+        "zh": "goose ACP 适配器"
+      }
+    },
+    {
+      "id": "qwen",
+      "kind": "acp",
+      "program": "qwen",
+      "role": {
+        "en": "Qwen Code ACP adapter",
+        "zh": "Qwen Code ACP 适配器"
+      }
+    },
+    {
+      "id": "kimi",
+      "kind": "acp",
+      "program": "kimi",
+      "role": {
+        "en": "Kimi ACP adapter",
+        "zh": "Kimi ACP 适配器"
+      }
+    },
+    {
+      "id": "copilot",
+      "kind": "acp",
+      "program": "copilot",
+      "role": {
+        "en": "GitHub Copilot CLI ACP adapter",
+        "zh": "GitHub Copilot CLI ACP 适配器"
+      }
+    }
+  ],
+  "features": [
+    {
+      "id": "KRN-01",
+      "layer": "kernel",
+      "category": "kernel-runtime",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "SQLite Hub & Atomic Write Pipeline",
+        "zh": "SQLite 调度服务与原子写入管道"
+      },
+      "summary": {
+        "en": "Single SQLite writer owning state, events, reactions, due timers, background jobs, and replayable command results inside one transaction.",
+        "zh": "单一 SQLite 写入连接在同一事务内提交状态变更、事件、触发反应、定时任务、后台作业与可重放的命令结果。"
+      },
+      "surface": [
+        "Internal",
+        "CLI"
+      ],
+      "modules": [],
+      "coreTables": [
+        "event",
+        "group_setting",
+        "job",
+        "made",
+        "reader",
+        "setting"
+      ],
+      "commands": [],
+      "http": [],
+      "primary": [
+        "core/store.mjs",
+        "core/hub.mjs",
+        "--once KEY"
+      ],
+      "guarantees": {
+        "en": "WAL capped at 8 MiB; 64 MiB disk reserve; idempotent writes via --once keys; no split DB/queue/cache state.",
+        "zh": "WAL 上限 8 MiB；预留 64 MiB 磁盘应急空间；--once 键防止重复写入；无数据库、队列与缓存分裂状态。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/01-structure.md",
+          "label": {
+            "en": "Structure",
+            "zh": "结构"
+          }
+        },
+        {
+          "path": "docs/modules.md",
+          "label": {
+            "en": "Modules",
+            "zh": "模块参考"
+          }
+        }
+      ]
+    },
+    {
+      "id": "KRN-02",
+      "layer": "kernel",
+      "category": "kernel-runtime",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Keeper Supervisor & Crash Recovery",
+        "zh": "Keeper 守护与崩溃恢复"
+      },
+      "summary": {
+        "en": "Long-lived keeper process that supervises the hub, starts OS login/boot services, rotates logs, detects sleep jumps, and serves a fallback page on failure.",
+        "zh": "常驻守护进程负责拉起并监控调度服务、注册系统自启服务、轮转日志、识别休眠时钟跳跃，并在故障时提供应急诊断页。"
+      },
+      "surface": [
+        "CLI",
+        "Host"
+      ],
+      "modules": [
+        "surface"
+      ],
+      "coreTables": [],
+      "commands": [
+        "up",
+        "down",
+        "restart",
+        "keep",
+        "service",
+        "doctor"
+      ],
+      "http": [],
+      "primary": [
+        "swarm up",
+        "swarm doctor",
+        "swarm service"
+      ],
+      "guarantees": {
+        "en": "Restarts crashed hub in ~1 s while agents continue writing step logs; read-only fallback page stays accessible when DB fails.",
+        "zh": "调度服务崩溃后约 1 秒自动重启且不中断 Agent 写步骤日志；数据库损坏时仍可打开只读应急诊断页。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/01-structure.md",
+          "label": {
+            "en": "Structure",
+            "zh": "结构"
+          }
+        },
+        {
+          "path": "docs/guide/server.md",
+          "label": {
+            "en": "Server guide",
+            "zh": "服务器教程"
+          }
+        }
+      ]
+    },
+    {
+      "id": "KRN-03",
+      "layer": "kernel",
+      "category": "kernel-runtime",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Module Frame & Live Schema Registry",
+        "zh": "模块框架与实时注册表"
+      },
+      "summary": {
+        "en": "Loads 36 registered modules in explicit dependency order from core/modules.mjs and derives CLI help, HTTP routes, MCP schemas, and reference docs from one declaration.",
+        "zh": "按 core/modules.mjs 依赖顺序加载 36 个注册模块，并从单一声明生成 CLI 帮助、HTTP 路由、MCP 模式与参考文档。"
+      },
+      "surface": [
+        "Internal",
+        "CLI",
+        "HTTP"
+      ],
+      "modules": [
+        "surface"
+      ],
+      "coreTables": [],
+      "commands": [
+        "help",
+        "version",
+        "setting.list"
+      ],
+      "http": [
+        "GET /api/table?schema=1"
+      ],
+      "primary": [
+        "swarm help",
+        "GET /api/table?schema=1",
+        "core/frame.mjs"
+      ],
+      "guarantees": {
+        "en": "Zero drift between runtime validation, CLI usage, HTTP endpoints, and generated docs via --check verification.",
+        "zh": "运行时校验、CLI 用法、HTTP 端点与生成文档同源，并由 --check 自动核验。"
+      },
+      "docs": [
+        {
+          "path": "guide/module.md",
+          "label": {
+            "en": "Writing a module",
+            "zh": "编写模块"
+          }
+        },
+        {
+          "path": "docs/modules.md",
+          "label": {
+            "en": "Modules",
+            "zh": "模块参考"
+          }
+        }
+      ]
+    },
+    {
+      "id": "KRN-04",
+      "layer": "kernel",
+      "category": "kernel-runtime",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Event Log & Causal Traces",
+        "zh": "事件日志与因果追踪"
+      },
+      "summary": {
+        "en": "Append-only operational event stream linking messages, sessions, zones, and proof outcomes with custom annotations.",
+        "zh": "只追加的操作事件流，串联消息、会话、分区与测试证明的因果链路，并支持写入人工或脚本备注。"
+      },
+      "surface": [
+        "CLI",
+        "HTTP"
+      ],
+      "modules": [
+        "log"
+      ],
+      "coreTables": [],
+      "commands": [
+        "log.list",
+        "log.show",
+        "log.trace",
+        "log.note"
+      ],
+      "http": [],
+      "primary": [
+        "swarm log list",
+        "swarm log trace",
+        "swarm log note"
+      ],
+      "guarantees": {
+        "en": "Every command write and event share one SQLite sequence number; trace queries obey caller zone visibility.",
+        "zh": "命令写入与对应事件共享同一 SQLite 序号；追踪查询严格遵循调用者分区可见范围。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/01-structure.md",
+          "label": {
+            "en": "Structure",
+            "zh": "结构"
+          }
+        },
+        {
+          "path": "docs/commands.md",
+          "label": {
+            "en": "Commands",
+            "zh": "命令参考"
+          }
+        }
+      ]
+    },
+    {
+      "id": "KRN-05",
+      "layer": "kernel",
+      "category": "kernel-runtime",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Content-Addressed Object Store",
+        "zh": "内容寻址对象库"
+      },
+      "summary": {
+        "en": "Deduplicates file blobs by SHA-256 digest with inline storage up to 64 KiB, zstd compression, 8 MiB chunks, and pinned garbage collection.",
+        "zh": "按 SHA-256 摘要对文件内容去重，64 KiB 以内内联存储，支持 zstd 压缩、8 MiB 分块与引用计数回收。"
+      },
+      "surface": [
+        "HTTP",
+        "Internal"
+      ],
+      "modules": [],
+      "coreTables": [
+        "object",
+        "part",
+        "pin"
+      ],
+      "commands": [],
+      "http": [
+        "HEAD /object/DIGEST",
+        "PUT /object/DIGEST",
+        "PATCH /object/DIGEST",
+        "GET /file/REF"
+      ],
+      "primary": [
+        "PUT /object/DIGEST",
+        "GET /file/REF",
+        "core/object.mjs"
+      ],
+      "guarantees": {
+        "en": "Resumable chunked uploads verified by SHA-256; pinned digests protected from sweeping and linked to erasure checks.",
+        "zh": "分块断点续传并校验 SHA-256；固定引用的摘要受保护不被清理，并与彻底删除流程联动。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/05-library.md",
+          "label": {
+            "en": "Library",
+            "zh": "资料库"
+          }
+        },
+        {
+          "path": "docs/http.md",
+          "label": {
+            "en": "HTTP API",
+            "zh": "HTTP 参考"
+          }
+        }
+      ]
+    },
+    {
+      "id": "STR-01",
+      "layer": "kernel",
+      "category": "storage-durability",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Encrypted Backups & Snapshots",
+        "zh": "加密备份与一致性快照"
+      },
+      "summary": {
+        "en": "Produces verified SQLite snapshots and SWB1 authenticated-encrypted archives using 32-byte keys with online integrity checks.",
+        "zh": "生成经校验的 SQLite 快照与基于 32 字节密钥认证加密的 SWB1 备份包，并支持在线完整性检查。"
+      },
+      "surface": [
+        "CLI",
+        "Host"
+      ],
+      "modules": [
+        "watch"
+      ],
+      "coreTables": [],
+      "commands": [
+        "server.backup",
+        "server.backups",
+        "server.check"
+      ],
+      "http": [],
+      "primary": [
+        "swarm server backup",
+        "swarm server backups",
+        "swarm server check"
+      ],
+      "guarantees": {
+        "en": "SWB1 header embeds truncated SHA-256 key ID; backup verification catches corrupt pages or missing object blobs before restore.",
+        "zh": "SWB1 文件头记录 8 字节密钥标识；校验步骤可在恢复前识别损坏页与缺失对象。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/08-running-for-months.md",
+          "label": {
+            "en": "Running for months",
+            "zh": "长期运行"
+          }
+        },
+        {
+          "path": "docs/guide/server.md",
+          "label": {
+            "en": "Server guide",
+            "zh": "服务器教程"
+          }
+        }
+      ]
+    },
+    {
+      "id": "STR-02",
+      "layer": "kernel",
+      "category": "storage-durability",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Recovery Drills, Export & Server Migration",
+        "zh": "恢复演练、导出与整机迁移"
+      },
+      "summary": {
+        "en": "Automated restore drills, single-item backup fetch, digest-confirmed handoffs to fresh installs, step-by-step live zone moves, and controlled server retirement.",
+        "zh": "支持自动恢复演练、从已校验备份单条取回、经摘要确认的新机交接、分步迁往对等节点以及受控退役。"
+      },
+      "surface": [
+        "CLI",
+        "Host"
+      ],
+      "modules": [
+        "watch"
+      ],
+      "coreTables": [],
+      "commands": [
+        "server.drill",
+        "server.export",
+        "server.fetch",
+        "server.handoff",
+        "server.inherit",
+        "server.move",
+        "server.rest",
+        "server.retire"
+      ],
+      "http": [],
+      "primary": [
+        "swarm server drill",
+        "swarm server move",
+        "swarm server export"
+      ],
+      "guarantees": {
+        "en": "Handoff and retirement require explicit confirmation digest; rest mode resets crash counters cleanly on exit.",
+        "zh": "交接与退役须确认摘要；维护休眠模式退出时自动重置崩溃计数。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/08-running-for-months.md",
+          "label": {
+            "en": "Running for months",
+            "zh": "长期运行"
+          }
+        },
+        {
+          "path": "docs/guide/server.md",
+          "label": {
+            "en": "Server guide",
+            "zh": "服务器教程"
+          }
+        }
+      ]
+    },
+    {
+      "id": "STR-03",
+      "layer": "kernel",
+      "category": "storage-durability",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Retention, Thinning & Disk Forecasting",
+        "zh": "保留策略、瘦身与容量预测"
+      },
+      "summary": {
+        "en": "Periodic housekeeping that forecasts disk exhaustion over 30-day samples, monitors WAL growth thresholds (256/512 MB), and reports board health.",
+        "zh": "后台巡检基于近 30 天采样预测磁盘耗尽时间，按 256/512 MB 阈值监控 WAL 增长并输出健康状态。"
+      },
+      "surface": [
+        "CLI",
+        "Internal"
+      ],
+      "modules": [
+        "watch"
+      ],
+      "coreTables": [],
+      "commands": [
+        "server.show"
+      ],
+      "http": [],
+      "primary": [
+        "swarm server show",
+        "core/watch-policy.mjs"
+      ],
+      "guarantees": {
+        "en": "Alerts at 20/10/2 GB free-disk marks; never deletes safety records, pending wipes, or pinned objects.",
+        "zh": "在剩余空间 20/10/2 GB 档位告警；绝不清理安全记录、待确认擦除或固定引用对象。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/08-running-for-months.md",
+          "label": {
+            "en": "Running for months",
+            "zh": "长期运行"
+          }
+        }
+      ]
+    },
+    {
+      "id": "STR-04",
+      "layer": "kernel",
+      "category": "storage-durability",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Confirmed Data Erasure",
+        "zh": "可核验的数据擦除"
+      },
+      "summary": {
+        "en": "Coordinates complete deletion across messages, artifacts, tasks, sessions, notices, holds, repo copies, and unreferenced object blobs.",
+        "zh": "统筹消息、资料、任务、会话、通知、拦截记录、代码副本与无引用对象的彻底擦除。"
+      },
+      "surface": [
+        "CLI",
+        "Internal"
+      ],
+      "modules": [
+        "human"
+      ],
+      "coreTables": [],
+      "commands": [
+        "erase",
+        "erase.status"
+      ],
+      "http": [],
+      "primary": [
+        "swarm erase",
+        "swarm erase status"
+      ],
+      "guarantees": {
+        "en": "Pending wipes pause board requests with HTTP 503 until erasure completes across live tables and referenced digests.",
+        "zh": "存在待确认擦除时调度服务以 HTTP 503 暂停对外访问，直至实时表与关联摘要核验清空。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/09-safety-and-privacy.md",
+          "label": {
+            "en": "Safety and privacy",
+            "zh": "安全与隐私"
+          }
+        }
+      ]
+    },
+    {
+      "id": "STR-05",
+      "layer": "kernel",
+      "category": "storage-durability",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Archive Chapters",
+        "zh": "阶段封存与回开"
+      },
+      "summary": {
+        "en": "Seals completed rounds of tasks and history into readable archived chapters with dry-run previews and safe reopen semantics.",
+        "zh": "将已完成的任务与历史封存为可读阶段，支持 --dry 预览与不覆盖新增记录的安全回开。"
+      },
+      "surface": [
+        "CLI",
+        "Web"
+      ],
+      "modules": [
+        "board"
+      ],
+      "coreTables": [],
+      "commands": [
+        "chapter.list",
+        "chapter.close",
+        "chapter.reopen"
+      ],
+      "http": [],
+      "primary": [
+        "swarm chapter list",
+        "swarm chapter close",
+        "swarm chapter reopen"
+      ],
+      "guarantees": {
+        "en": "Closing supports --keep for carried entries; reopening never overwrites records created after sealing.",
+        "zh": "封存支持 --keep 结转条目；回开绝不覆盖封存之后新建的记录。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/08-running-for-months.md",
+          "label": {
+            "en": "Running for months",
+            "zh": "长期运行"
+          }
+        }
+      ]
+    },
+    {
+      "id": "CLU-01",
+      "layer": "kernel",
+      "category": "cluster-replication",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Replicated Ledger & Snapshot Catch-Up",
+        "zh": "多机账本复制与快照追赶"
+      },
+      "summary": {
+        "en": "Replicates ordered ledger entries, causal bookmarks, zone homes, and full snapshot pictures across paired hubs with conflict and gap tracking.",
+        "zh": "在已配对调度服务之间复制有序账本条目、因果书签、分区归属与快照画面，并记录分叉与缺口。"
+      },
+      "surface": [
+        "Internal",
+        "HTTP"
+      ],
+      "modules": [],
+      "coreTables": [
+        "aside",
+        "block",
+        "bookmark",
+        "closed",
+        "closed_at",
+        "closing",
+        "ended",
+        "file_mark",
+        "head",
+        "home",
+        "hub",
+        "ledger",
+        "ledger_local",
+        "ledger_size",
+        "recovery",
+        "returned",
+        "sealing",
+        "stray",
+        "used_block"
+      ],
+      "commands": [],
+      "http": [
+        "GET /api/stream"
+      ],
+      "primary": [
+        "core/ledger.mjs",
+        "core/picture.mjs",
+        "GET /api/stream"
+      ],
+      "guarantees": {
+        "en": "Detects board/generation mismatch and opaque restricted stream positions; snapshot reset reloads authorized views atomically.",
+        "zh": "识别看板与代际不匹配并屏蔽受限流位置；触发重置时重新加载授权快照。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/07-people-and-machines.md",
+          "label": {
+            "en": "People and machines",
+            "zh": "成员与多台机器"
+          }
+        }
+      ]
+    },
+    {
+      "id": "CLU-02",
+      "layer": "kernel",
+      "category": "cluster-replication",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Peer Links, Mutual TLS & Zone Homes",
+        "zh": "节点互联、双向 TLS 与分区归属"
+      },
+      "summary": {
+        "en": "Pairs multiple hubs over pinned mutual TLS, checks protocol and clock drift, tracks lagging peers, and moves zone write authority between machines.",
+        "zh": "通过证书固定的双向 TLS 连接多台调度服务，协商协议与时钟偏差，监控落后节点并迁移分区写入归属。"
+      },
+      "surface": [
+        "CLI",
+        "HTTP",
+        "Internal"
+      ],
+      "modules": [
+        "peer"
+      ],
+      "coreTables": [],
+      "commands": [
+        "link.init",
+        "link.add",
+        "link.check",
+        "link.cut",
+        "link.rename",
+        "link.show",
+        "zone.move",
+        "lead.take"
+      ],
+      "http": [],
+      "primary": [
+        "swarm link init",
+        "swarm link add",
+        "swarm zone move"
+      ],
+      "guarantees": {
+        "en": "Warns at 2 s clock skew and blocks linking at 60 s skew; rejects incompatible major protocol versions explicitly.",
+        "zh": "时钟偏差 2 秒告警、60 秒拒绝互联；主协议版本不兼容时直接拒连并提示升级。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/07-people-and-machines.md",
+          "label": {
+            "en": "People and machines",
+            "zh": "成员与多台机器"
+          }
+        }
+      ]
+    },
+    {
+      "id": "CLU-03",
+      "layer": "kernel",
+      "category": "cluster-replication",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Leader Election & Quorum Consensus",
+        "zh": "主节点选举与多数派共识"
+      },
+      "summary": {
+        "en": "Term-based election supporting named lead, automatic quorum election, or scheduled turns, with witness nodes and fork detection.",
+        "zh": "基于任期的领导机制，支持指定主节点、多数派自动选举或定时轮换，含见证节点与分叉检测。"
+      },
+      "surface": [
+        "CLI",
+        "Internal"
+      ],
+      "modules": [
+        "lead"
+      ],
+      "coreTables": [
+        "sealed"
+      ],
+      "commands": [
+        "lead.show",
+        "lead.mode",
+        "lead.vote",
+        "lead.pass"
+      ],
+      "http": [],
+      "primary": [
+        "swarm lead show",
+        "swarm lead mode",
+        "swarm lead pass"
+      ],
+      "guarantees": {
+        "en": "Single voter membership change per slot; contacts older than 8 s expire; conflicting term entries raise fork fault.",
+        "zh": "每个槽位仅变更一名投票成员；心跳超过 8 秒判定失联；同任期冲突立即触发分叉故障。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/07-people-and-machines.md",
+          "label": {
+            "en": "People and machines",
+            "zh": "成员与多台机器"
+          }
+        }
+      ]
+    },
+    {
+      "id": "CLU-04",
+      "layer": "kernel",
+      "category": "cluster-replication",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Enrolled Member Nodes & Outbox",
+        "zh": "成员节点登记与离线发件箱"
+      },
+      "summary": {
+        "en": "Tracks enrolled member node identities, leased access windows, queued cross-node outbox entries, and staged shelf answers.",
+        "zh": "维护已登记成员节点身份、有时限的访问窗口、跨节点离线发件箱以及暂存回执。"
+      },
+      "surface": [
+        "Internal"
+      ],
+      "modules": [
+        "node"
+      ],
+      "coreTables": [],
+      "commands": [],
+      "http": [],
+      "primary": [
+        "modules/node.mjs",
+        "core/leaving.mjs"
+      ],
+      "guarantees": {
+        "en": "Outbox rows survive reconnects and preserve clean disconnect/revocation semantics for departed devices.",
+        "zh": "发件箱条目在断线重连后保留，设备离线或撤销时保持干净的退出与撤销语义。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/07-people-and-machines.md",
+          "label": {
+            "en": "People and machines",
+            "zh": "成员与多台机器"
+          }
+        },
+        {
+          "path": "docs/modules.md",
+          "label": {
+            "en": "Modules",
+            "zh": "模块参考"
+          }
+        }
+      ]
+    },
+    {
+      "id": "IAM-01",
+      "layer": "kernel",
+      "category": "identity-access",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Members, Devices & Invitations",
+        "zh": "成员、设备与一次性邀请"
+      },
+      "summary": {
+        "en": "Onboards human collaborators via one-time invites bound to device keys, manages zone grants, supports role handover, and revokes access immediately.",
+        "zh": "通过绑定设备密钥的一次性邀请接入成员，管理分区授权、身份交接与即时吊销。"
+      },
+      "surface": [
+        "CLI",
+        "Web",
+        "HTTP"
+      ],
+      "modules": [
+        "member",
+        "human"
+      ],
+      "coreTables": [],
+      "commands": [
+        "member.invite",
+        "member.invites",
+        "member.list",
+        "member.show",
+        "member.who",
+        "member.allow",
+        "member.deny",
+        "member.grant",
+        "member.cut",
+        "member.access",
+        "member.request",
+        "member.hand"
+      ],
+      "http": [],
+      "primary": [
+        "swarm member invite",
+        "swarm member grant",
+        "swarm member cut"
+      ],
+      "guarantees": {
+        "en": "One-time invite tokens bind device keys; revoking a member closes active windows and halts their access immediately.",
+        "zh": "一次性邀请码绑定设备密钥；移除成员立即关闭其活动访问窗口并终止权限。"
+      },
+      "docs": [
+        {
+          "path": "docs/guide/invite.md",
+          "label": {
+            "en": "Invite guide",
+            "zh": "邀请教程"
+          }
+        },
+        {
+          "path": "docs/wiki/07-people-and-machines.md",
+          "label": {
+            "en": "People and machines",
+            "zh": "成员与多台机器"
+          }
+        }
+      ]
+    },
+    {
+      "id": "IAM-02",
+      "layer": "kernel",
+      "category": "identity-access",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Scoped Rights, Doors & Guest View",
+        "zh": "分层权限、入口与访客视图"
+      },
+      "summary": {
+        "en": "Enforces a six-level permission model (none, see, say, work, lead, admin) uniformly across CLI, Unix socket, HTTP, MCP, web, and optional public read-only view.",
+        "zh": "在 CLI、Unix 套接字、HTTP、MCP、Web 与可选公开只读视图上统一执行六级权限模型（none/see/say/work/lead/admin）。"
+      },
+      "surface": [
+        "CLI",
+        "HTTP",
+        "MCP",
+        "Web",
+        "Internal"
+      ],
+      "modules": [
+        "member"
+      ],
+      "coreTables": [],
+      "commands": [
+        "public.on",
+        "public.off",
+        "public.show"
+      ],
+      "http": [],
+      "primary": [
+        "swarm public on",
+        "swarm public show",
+        "core/rights.mjs"
+      ],
+      "guarantees": {
+        "en": "Unauthorized reads return 403/404 parity without leaking existence; admin --as applies to reads only, never writes.",
+        "zh": "无权资源与不存在资源返回一致错误避免探测；管理用 --as 仅限读取，绝不用于写入。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/07-people-and-machines.md",
+          "label": {
+            "en": "People and machines",
+            "zh": "成员与多台机器"
+          }
+        },
+        {
+          "path": "docs/wiki/09-safety-and-privacy.md",
+          "label": {
+            "en": "Safety and privacy",
+            "zh": "安全与隐私"
+          }
+        }
+      ]
+    },
+    {
+      "id": "IAM-03",
+      "layer": "kernel",
+      "category": "identity-access",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Multi-Zone Isolation & Vault Scopes",
+        "zh": "多分区隔离与独立资料库"
+      },
+      "summary": {
+        "en": "Partitions projects into isolated zones with health rollups, tree shapes, isolation previews, and standalone non-assignable knowledge vaults.",
+        "zh": "将项目划分为隔离分区，提供健康汇总、树形结构、隔离预览以及不可派发任务的独立资料库。"
+      },
+      "surface": [
+        "CLI",
+        "Web"
+      ],
+      "modules": [
+        "zone"
+      ],
+      "coreTables": [],
+      "commands": [
+        "zone.open",
+        "zone.close",
+        "zone.list",
+        "zone.set",
+        "zone.shape",
+        "zone.health",
+        "vault.open",
+        "vault.set"
+      ],
+      "http": [],
+      "primary": [
+        "swarm zone open",
+        "swarm zone health",
+        "swarm vault open"
+      ],
+      "guarantees": {
+        "en": "Standalone vaults enforce allowed types, MB quotas, and thinning age; they can never receive task assignments.",
+        "zh": "独立资料库限制允许类型、MB 配额与清理周期，且绝不作为任务派发目标。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/07-people-and-machines.md",
+          "label": {
+            "en": "People and machines",
+            "zh": "成员与多台机器"
+          }
+        }
+      ]
+    },
+    {
+      "id": "IAM-04",
+      "layer": "kernel",
+      "category": "identity-access",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Scoped Secrets Registry",
+        "zh": "受控密钥登记表"
+      },
+      "summary": {
+        "en": "Registers owner-approved named secret grants scoped strictly to reviewed checks and verified commits.",
+        "zh": "登记经所有者批准的具名密钥授权，严格限定于已审核检查与可信提交。"
+      },
+      "surface": [
+        "CLI",
+        "Internal"
+      ],
+      "modules": [
+        "member"
+      ],
+      "coreTables": [],
+      "commands": [
+        "secret.allow",
+        "secret.deny",
+        "secret.list"
+      ],
+      "http": [],
+      "primary": [
+        "swarm secret allow",
+        "swarm secret list",
+        "swarm secret deny"
+      ],
+      "guarantees": {
+        "en": "Secrets stay outside repo/prompts/logs and are withheld from shared, non-owner, or unreviewed check runs.",
+        "zh": "密钥不进入代码库、提示词与日志，且不对共享、非所有者或未审核检查注入。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/09-safety-and-privacy.md",
+          "label": {
+            "en": "Safety and privacy",
+            "zh": "安全与隐私"
+          }
+        }
+      ]
+    },
+    {
+      "id": "EXT-01",
+      "layer": "kernel",
+      "category": "extensibility-schema",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Custom Types & Dynamic Forms",
+        "zh": "自定义类型与动态表单"
+      },
+      "summary": {
+        "en": "Defines custom message/record schemas with bilingual labels, generated CLI verbs, trial previews, approval gates, and wait-reason explanations.",
+        "zh": "定义带双语标签的自定义消息与记录结构，自动生成 CLI 命令，支持试运行、审批流程与等待原因查询。"
+      },
+      "surface": [
+        "CLI",
+        "Web"
+      ],
+      "modules": [
+        "type"
+      ],
+      "coreTables": [],
+      "commands": [
+        "type.add",
+        "type.allow",
+        "type.drop",
+        "type.try",
+        "type.list",
+        "type.show",
+        "why"
+      ],
+      "http": [],
+      "primary": [
+        "swarm type add",
+        "swarm type try",
+        "swarm why"
+      ],
+      "guarantees": {
+        "en": "New types validate fields before storage and require approval before widening permissions or activating globally.",
+        "zh": "新类型落库前严格校验字段，扩大权限或全局启用前须经过批准。"
+      },
+      "docs": [
+        {
+          "path": "docs/guide/types.md",
+          "label": {
+            "en": "Custom types guide",
+            "zh": "自定义类型教程"
+          }
+        },
+        {
+          "path": "docs/wiki/10-types-modules-scripts.md",
+          "label": {
+            "en": "Types, modules & scripts",
+            "zh": "类型、模块与脚本"
+          }
+        }
+      ]
+    },
+    {
+      "id": "EXT-02",
+      "layer": "kernel",
+      "category": "extensibility-schema",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Supervised Program Extensions",
+        "zh": "受监控的程序扩展"
+      },
+      "summary": {
+        "en": "Attaches optional external program extensions with explicit enable/disable switches, stuck detection, and automatic rest circuit breaking.",
+        "zh": "挂载可选外部程序扩展，提供显式启停开关、卡死检测与休眠熔断保护。"
+      },
+      "surface": [
+        "CLI",
+        "Internal"
+      ],
+      "modules": [
+        "extension"
+      ],
+      "coreTables": [],
+      "commands": [
+        "extension.add",
+        "extension.drop",
+        "extension.list",
+        "extension.show",
+        "extension.on",
+        "extension.off"
+      ],
+      "http": [],
+      "primary": [
+        "swarm extension add",
+        "swarm extension list",
+        "swarm extension off"
+      ],
+      "guarantees": {
+        "en": "Failing extensions rest without blocking core hub writes; re-enabling replays missed steps explicitly.",
+        "zh": "故障扩展自动进入休眠而不阻塞核心调度服务写入；重新启用时按序补做遗漏步骤。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/10-types-modules-scripts.md",
+          "label": {
+            "en": "Types, modules & scripts",
+            "zh": "类型、模块与脚本"
+          }
+        }
+      ]
+    },
+    {
+      "id": "EXT-03",
+      "layer": "kernel",
+      "category": "extensibility-schema",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Task Title Translation Queue",
+        "zh": "任务标题翻译队列"
+      },
+      "summary": {
+        "en": "Queues only tasks missing Chinese titles inside the current chapter and caches translations for bilingual boards.",
+        "zh": "仅对当前阶段缺少中文标题的任务排队翻译，并缓存结果供双语看板展示。"
+      },
+      "surface": [
+        "CLI",
+        "Internal"
+      ],
+      "modules": [
+        "translate"
+      ],
+      "coreTables": [],
+      "commands": [
+        "translate"
+      ],
+      "http": [],
+      "primary": [
+        "swarm translate"
+      ],
+      "guarantees": {
+        "en": "Incremental per-chapter queueing avoids re-translating already localized titles; failures emit translation.failed events.",
+        "zh": "按阶段增量排队避免重复翻译；失败时发出 translation.failed 事件。"
+      },
+      "docs": [
+        {
+          "path": "docs/commands.md",
+          "label": {
+            "en": "Commands",
+            "zh": "命令参考"
+          }
+        }
+      ]
+    },
+    {
+      "id": "MSG-01",
+      "layer": "boards",
+      "category": "messages",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Directed Messages, Threads & Receipts",
+        "zh": "定向消息、会话线程与回执"
+      },
+      "summary": {
+        "en": "Routes durable messages to agents, posts, zones, or people with thread grouping, forwarding, withdrawal, read receipts, and directory lookup.",
+        "zh": "向 Agent、岗位、分区或成员投递持久化消息，支持线程聚合、转发、撤回、已读回执与地址查询。"
+      },
+      "surface": [
+        "CLI",
+        "Web",
+        "MCP"
+      ],
+      "modules": [
+        "message"
+      ],
+      "coreTables": [],
+      "commands": [
+        "send",
+        "say",
+        "forward",
+        "withdraw",
+        "seen",
+        "thread",
+        "message.list",
+        "message.show",
+        "address.list"
+      ],
+      "http": [],
+      "primary": [
+        "swarm send",
+        "swarm say",
+        "swarm thread"
+      ],
+      "guarantees": {
+        "en": "GET/HEAD reads never mark messages seen; every delivery records per-recipient receipts in SQLite.",
+        "zh": "GET/HEAD 读取绝不触发已读标记；每次投递均在 SQLite 记录逐接收者回执。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/04-messages-and-questions.md",
+          "label": {
+            "en": "Messages & questions",
+            "zh": "消息与提问"
+          }
+        }
+      ]
+    },
+    {
+      "id": "MSG-02",
+      "layer": "boards",
+      "category": "messages",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Structured Questions, Waits & Decisions",
+        "zh": "结构化提问、等待与决策"
+      },
+      "summary": {
+        "en": "Lets agents ask peers first and escalate to humans with deadlines, structured choices, blocking waits, and recorded decision outcomes.",
+        "zh": "允许 Agent 先向同行提问、再按期限升级至人工，支持预设选项、阻塞等待与持久化决策记录。"
+      },
+      "surface": [
+        "CLI",
+        "Web",
+        "MCP"
+      ],
+      "modules": [
+        "message"
+      ],
+      "coreTables": [],
+      "commands": [
+        "ask",
+        "answer",
+        "wait",
+        "inbox"
+      ],
+      "http": [],
+      "primary": [
+        "swarm ask",
+        "swarm answer",
+        "swarm inbox"
+      ],
+      "guarantees": {
+        "en": "Every question keeps its deadline and decision trail; MCP waits resume safely via continuation tokens.",
+        "zh": "每条提问保留期限与决策轨迹；MCP 等待支持通过 continuation 令牌安全恢复。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/04-messages-and-questions.md",
+          "label": {
+            "en": "Messages & questions",
+            "zh": "消息与提问"
+          }
+        },
+        {
+          "path": "docs/guide/answer.md",
+          "label": {
+            "en": "Answer guide",
+            "zh": "回答与决定教程"
+          }
+        }
+      ]
+    },
+    {
+      "id": "TSK-01",
+      "layer": "boards",
+      "category": "tasks",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Task Lifecycle & State Machine",
+        "zh": "任务生命周期与状态机"
+      },
+      "summary": {
+        "en": "Tracks tasks from creation through ready, in progress, in test, landing, done, on hold, failed, reopened, or dropped with explicit hand-ins.",
+        "zh": "管理任务从创建到可开始、进行中、测试中、合入中、已完成、已暂停、失败、重开与已取消的完整状态流转。"
+      },
+      "surface": [
+        "CLI",
+        "Web",
+        "MCP"
+      ],
+      "modules": [
+        "task"
+      ],
+      "coreTables": [],
+      "commands": [
+        "task.add",
+        "task.set",
+        "task.show",
+        "task.list",
+        "task.hand",
+        "task.accept",
+        "task.pass",
+        "task.fail",
+        "task.hold",
+        "task.free",
+        "task.reopen",
+        "task.drop"
+      ],
+      "http": [],
+      "primary": [
+        "swarm task add",
+        "swarm task hand",
+        "swarm task list"
+      ],
+      "guarantees": {
+        "en": "Author self-approval is blocked; failed verdicts return tasks with reason and rework counts.",
+        "zh": "禁止开发者自审通过；未通过的测试结论会连同原因与返工次数退回任务。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/02-requests-and-tasks.md",
+          "label": {
+            "en": "Requests & tasks",
+            "zh": "需求与任务"
+          }
+        }
+      ]
+    },
+    {
+      "id": "TSK-02",
+      "layer": "boards",
+      "category": "tasks",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Dependency Graph, Conditions & Rollups",
+        "zh": "依赖图、验收条件与模块汇总"
+      },
+      "summary": {
+        "en": "Models blocking edges, extra acceptance conditions, ancestor/descendant chains, and module-level progress rollups across zones.",
+        "zh": "维护任务前置依赖边、附加验收条件、上下游链路以及跨分区的模块进度汇总。"
+      },
+      "surface": [
+        "CLI",
+        "Web"
+      ],
+      "modules": [
+        "task"
+      ],
+      "coreTables": [],
+      "commands": [
+        "task.graph",
+        "task.chain",
+        "condition.add",
+        "condition.drop",
+        "module.list"
+      ],
+      "http": [],
+      "primary": [
+        "swarm task graph",
+        "swarm condition add",
+        "swarm module list"
+      ],
+      "guarantees": {
+        "en": "Reopening or revising a child task stops premature verification or landing of its ancestors.",
+        "zh": "修订或重开子任务时会阻止其上级任务被提前验证或合入主线。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/02-requests-and-tasks.md",
+          "label": {
+            "en": "Requests & tasks",
+            "zh": "需求与任务"
+          }
+        }
+      ]
+    },
+    {
+      "id": "TSK-03",
+      "layer": "boards",
+      "category": "tasks",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Request Points & Task-Book Planning",
+        "zh": "需求条目与任务书导入"
+      },
+      "summary": {
+        "en": "Turns numbered user requirement lists into tracked points and validates task-book diffs before applying plans.",
+        "zh": "将用户输入的编号需求列表转为持久跟踪条目，并在应用任务书前校验覆盖完整性与变更差异。"
+      },
+      "surface": [
+        "CLI",
+        "Web"
+      ],
+      "modules": [
+        "human",
+        "task"
+      ],
+      "coreTables": [],
+      "commands": [
+        "order",
+        "point.add",
+        "point.set",
+        "point.mark",
+        "point.reopen",
+        "point.drop",
+        "point.list",
+        "plan.check",
+        "plan.load"
+      ],
+      "http": [],
+      "primary": [
+        "swarm order",
+        "swarm plan check",
+        "swarm plan load"
+      ],
+      "guarantees": {
+        "en": "Plans that omit an active requirement point are rejected; points keep stable numbers through final human acceptance.",
+        "zh": "遗漏任一有效需求条目的计划会被拒收；条目编号保持不变直至人工最终验收。"
+      },
+      "docs": [
+        {
+          "path": "docs/guide/request.md",
+          "label": {
+            "en": "Request guide",
+            "zh": "提出需求教程"
+          }
+        },
+        {
+          "path": "docs/wiki/02-requests-and-tasks.md",
+          "label": {
+            "en": "Requests & tasks",
+            "zh": "需求与任务"
+          }
+        }
+      ]
+    },
+    {
+      "id": "LIB-01",
+      "layer": "boards",
+      "category": "library",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Versioned Artifacts, Consent & Merge Undo",
+        "zh": "版本化资料、授权与单作者撤销"
+      },
+      "summary": {
+        "en": "Stores versioned project knowledge files with optimistic concurrency, conflict records, follow subscriptions, cross-boundary release reviews, and targeted author undo.",
+        "zh": "管理带版本历史的项目资料，支持乐观并发、冲突记录、订阅跟随、跨边界发布审核以及不回滚他人后续修改的单作者撤销。"
+      },
+      "surface": [
+        "CLI",
+        "Web",
+        "MCP"
+      ],
+      "modules": [
+        "context"
+      ],
+      "coreTables": [],
+      "commands": [
+        "write",
+        "read",
+        "decide",
+        "file.list",
+        "file.log",
+        "file.set",
+        "file.accept",
+        "file.decline",
+        "file.drop",
+        "file.follow",
+        "file.release",
+        "file.undo"
+      ],
+      "http": [],
+      "primary": [
+        "swarm write",
+        "swarm read",
+        "swarm file undo"
+      ],
+      "guarantees": {
+        "en": "Concurrent edits never overwrite silently; file.release enforces personal review before crossing visibility boundaries.",
+        "zh": "并发修改绝不静默覆盖；file.release 要求人工复核后才能跨可见边界释放。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/05-library.md",
+          "label": {
+            "en": "Library",
+            "zh": "资料库"
+          }
+        }
+      ]
+    },
+    {
+      "id": "LIB-02",
+      "layer": "boards",
+      "category": "library",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Context Kits & Vault Shelves",
+        "zh": "上下文包与资料库导出导入"
+      },
+      "summary": {
+        "en": "Assembles curated reading kits per zone with approval for executable parts, plus verified folder export/import of versioned vault shelves.",
+        "zh": "按分区装配精简上下文包并对可执行部件进行授权审核，支持将资料库版本历史导出或校验导入本地目录。"
+      },
+      "surface": [
+        "CLI",
+        "Web"
+      ],
+      "modules": [
+        "context"
+      ],
+      "coreTables": [],
+      "commands": [
+        "kit.show",
+        "kit.allow",
+        "vault.list",
+        "vault.export",
+        "vault.import"
+      ],
+      "http": [],
+      "primary": [
+        "swarm kit show",
+        "swarm kit allow",
+        "swarm vault export"
+      ],
+      "guarantees": {
+        "en": "Executable kit components require explicit kit.allow approval before agents load them.",
+        "zh": "上下文包中的可执行部件须经 kit.allow 明确批准后方可加载。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/05-library.md",
+          "label": {
+            "en": "Library",
+            "zh": "资料库"
+          }
+        }
+      ]
+    },
+    {
+      "id": "LIB-03",
+      "layer": "boards",
+      "category": "library",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Zone-Scoped Full-Text Search",
+        "zh": "分区范围全文检索"
+      },
+      "summary": {
+        "en": "Indexes library artifacts and records in SQLite full-text tables filtered strictly by caller zone and access rights.",
+        "zh": "基于 SQLite 全文索引检索资料库内容，并严格按调用者所属分区与权限过滤结果。"
+      },
+      "surface": [
+        "CLI",
+        "Web",
+        "MCP"
+      ],
+      "modules": [
+        "search"
+      ],
+      "coreTables": [],
+      "commands": [
+        "find"
+      ],
+      "http": [],
+      "primary": [
+        "swarm find"
+      ],
+      "guarantees": {
+        "en": "Search results never disclose titles, snippets, or existence from zones outside the caller's read scope.",
+        "zh": "检索结果绝不泄露调用者无权读取分区的标题、片段或记录存在性。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/05-library.md",
+          "label": {
+            "en": "Library",
+            "zh": "资料库"
+          }
+        }
+      ]
+    },
+    {
+      "id": "LIB-04",
+      "layer": "boards",
+      "category": "library",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Talk Recordings & Skill Proposals",
+        "zh": "对话记录与技能评估"
+      },
+      "summary": {
+        "en": "Captures searchable session recordings, lists proposed reusable skills, and benchmarks bundled skills via five paired play-swarm tasks.",
+        "zh": "记录可检索的会话过程，列出可复用技能提案，并通过五组成对模拟任务评估技能收益。"
+      },
+      "surface": [
+        "CLI",
+        "Web"
+      ],
+      "modules": [
+        "context",
+        "surface"
+      ],
+      "coreTables": [],
+      "commands": [
+        "talk.list",
+        "talk.find",
+        "talk.read",
+        "skill.list",
+        "drill.skill"
+      ],
+      "http": [],
+      "primary": [
+        "swarm talk find",
+        "swarm skill list",
+        "swarm drill skill"
+      ],
+      "guarantees": {
+        "en": "Skill trials execute inside an isolated play swarm with zero effect on live project repositories.",
+        "zh": "技能评估在隔离的 play Swarm 内运行，绝不触碰真实项目代码库。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/05-library.md",
+          "label": {
+            "en": "Library",
+            "zh": "资料库"
+          }
+        }
+      ]
+    },
+    {
+      "id": "TEM-01",
+      "layer": "boards",
+      "category": "team",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Agent Posts, Tenure & Handovers",
+        "zh": "Agent 岗位、任期与交接"
+      },
+      "summary": {
+        "en": "Binds sessions to durable role seats (lead, coordinator, author, tester) with handover records and orderly succession across replacements.",
+        "zh": "将运行会话绑定到持久岗位（主管、协调员、开发者、测试员），记录交接文档与换届继承轨迹。"
+      },
+      "surface": [
+        "CLI",
+        "Web"
+      ],
+      "modules": [
+        "post"
+      ],
+      "coreTables": [],
+      "commands": [
+        "agent.join",
+        "agent.leave",
+        "agent.move",
+        "agent.posts",
+        "agent.record"
+      ],
+      "http": [],
+      "primary": [
+        "swarm agent join",
+        "swarm agent posts",
+        "swarm agent record"
+      ],
+      "guarantees": {
+        "en": "Successors inherit post identity and open obligations without losing historical authorship.",
+        "zh": "接替者继承岗位身份与待办义务，同时保留历史操作者的原始归属。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/06-agents-and-accounts.md",
+          "label": {
+            "en": "Agents & accounts",
+            "zh": "Agent 与账户"
+          }
+        }
+      ]
+    },
+    {
+      "id": "TEM-02",
+      "layer": "boards",
+      "category": "team",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Human Attention Inbox & Notices",
+        "zh": "人工待处理队列与通知"
+      },
+      "summary": {
+        "en": "Folds approvals, escalations, and numbered actions into one notice queue with snooze, delegation, dispute, undo, and step-tracking controls.",
+        "zh": "将审批、升级与分步操作聚合为统一的待处理通知队列，支持延后、转交、异议拦截、撤销与进度登记。"
+      },
+      "surface": [
+        "CLI",
+        "Web"
+      ],
+      "modules": [
+        "human"
+      ],
+      "coreTables": [],
+      "commands": [
+        "need",
+        "settle",
+        "notice.list",
+        "notice.show",
+        "notice.figures",
+        "notice.seen",
+        "notice.later",
+        "notice.step",
+        "notice.pass",
+        "notice.back",
+        "notice.drop",
+        "notice.notyou",
+        "notice.follow",
+        "notice.undo"
+      ],
+      "http": [],
+      "primary": [
+        "swarm need",
+        "swarm settle",
+        "swarm notice list"
+      ],
+      "guarantees": {
+        "en": "notice.notyou disputes a terminal answer, halts agents that gained rights from it, and opens an access trouble immediately.",
+        "zh": "notice.notyou 可对终端答复提出异议，立即暂停借此获权的 Agent 并创建权限故障。"
+      },
+      "docs": [
+        {
+          "path": "docs/guide/answer.md",
+          "label": {
+            "en": "Answer guide",
+            "zh": "回答与决定教程"
+          }
+        },
+        {
+          "path": "docs/wiki/04-messages-and-questions.md",
+          "label": {
+            "en": "Messages & questions",
+            "zh": "消息与提问"
+          }
+        }
+      ]
+    },
+    {
+      "id": "TEM-03",
+      "layer": "boards",
+      "category": "team",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Standing Approvals & Deputies",
+        "zh": "常设授权与代理审批"
+      },
+      "summary": {
+        "en": "Lists and revokes scoped pre-authorized human rules with expiry timestamps, deputy routing, and audited standing uses.",
+        "zh": "查看与撤销带有效期和代理人的限定预授权规则，并完整审计每次自动套用记录。"
+      },
+      "surface": [
+        "CLI",
+        "Web"
+      ],
+      "modules": [
+        "human"
+      ],
+      "coreTables": [],
+      "commands": [
+        "standing.list",
+        "standing.drop"
+      ],
+      "http": [],
+      "primary": [
+        "swarm standing list",
+        "swarm standing drop"
+      ],
+      "guarantees": {
+        "en": "Final human-only decisions stay outside standing shortcuts; every automatic approval logs its matched rule.",
+        "zh": "仅限人工拍板的终审决定不可绕过；每次自动匹配均记录规则来源。"
+      },
+      "docs": [
+        {
+          "path": "docs/guide/answer.md",
+          "label": {
+            "en": "Answer guide",
+            "zh": "回答与决定教程"
+          }
+        }
+      ]
+    },
+    {
+      "id": "TEM-04",
+      "layer": "boards",
+      "category": "team",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Away Mode, Bells & Passkeys",
+        "zh": "离开模式、提醒与通行密钥"
+      },
+      "summary": {
+        "en": "Controls quiet-hours bells, away-window handoffs, Web Push alerts (RFC 8291/8292), and one-use WebAuthn passkey confirmations.",
+        "zh": "管理免打扰提醒策略、离开期间交接、RFC 8291/8292 Web Push 推送以及一次性 WebAuthn 通行密钥确认。"
+      },
+      "surface": [
+        "CLI",
+        "Web",
+        "HTTP"
+      ],
+      "modules": [
+        "human"
+      ],
+      "coreTables": [],
+      "commands": [
+        "away.on",
+        "away.off",
+        "away.show",
+        "away.seen",
+        "bell.show",
+        "bell.set",
+        "passkey.begin"
+      ],
+      "http": [],
+      "primary": [
+        "swarm away on",
+        "swarm bell set",
+        "swarm passkey begin"
+      ],
+      "guarantees": {
+        "en": "Push payloads encrypt via aes128gcm/VAPID and carry zero private message content to push relays.",
+        "zh": "推送载荷采用 aes128gcm 与 VAPID 签名，不向推送中继传递消息正文。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/09-safety-and-privacy.md",
+          "label": {
+            "en": "Safety and privacy",
+            "zh": "安全与隐私"
+          }
+        }
+      ]
+    },
+    {
+      "id": "TEM-05",
+      "layer": "boards",
+      "category": "team",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Scoped & Global Halt (Red Button)",
+        "zh": "分区与全局急停"
+      },
+      "summary": {
+        "en": "Immediately freezes or interrupts running agent process trees scoped to a task, session, zone, or entire board.",
+        "zh": "按任务、会话、分区或整个看板范围立即冻结或干净中断运行中的 Agent 进程树。"
+      },
+      "surface": [
+        "CLI",
+        "Web",
+        "Host"
+      ],
+      "modules": [
+        "human"
+      ],
+      "coreTables": [],
+      "commands": [
+        "halt",
+        "halt.list"
+      ],
+      "http": [],
+      "primary": [
+        "swarm halt",
+        "swarm halt list"
+      ],
+      "guarantees": {
+        "en": "Uses host process-tree snapshots (ps pid/ppid/pgid) and persistent halt files so halted agents cannot resume silently across restarts.",
+        "zh": "依赖宿主进程树快照与持久化急停文件，防止重启后静默恢复已叫停的 Agent。"
+      },
+      "docs": [
+        {
+          "path": "docs/guide/answer.md",
+          "label": {
+            "en": "Answer guide",
+            "zh": "回答与决定教程"
+          }
+        },
+        {
+          "path": "docs/wiki/09-safety-and-privacy.md",
+          "label": {
+            "en": "Safety and privacy",
+            "zh": "安全与隐私"
+          }
+        }
+      ]
+    },
+    {
+      "id": "TEM-06",
+      "layer": "boards",
+      "category": "team",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Board Hydration & Pyramid Counts",
+        "zh": "看板首屏聚合与层级计数"
+      },
+      "summary": {
+        "en": "Serves hydrated boot payloads, live zone/state/machine counts, lookup names, and board cut/join hub events for fast UI rendering.",
+        "zh": "提供首屏聚合数据、按分区/状态/机器拆分的实时计数、名称映射以及连接断开重连事件。"
+      },
+      "surface": [
+        "HTTP",
+        "Web",
+        "CLI"
+      ],
+      "modules": [
+        "board"
+      ],
+      "coreTables": [],
+      "commands": [
+        "page.boot",
+        "page.counts",
+        "page.names",
+        "page.parts"
+      ],
+      "http": [],
+      "primary": [
+        "swarm page boot",
+        "swarm page counts",
+        "swarm page parts"
+      ],
+      "guarantees": {
+        "en": "Every rollup is filtered by caller permissions before leaving the hub; zero cross-zone count leakage.",
+        "zh": "所有聚合计数均在离开调度服务前按调用者权限过滤，杜绝跨分区数量泄露。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/01-structure.md",
+          "label": {
+            "en": "Structure",
+            "zh": "结构"
+          }
+        }
+      ]
+    },
+    {
+      "id": "HRN-01",
+      "layer": "execution",
+      "category": "harnesses-sessions",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Built-In Coding Agent Adapters",
+        "zh": "内置编程 Agent 适配器"
+      },
+      "summary": {
+        "en": "Native adapters for Claude Code, Codex, Pi, and the deterministic scripted play harness used for demos and offline testing.",
+        "zh": "原生适配 Claude Code、Codex、Pi 以及用于演示与离线测试的确定性模拟 Harness（play）。"
+      },
+      "surface": [
+        "Host",
+        "CLI"
+      ],
+      "modules": [
+        "session"
+      ],
+      "coreTables": [],
+      "commands": [
+        "harness.list",
+        "model.list"
+      ],
+      "http": [],
+      "primary": [
+        "swarm harness list",
+        "swarm model list",
+        "harness/index.mjs"
+      ],
+      "guarantees": {
+        "en": "Each adapter is verified against seven lifecycle steps (start, message, tool, stop, end, resume, recall) inside the sandbox.",
+        "zh": "每个适配器均在沙箱内通过七步生命周期校验（启动、消息、工具、停止、结束、恢复、召回）。"
+      },
+      "docs": [
+        {
+          "path": "docs/guide/connect.md",
+          "label": {
+            "en": "Connect guide",
+            "zh": "接入教程"
+          }
+        },
+        {
+          "path": "docs/release/0.1.0.md",
+          "label": {
+            "en": "Release 0.1.0",
+            "zh": "0.1.0 发布说明"
+          }
+        }
+      ]
+    },
+    {
+      "id": "HRN-02",
+      "layer": "execution",
+      "category": "harnesses-sessions",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "ACP Multi-Harness Registry",
+        "zh": "ACP 多 Harness 注册表"
+      },
+      "summary": {
+        "en": "Ships built-in Agent Client Protocol descriptors for Antigravity, OpenCode, DeepSeek Harness, goose, Qwen Code, Kimi, and GitHub Copilot CLI, plus custom v1 ACP registration.",
+        "zh": "内置 Antigravity、OpenCode、DeepSeek Harness、goose、Qwen Code、Kimi 与 GitHub Copilot CLI 的 ACP 描述，并支持登记自定义 v1 ACP Harness。"
+      },
+      "surface": [
+        "CLI",
+        "Host"
+      ],
+      "modules": [
+        "session"
+      ],
+      "coreTables": [],
+      "commands": [
+        "harness.add",
+        "harness.set",
+        "harness.drop",
+        "harness.check",
+        "harness.try"
+      ],
+      "http": [],
+      "primary": [
+        "swarm harness add",
+        "swarm harness check",
+        "swarm harness try"
+      ],
+      "guarantees": {
+        "en": "Validates ACP program paths against shell metacharacters and rejects deprecated harness IDs explicitly.",
+        "zh": "严格校验 ACP 可执行文件路径避免注入字符，并显式拒绝已废弃的 Harness 标识。"
+      },
+      "docs": [
+        {
+          "path": "docs/guide/connect.md",
+          "label": {
+            "en": "Connect guide",
+            "zh": "接入教程"
+          }
+        },
+        {
+          "path": "docs/wiki/06-agents-and-accounts.md",
+          "label": {
+            "en": "Agents & accounts",
+            "zh": "Agent 与账户"
+          }
+        }
+      ]
+    },
+    {
+      "id": "HRN-03",
+      "layer": "execution",
+      "category": "harnesses-sessions",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Agent Session Lifecycle, Keys & Permits",
+        "zh": "Agent 会话生命周期、密钥与许可"
+      },
+      "summary": {
+        "en": "Starts, adopts, resumes, pauses, inspects, and closes coding-agent sessions with scoped tool permits, provider key refs, and terminal visit/attach support.",
+        "zh": "启动、接管、恢复、暂停、查看与关闭编程 Agent 会话，并管理受控工具许可、模型密钥引用与终端附着。"
+      },
+      "surface": [
+        "CLI",
+        "Web",
+        "Host"
+      ],
+      "modules": [
+        "session"
+      ],
+      "coreTables": [],
+      "commands": [
+        "agent.adopt",
+        "agent.allow",
+        "agent.asks",
+        "agent.back",
+        "agent.close",
+        "agent.find",
+        "agent.go",
+        "agent.hold",
+        "agent.list",
+        "agent.refuse",
+        "agent.register",
+        "agent.resume",
+        "agent.said",
+        "agent.set",
+        "agent.show",
+        "agent.start",
+        "agent.visit",
+        "attach",
+        "enter",
+        "leave",
+        "note",
+        "watch",
+        "me",
+        "key.add",
+        "key.drop",
+        "key.list",
+        "permit.list",
+        "permit.drop"
+      ],
+      "http": [],
+      "primary": [
+        "swarm agent start",
+        "swarm agent list",
+        "swarm attach"
+      ],
+      "guarantees": {
+        "en": "Every session carries explicit budgets, permits, and live state transitions; key files wider than 0600 are refused with exit 5.",
+        "zh": "每个会话绑定明确预算、许可与状态流转；权限过宽（非 0600）的密钥文件以退出码 5 拒收。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/06-agents-and-accounts.md",
+          "label": {
+            "en": "Agents & accounts",
+            "zh": "Agent 与账户"
+          }
+        },
+        {
+          "path": "docs/guide/connect.md",
+          "label": {
+            "en": "Connect guide",
+            "zh": "接入教程"
+          }
+        }
+      ]
+    },
+    {
+      "id": "HRN-04",
+      "layer": "execution",
+      "category": "harnesses-sessions",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Host Process Pipe, PTY & Crash-Safe Logs",
+        "zh": "宿主进程管道、PTY 与抗崩溃日志"
+      },
+      "summary": {
+        "en": "Connects each agent via a message pipe, append-only step file, and command socket with OS-verified process identity and native PTY helper.",
+        "zh": "通过消息管道、只追加步骤文件与命令套接字连接每个 Agent，结合操作系统级进程身份核验与原生 PTY 辅助程序。"
+      },
+      "surface": [
+        "Host",
+        "Internal"
+      ],
+      "modules": [],
+      "coreTables": [],
+      "commands": [],
+      "http": [],
+      "primary": [
+        "host/process.mjs",
+        "host/identity.mjs",
+        "host/terminal.mjs"
+      ],
+      "guarantees": {
+        "en": "Agents never open board.db directly; Darwin libproc/Linux boot_id prevent signaling recycled PIDs after restart.",
+        "zh": "Agent 绝不直接打开 board.db；借助 Darwin libproc 与 Linux boot_id 防止重启后误杀复用 PID。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/01-structure.md",
+          "label": {
+            "en": "Structure",
+            "zh": "结构"
+          }
+        }
+      ]
+    },
+    {
+      "id": "HRN-05",
+      "layer": "execution",
+      "category": "harnesses-sessions",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Dispatch Scheduler & Adaptive Routing",
+        "zh": "任务派发调度器与偏好路由"
+      },
+      "summary": {
+        "en": "Assigns ready tasks by zone, skill preference, cost, quota headroom, machine health, and learned historical performance, with split/give/take controls.",
+        "zh": "综合分区、偏好、成本、额度余量、机器健康与历史表现派发可开始任务，并支持拆分、转交与认领。"
+      },
+      "surface": [
+        "CLI",
+        "Internal"
+      ],
+      "modules": [
+        "dispatch",
+        "learn"
+      ],
+      "coreTables": [],
+      "commands": [
+        "next",
+        "dispatch.show",
+        "prefer.add",
+        "prefer.drop",
+        "task.give",
+        "task.split",
+        "task.take"
+      ],
+      "http": [],
+      "primary": [
+        "swarm next",
+        "swarm dispatch show",
+        "swarm task take"
+      ],
+      "guarantees": {
+        "en": "Emits dispatch.impossible diagnostics when no eligible agent/resource exists rather than starving tasks silently.",
+        "zh": "当无可用 Agent 或资源时发出 dispatch.impossible 诊断，避免任务静默饥饿。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/06-agents-and-accounts.md",
+          "label": {
+            "en": "Agents & accounts",
+            "zh": "Agent 与账户"
+          }
+        }
+      ]
+    },
+    {
+      "id": "WAL-01",
+      "layer": "execution",
+      "category": "walls-env",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "OS Sandbox Walls & Network Fencing",
+        "zh": "操作系统隔离墙与网络围栏"
+      },
+      "summary": {
+        "en": "Enforces macOS sandbox profiles and Linux bubblewrap/systemd user-session walls plus private-CIDR SSRF blocking for test services.",
+        "zh": "在 macOS 与 Linux（bubblewrap 与 systemd 用户会话）启用沙箱隔离墙，并对测试服务实施私有网段 SSRF 拦截。"
+      },
+      "surface": [
+        "Host",
+        "Internal"
+      ],
+      "modules": [
+        "env"
+      ],
+      "coreTables": [],
+      "commands": [],
+      "http": [],
+      "primary": [
+        "modules/env/walls.mjs",
+        "modules/env/serve.mjs"
+      ],
+      "guarantees": {
+        "en": "Isolates agent filesystem writes to assigned worktrees and rejects loopback/RFC1918/link-local service egress.",
+        "zh": "将 Agent 文件写入限制在专属工作树内，并阻断对回环与私有网段地址的越界访问。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/09-safety-and-privacy.md",
+          "label": {
+            "en": "Safety and privacy",
+            "zh": "安全与隐私"
+          }
+        },
+        {
+          "path": "docs/wiki/11-when-something-fails.md",
+          "label": {
+            "en": "Troubleshooting",
+            "zh": "故障排查"
+          }
+        }
+      ]
+    },
+    {
+      "id": "WAL-02",
+      "layer": "execution",
+      "category": "walls-env",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Build Caches & Environment Trials",
+        "zh": "构建缓存与环境试运行"
+      },
+      "summary": {
+        "en": "Manages digest-addressed build caches, verifies execution environments with dry trials, and safely injects owner-approved check secrets.",
+        "zh": "管理按摘要寻址的构建缓存、通过试运行检验执行环境，并安全注入经所有者批准的检查密钥。"
+      },
+      "surface": [
+        "CLI",
+        "Host"
+      ],
+      "modules": [
+        "env",
+        "run"
+      ],
+      "coreTables": [],
+      "commands": [
+        "env.show",
+        "env.try",
+        "env.clear"
+      ],
+      "http": [],
+      "primary": [
+        "swarm env show",
+        "swarm env try",
+        "swarm env clear"
+      ],
+      "guarantees": {
+        "en": "Rejects reserved dynamic-linker and shell environment variables (LD_, DYLD_, PATH, HOME, NODE_OPTIONS, SWARM_).",
+        "zh": "拒绝覆盖保留的动态链接与宿主环境变量（LD_、DYLD_、PATH、HOME、NODE_OPTIONS、SWARM_）。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/03-checks-and-landing.md",
+          "label": {
+            "en": "Checks & landing",
+            "zh": "检查与合入主线"
+          }
+        }
+      ]
+    },
+    {
+      "id": "RES-01",
+      "layer": "execution",
+      "category": "resources-quotas",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Resource Leases, Fencing & Member Budgets",
+        "zh": "资源租约、栅栏计数与成员预算"
+      },
+      "summary": {
+        "en": "Allocates exclusive/counted resources with renewable fenced leases, turn queues, peak tracking, and per-member spending caps.",
+        "zh": "以可续约、带栅栏计数的租约分配独占或计额资源，支持排队、峰值统计与成员预算上限。"
+      },
+      "surface": [
+        "CLI",
+        "Internal"
+      ],
+      "modules": [
+        "resource"
+      ],
+      "coreTables": [],
+      "commands": [
+        "resource.add",
+        "resource.set",
+        "resource.drop",
+        "resource.on",
+        "resource.off",
+        "resource.list",
+        "resource.show",
+        "lease.list",
+        "member.budget"
+      ],
+      "http": [],
+      "primary": [
+        "swarm resource add",
+        "swarm lease list",
+        "swarm member budget"
+      ],
+      "guarantees": {
+        "en": "Fencing counters invalidate stale lease holders immediately on expiry or member revocation.",
+        "zh": "租约过期或成员撤销时栅栏计数立即令旧持有者失效。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/06-agents-and-accounts.md",
+          "label": {
+            "en": "Agents & accounts",
+            "zh": "Agent 与账户"
+          }
+        }
+      ]
+    },
+    {
+      "id": "RES-02",
+      "layer": "execution",
+      "category": "resources-quotas",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Cross-Member Resource Sharing",
+        "zh": "跨成员资源共享"
+      },
+      "summary": {
+        "en": "Lets members share and revoke access to local machines or account pools across zones alongside dispatch preference lists.",
+        "zh": "支持成员跨分区共享或收回本机与账户池资源，并配套查询派发偏好列表。"
+      },
+      "surface": [
+        "CLI",
+        "Web"
+      ],
+      "modules": [
+        "share"
+      ],
+      "coreTables": [],
+      "commands": [
+        "share.add",
+        "share.drop",
+        "share.list",
+        "prefer.list"
+      ],
+      "http": [],
+      "primary": [
+        "swarm share add",
+        "swarm share list",
+        "swarm prefer list"
+      ],
+      "guarantees": {
+        "en": "Dropping a share emits share.dropped and halts dependent queued runs cleanly.",
+        "zh": "撤销共享会发出 share.dropped 并干净停止依赖该共享的排队运行。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/07-people-and-machines.md",
+          "label": {
+            "en": "People and machines",
+            "zh": "成员与多台机器"
+          }
+        }
+      ]
+    },
+    {
+      "id": "RES-03",
+      "layer": "execution",
+      "category": "resources-quotas",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Account Allowances & Host Probe",
+        "zh": "账户额度监控与宿主探测"
+      },
+      "summary": {
+        "en": "Tracks provider quota burn rates, outages, and limit-reset windows alongside host CPU, disk, memory, handle, port, battery, sleep, and missing-tool telemetry.",
+        "zh": "跟踪模型账户额度消耗、故障与限流恢复窗口，并探测宿主处理器、磁盘、内存、句柄、端口、电量、休眠与缺失工具。"
+      },
+      "surface": [
+        "Internal",
+        "Host"
+      ],
+      "modules": [
+        "allowance",
+        "machine"
+      ],
+      "coreTables": [],
+      "commands": [],
+      "http": [],
+      "primary": [
+        "modules/allowance.mjs",
+        "modules/machine.mjs"
+      ],
+      "guarantees": {
+        "en": "Feeds dispatch directly so hit limits or short disk/memory steer new work away from unhealthy hosts.",
+        "zh": "结果直接输入调度器，在限流或资源紧张时将新任务避开异常机器。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/06-agents-and-accounts.md",
+          "label": {
+            "en": "Agents & accounts",
+            "zh": "Agent 与账户"
+          }
+        },
+        {
+          "path": "docs/wiki/08-running-for-months.md",
+          "label": {
+            "en": "Running for months",
+            "zh": "长期运行"
+          }
+        }
+      ]
+    },
+    {
+      "id": "CHK-01",
+      "layer": "execution",
+      "category": "checks-verification",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Declarative Checks, Rubrics & Proofs",
+        "zh": "声明式检查、评审标准与证明"
+      },
+      "summary": {
+        "en": "Runs independent command checks and rubric-based evaluations bound to reviewed check digests, recording signed verdicts and proofs per task.",
+        "zh": "基于已审核的检查定义摘要运行独立命令检查与评审标准，为每个任务记录可核验的测试结论与证明。"
+      },
+      "surface": [
+        "CLI",
+        "Web"
+      ],
+      "modules": [
+        "check"
+      ],
+      "coreTables": [],
+      "commands": [
+        "check.add",
+        "check.set",
+        "check.drop",
+        "check.allow",
+        "check.run",
+        "check.list",
+        "check.show",
+        "check.judge",
+        "check.judges",
+        "proof.list",
+        "proof.show"
+      ],
+      "http": [],
+      "primary": [
+        "swarm check add",
+        "swarm check run",
+        "swarm proof show"
+      ],
+      "guarantees": {
+        "en": "Authors and helpers cannot judge their own work; modified check definitions require explicit check.allow re-approval.",
+        "zh": "开发者与协助者不得自审；修改后的检查定义须经 check.allow 重新批准。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/03-checks-and-landing.md",
+          "label": {
+            "en": "Checks & landing",
+            "zh": "检查与合入主线"
+          }
+        }
+      ]
+    },
+    {
+      "id": "CHK-02",
+      "layer": "execution",
+      "category": "checks-verification",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Flakiness Audits & Planted Faults",
+        "zh": "稳定性检测与植入缺陷验证"
+      },
+      "summary": {
+        "en": "Flags flaky checks from independent seed/run histories (20-sample window, 7-day decay) and tests check strength with planted code faults and rubric trials.",
+        "zh": "基于独立种子与运行记录（20 次窗口、7 天衰减）识别不稳定检查，并用植入缺陷与评审样例检验测试有效性。"
+      },
+      "surface": [
+        "CLI",
+        "Internal"
+      ],
+      "modules": [
+        "check"
+      ],
+      "coreTables": [],
+      "commands": [
+        "check.try"
+      ],
+      "http": [],
+      "primary": [
+        "swarm check try",
+        "modules/check/steady.mjs",
+        "modules/check/plant.mjs"
+      ],
+      "guarantees": {
+        "en": "Injects up to 10 bounded syntax/logic mutations per audit run without modifying the real working branch.",
+        "zh": "单次审计最多注入 10 处受控变异缺陷，绝不改动真实工作分支。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/03-checks-and-landing.md",
+          "label": {
+            "en": "Checks & landing",
+            "zh": "检查与合入主线"
+          }
+        }
+      ]
+    },
+    {
+      "id": "REP-01",
+      "layer": "execution",
+      "category": "repo-landing",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Isolated Worktrees & Atomic Landing",
+        "zh": "隔离工作树与批量原子合入主线"
+      },
+      "summary": {
+        "en": "Assigns each task its own Git worktree, batches verified changes onto refs/swarm/main, bisects failing batches, and provides clean revert and standalone export.",
+        "zh": "为每个任务分配独立 Git 工作树，将通过校验的改动批量合入 refs/swarm/main，失败时二分定位并支持一键回退与独立导出。"
+      },
+      "surface": [
+        "CLI",
+        "Web",
+        "Host"
+      ],
+      "modules": [
+        "repo"
+      ],
+      "coreTables": [],
+      "commands": [
+        "repo.get",
+        "repo.set",
+        "repo.show",
+        "repo.hold",
+        "repo.free",
+        "repo.land",
+        "repo.revert",
+        "landing.list",
+        "landing.show"
+      ],
+      "http": [],
+      "primary": [
+        "swarm repo land",
+        "swarm repo revert",
+        "swarm landing list"
+      ],
+      "guarantees": {
+        "en": "Includes merge-tree replay fallback for Git <2.40; leaves the user's primary branch untouched until explicitly taken.",
+        "zh": "内置 Git 2.40 以下版本的 merge-tree 回放兼容；未显式采纳前绝不改动用户主分支。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/03-checks-and-landing.md",
+          "label": {
+            "en": "Checks & landing",
+            "zh": "检查与合入主线"
+          }
+        },
+        {
+          "path": "docs/guide/request.md",
+          "label": {
+            "en": "Request guide",
+            "zh": "提出需求教程"
+          }
+        }
+      ]
+    },
+    {
+      "id": "REP-02",
+      "layer": "execution",
+      "category": "repo-landing",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Repository Content Gate & Provenance",
+        "zh": "代码内容闸门与来源核验"
+      },
+      "summary": {
+        "en": "Screens commits before landing to block secret files (.env, .pem, .key, SSH keys), blobs over 5 MiB, high-entropy tokens, and sensitive CI/lockfile changes.",
+        "zh": "在合入前扫描提交，拦截密钥文件（.env、.pem、.key、SSH 私钥）、超过 5 MiB 的大文件、高熵令牌及敏感 CI 与锁文件修改。"
+      },
+      "surface": [
+        "Internal",
+        "CLI"
+      ],
+      "modules": [
+        "repo"
+      ],
+      "coreTables": [],
+      "commands": [],
+      "http": [],
+      "primary": [
+        "modules/repo/gate.mjs",
+        "modules/repo/provenance.mjs"
+      ],
+      "guarantees": {
+        "en": "Oversized blobs return HTTP 422 Content gate instead of internal hub faults; paths are scrubbed before error output.",
+        "zh": "超大文件返回 HTTP 422 内容闸门错误而非内部故障；报错输出前自动脱敏路径。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/09-safety-and-privacy.md",
+          "label": {
+            "en": "Safety and privacy",
+            "zh": "安全与隐私"
+          }
+        }
+      ]
+    },
+    {
+      "id": "REP-03",
+      "layer": "execution",
+      "category": "repo-landing",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "GitHub Issues, PRs & Forge Webhooks",
+        "zh": "GitHub 议题、合并请求与 Webhook"
+      },
+      "summary": {
+        "en": "Mirrors issues and pull requests through a durable forge outbox and validates incoming GitHub webhooks with HMAC-SHA256 signatures.",
+        "zh": "通过持久化外部同步发件箱对接议题与合并请求，并以 HMAC-SHA256 签名校验传入的 GitHub Webhook。"
+      },
+      "surface": [
+        "CLI",
+        "HTTP"
+      ],
+      "modules": [
+        "repo"
+      ],
+      "coreTables": [],
+      "commands": [
+        "repo.issue",
+        "repo.pull",
+        "issue.list",
+        "pull.list"
+      ],
+      "http": [],
+      "primary": [
+        "swarm repo pull",
+        "swarm pull list",
+        "swarm issue list"
+      ],
+      "guarantees": {
+        "en": "Timing-safe signature comparison rejects tampered webhooks; outbound updates survive transient network failures.",
+        "zh": "恒定时间签名比对拒绝伪造 Webhook；出站同步可在临时断网后安全重试。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/03-checks-and-landing.md",
+          "label": {
+            "en": "Checks & landing",
+            "zh": "检查与合入主线"
+          }
+        }
+      ]
+    },
+    {
+      "id": "RUN-01",
+      "layer": "execution",
+      "category": "runs",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Isolated Local & Remote Check Runs",
+        "zh": "隔离的本地与远程运行"
+      },
+      "summary": {
+        "en": "Executes heavy builds and test suites under leased environments locally or forwarded across zone-scoped remote member nodes with live status and stop controls.",
+        "zh": "在租约环境中于本机或经授权的远程分区节点执行构建与测试，支持状态查询与随时终止。"
+      },
+      "surface": [
+        "CLI",
+        "Web",
+        "Host"
+      ],
+      "modules": [
+        "run"
+      ],
+      "coreTables": [],
+      "commands": [
+        "run",
+        "run.stop",
+        "run.list",
+        "run.show"
+      ],
+      "http": [],
+      "primary": [
+        "swarm run",
+        "swarm run list",
+        "swarm run stop"
+      ],
+      "guarantees": {
+        "en": "Owner remote runs default strictly to local env unless --env is specified; lost runs release leases and reschedule cleanly.",
+        "zh": "所有者远程运行未显式指定 --env 时保持本地默认环境；失联运行自动归还租约并重排。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/03-checks-and-landing.md",
+          "label": {
+            "en": "Checks & landing",
+            "zh": "检查与合入主线"
+          }
+        }
+      ]
+    },
+    {
+      "id": "WEB-01",
+      "layer": "operations",
+      "category": "web-sky",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Web Workbench & Terminal Dashboard",
+        "zh": "Web 工作台与终端仪表盘"
+      },
+      "summary": {
+        "en": "Responsive bilingual browser board with live SSE updates and detail sheets for tasks, sessions, messages, artifacts, troubles, and runs, plus an ANSI terminal dashboard.",
+        "zh": "双语响应式 Web 看板，支持实时 SSE 推送与任务、会话、消息、资料、故障、运行详情页，并附带 ANSI 终端仪表盘。"
+      },
+      "surface": [
+        "Web",
+        "CLI",
+        "HTTP"
+      ],
+      "modules": [
+        "surface"
+      ],
+      "coreTables": [],
+      "commands": [
+        "open",
+        "top",
+        "state",
+        "follow"
+      ],
+      "http": [
+        "GET /api/stream"
+      ],
+      "primary": [
+        "swarm open",
+        "swarm top",
+        "swarm follow"
+      ],
+      "guarantees": {
+        "en": "Top streams events over the local Unix socket without polling; every UI action calls the same validated hub verb as CLI.",
+        "zh": "swarm top 通过本地 Unix 套接字事件驱动更新而不轮询；界面按钮与 CLI 调用同一受校验的调度服务接口。"
+      },
+      "docs": [
+        {
+          "path": "docs/guide/start.md",
+          "label": {
+            "en": "First 10 minutes",
+            "zh": "最初十分钟"
+          }
+        },
+        {
+          "path": "docs/wiki/01-structure.md",
+          "label": {
+            "en": "Structure",
+            "zh": "结构"
+          }
+        }
+      ]
+    },
+    {
+      "id": "WEB-02",
+      "layer": "operations",
+      "category": "web-sky",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Sky Topology Map & Historical Replay",
+        "zh": "星空拓扑图与历史回放"
+      },
+      "summary": {
+        "en": "Visualizes zones as galaxies and tasks as stars (blue active, gold done) with time-scrubbed replay backed by recorded event ranges.",
+        "zh": "将分区呈为星系、任务呈为星点（冰蓝进行中、金色已完成），支持基于历史事件的任意时段回放。"
+      },
+      "surface": [
+        "Web",
+        "CLI",
+        "HTTP"
+      ],
+      "modules": [
+        "board"
+      ],
+      "coreTables": [],
+      "commands": [
+        "sky.replay"
+      ],
+      "http": [],
+      "primary": [
+        "swarm sky replay",
+        "web/galaxy.js",
+        "web/reel.js"
+      ],
+      "guarantees": {
+        "en": "Replay queries filter every event by the viewer's current zone permissions.",
+        "zh": "回放查询严格按观看者当前分区权限过滤事件。"
+      },
+      "docs": [
+        {
+          "path": "docs/guide/start.md",
+          "label": {
+            "en": "First 10 minutes",
+            "zh": "最初十分钟"
+          }
+        }
+      ]
+    },
+    {
+      "id": "WEB-03",
+      "layer": "operations",
+      "category": "web-sky",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Zero-Account Demo & Built-In Guides",
+        "zh": "免账户演示与内置指南"
+      },
+      "summary": {
+        "en": "Launches an isolated sandbox swarm populated with scripted work, simulated clock acceleration, and bilingual area guides reachable from CLI and MCP.",
+        "zh": "一键启动免账户的隔离演示 Swarm，内置模拟时钟推进与可通过 CLI 及 MCP 查阅的双语区域指南。"
+      },
+      "surface": [
+        "CLI",
+        "Web",
+        "MCP"
+      ],
+      "modules": [
+        "surface",
+        "watch"
+      ],
+      "coreTables": [],
+      "commands": [
+        "demo",
+        "demo.clock",
+        "guide"
+      ],
+      "http": [],
+      "primary": [
+        "swarm demo",
+        "swarm demo clock",
+        "swarm guide"
+      ],
+      "guarantees": {
+        "en": "demo.clock runs only when SWARM_DEMO=1 so live boards cannot accidentally warp idle timers or alarms.",
+        "zh": "demo.clock 仅在 SWARM_DEMO=1 时生效，防止误改生产看板的空闲计时与告警。"
+      },
+      "docs": [
+        {
+          "path": "docs/guide/start.md",
+          "label": {
+            "en": "First 10 minutes",
+            "zh": "最初十分钟"
+          }
+        }
+      ]
+    },
+    {
+      "id": "API-01",
+      "layer": "operations",
+      "category": "cli-http-mcp",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Unified CLI, Batching & Script Programs",
+        "zh": "统一 CLI、批处理与脚本身份"
+      },
+      "summary": {
+        "en": "Single swarm binary offering JSON output, text budgets (--room), atomic/batched calls, shell completion, settings, bot identities, and typo telemetry (miss.list).",
+        "zh": "单一 swarm 命令提供 JSON 输出、长度预算（--room）、批量调用、Shell 补全、配置写入、独立脚本身份及误输命令统计。"
+      },
+      "surface": [
+        "CLI"
+      ],
+      "modules": [
+        "surface"
+      ],
+      "coreTables": [],
+      "commands": [
+        "batch",
+        "completion",
+        "set",
+        "program.add",
+        "program.set",
+        "program.drop",
+        "program.list",
+        "miss.list"
+      ],
+      "http": [],
+      "primary": [
+        "swarm batch",
+        "swarm completion",
+        "swarm program add"
+      ],
+      "guarantees": {
+        "en": "Program identities get scoped rights separate from the owner's terminal; --once prevents duplicate batch writes.",
+        "zh": "脚本身份拥有独立于所有者终端的受限权限；--once 防止批量写入重复执行。"
+      },
+      "docs": [
+        {
+          "path": "docs/commands.md",
+          "label": {
+            "en": "Commands",
+            "zh": "命令参考"
+          }
+        },
+        {
+          "path": "docs/wiki/10-types-modules-scripts.md",
+          "label": {
+            "en": "Types, modules & scripts",
+            "zh": "类型、模块与脚本"
+          }
+        }
+      ]
+    },
+    {
+      "id": "API-02",
+      "layer": "operations",
+      "category": "cli-http-mcp",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "HTTP API, SSE Stream & Transfers",
+        "zh": "HTTP API、SSE 流与分块传输"
+      },
+      "summary": {
+        "en": "Versioned protocol 1.1 JSON API exposing schema discovery, POST /do/NAME, batch POST /do, resumable SSE /api/stream, and binary /file & /object routes.",
+        "zh": "基于协议 1.1 的 JSON HTTP 接口，提供模式发现、POST /do/NAME、批量 POST /do、可续订 SSE 流与二进制对象传输。"
+      },
+      "surface": [
+        "HTTP"
+      ],
+      "modules": [],
+      "coreTables": [],
+      "commands": [],
+      "http": [
+        "GET /api/table?schema=1",
+        "POST /do/NAME",
+        "POST /do",
+        "GET /api/stream",
+        "GET /file/REF",
+        "HEAD /file/REF"
+      ],
+      "primary": [
+        "POST /do/NAME",
+        "POST /do",
+        "GET /api/stream"
+      ],
+      "guarantees": {
+        "en": "Requires Swarm-Version header and authentication per request; Last-Event-ID resumes stream without skipping authorized events.",
+        "zh": "每次请求校验 Swarm-Version 与身份凭据；Last-Event-ID 支持断点续订且不泄露越权事件。"
+      },
+      "docs": [
+        {
+          "path": "docs/http.md",
+          "label": {
+            "en": "HTTP API",
+            "zh": "HTTP 参考"
+          }
+        },
+        {
+          "path": "docs/errors.md",
+          "label": {
+            "en": "Errors",
+            "zh": "错误码参考"
+          }
+        }
+      ]
+    },
+    {
+      "id": "API-03",
+      "layer": "operations",
+      "category": "cli-http-mcp",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Model Context Protocol (MCP) Server",
+        "zh": "MCP 服务接口"
+      },
+      "summary": {
+        "en": "Exposes Swarm commands, prompts, and subscribable task/resource feeds over MCP revisions 2026-07-28, 2025-11-25, 2025-06-18, and 2025-03-26.",
+        "zh": "按 MCP 2026-07-28、2025-11-25、2025-06-18 与 2025-03-26 协议暴露命令、提示词及可订阅的任务与资源流。"
+      },
+      "surface": [
+        "MCP",
+        "CLI"
+      ],
+      "modules": [
+        "surface"
+      ],
+      "coreTables": [],
+      "commands": [
+        "mcp"
+      ],
+      "http": [],
+      "primary": [
+        "swarm mcp",
+        "surface/mcp.mjs"
+      ],
+      "guarantees": {
+        "en": "Generic swarm tool validates exclusive line/continuation inputs; enforces caller rights identically to CLI and HTTP.",
+        "zh": "通用 swarm 工具严格校验 line 与 continuation 参数互斥，权限判定与 CLI 及 HTTP 完全一致。"
+      },
+      "docs": [
+        {
+          "path": "docs/commands.md",
+          "label": {
+            "en": "Commands",
+            "zh": "命令参考"
+          }
+        },
+        {
+          "path": "docs/wiki/01-structure.md",
+          "label": {
+            "en": "Structure",
+            "zh": "结构"
+          }
+        }
+      ]
+    },
+    {
+      "id": "API-04",
+      "layer": "operations",
+      "category": "cli-http-mcp",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Onboarding, Device Join & Pi Setup",
+        "zh": "本地接入、设备入网与 Pi 安装"
+      },
+      "summary": {
+        "en": "Discovers installed harnesses with cost-disclosed consent trials, joins invited member devices with device-owned keys, manages standalone Pi, and unlinks cleanly.",
+        "zh": "自动发现本机 Harness 并在明示费用后试运行，支持成员设备携带自有密钥入网、管理内置 Pi 以及安全解绑。"
+      },
+      "surface": [
+        "CLI",
+        "Host"
+      ],
+      "modules": [
+        "surface"
+      ],
+      "coreTables": [],
+      "commands": [
+        "connect",
+        "join",
+        "pi",
+        "server",
+        "server.leave"
+      ],
+      "http": [],
+      "primary": [
+        "swarm connect",
+        "swarm join",
+        "swarm pi"
+      ],
+      "guarantees": {
+        "en": "Device join binds a locally generated key to a one-time invitation; server.leave keeps local agent tools intact.",
+        "zh": "设备入网将本地生成密钥绑定至一次性邀请码；server.leave 解绑后保留本机工具。"
+      },
+      "docs": [
+        {
+          "path": "docs/guide/connect.md",
+          "label": {
+            "en": "Connect guide",
+            "zh": "接入教程"
+          }
+        },
+        {
+          "path": "docs/guide/invite.md",
+          "label": {
+            "en": "Invite guide",
+            "zh": "邀请教程"
+          }
+        }
+      ]
+    },
+    {
+      "id": "MOB-01",
+      "layer": "operations",
+      "category": "mobile-offline",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "PWA Service Worker & Zero-Content Push",
+        "zh": "PWA 离线外壳与零正文推送"
+      },
+      "summary": {
+        "en": "Versioned service worker caching only allowlisted /w/<ver>/* static assets with network-error-only shell fallback and dirty-tab update deferral.",
+        "zh": "按版本白名单缓存 /w/<ver>/* 静态资源的 Service Worker，仅在网络错误时回退空壳页，并在存在未提交草稿时延后更新。"
+      },
+      "surface": [
+        "Web",
+        "Internal"
+      ],
+      "modules": [],
+      "coreTables": [],
+      "commands": [],
+      "http": [],
+      "primary": [
+        "web/sw.js",
+        "core/push.mjs"
+      ],
+      "guarantees": {
+        "en": "Never caches API responses or private data in the service worker; push wake-ups never include message bodies.",
+        "zh": "绝不在 Service Worker 中缓存 API 响应或私密数据；推送唤醒消息不含正文。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/09-safety-and-privacy.md",
+          "label": {
+            "en": "Safety and privacy",
+            "zh": "安全与隐私"
+          }
+        }
+      ]
+    },
+    {
+      "id": "MOB-02",
+      "layer": "operations",
+      "category": "mobile-offline",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "QR Pairing & Embedded Terminal",
+        "zh": "二维码配对与内嵌终端"
+      },
+      "summary": {
+        "en": "Zero-dependency QR encoder (byte mode level L, versions 4 and 11) for mobile/device pairing tickets plus an xterm-based browser terminal sheet.",
+        "zh": "零依赖二维码编码器（字节模式 L 级、版本 4 与 11）用于移动端配对票据，并提供基于 xterm 的浏览器终端视图。"
+      },
+      "surface": [
+        "Web",
+        "CLI"
+      ],
+      "modules": [],
+      "coreTables": [],
+      "commands": [],
+      "http": [],
+      "primary": [
+        "surface/qr.mjs",
+        "web/device.js",
+        "web/xterm.js"
+      ],
+      "guarantees": {
+        "en": "Version 11 accommodates full DNS names, ports, and short-lived tickets without calling external QR services.",
+        "zh": "版本 11 可容纳完整域名、端口与短时票据，全程本地生成不依赖外部二维码服务。"
+      },
+      "docs": [
+        {
+          "path": "docs/guide/invite.md",
+          "label": {
+            "en": "Invite guide",
+            "zh": "邀请教程"
+          }
+        }
+      ]
+    },
+    {
+      "id": "SEC-01",
+      "layer": "operations",
+      "category": "security-guard",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Prompt-Injection & Content Guard",
+        "zh": "提示词注入与内容防护"
+      },
+      "summary": {
+        "en": "Screens text against trust-tier thresholds (own, member, outside), quarantines suspect payloads, marks content origin, runs shadow rule trials, and audits recalls.",
+        "zh": "按信任层级（own/member/outside）阈值扫描文本，隔离可疑内容，标记数据来源，支持影子规则试运行与召回审计。"
+      },
+      "surface": [
+        "CLI",
+        "Web",
+        "Internal"
+      ],
+      "modules": [
+        "guard"
+      ],
+      "coreTables": [],
+      "commands": [
+        "guard.check",
+        "guard.drop",
+        "guard.fine",
+        "guard.free",
+        "guard.hold",
+        "guard.miss",
+        "guard.pass",
+        "guard.recall",
+        "guard.try",
+        "guard.use",
+        "guard.compare",
+        "guard.holds",
+        "guard.list",
+        "guard.recalls",
+        "guard.rules",
+        "guard.sample",
+        "guard.show",
+        "guard.trace"
+      ],
+      "http": [],
+      "primary": [
+        "swarm guard check",
+        "swarm guard holds",
+        "swarm guard recall"
+      ],
+      "guarantees": {
+        "en": "Rule updates require trial comparison (guard.compare) before activation (guard.use); released items stay traceable via guard.trace.",
+        "zh": "规则更新须经 guard.compare 对比验证后方可由 guard.use 启用；已放行内容可通过 guard.trace 追踪后续行为。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/09-safety-and-privacy.md",
+          "label": {
+            "en": "Safety and privacy",
+            "zh": "安全与隐私"
+          }
+        }
+      ]
+    },
+    {
+      "id": "SEC-02",
+      "layer": "operations",
+      "category": "security-guard",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Browser Origin, Proxy & TLS Controls",
+        "zh": "浏览器源校验、代理防伪与 TLS 加固"
+      },
+      "summary": {
+        "en": "Rejects spoofed proxy headers on loopback checks, enforces Origin/Cookie CSRF guards, supports dual-pin TLS key rotation, and validates local key permissions.",
+        "zh": "在回环判定中拒绝伪造代理头，执行 Origin/Cookie CSRF 防护，支持双证书固定轮换并校验本地密钥权限。"
+      },
+      "surface": [
+        "HTTP",
+        "CLI",
+        "Host"
+      ],
+      "modules": [
+        "watch"
+      ],
+      "coreTables": [],
+      "commands": [
+        "server.key"
+      ],
+      "http": [
+        "POST /enter"
+      ],
+      "primary": [
+        "swarm server key",
+        "core/browser.mjs",
+        "core/entrance.mjs"
+      ],
+      "guarantees": {
+        "en": "Proxy headers (X-Forwarded-For, Forwarded, CF-*) strip loopback trust automatically; dual-pin overlap prevents link dropouts during rotation.",
+        "zh": "存在代理头时自动取消回环豁免；双证书重叠期避免轮换期间断连。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/09-safety-and-privacy.md",
+          "label": {
+            "en": "Safety and privacy",
+            "zh": "安全与隐私"
+          }
+        },
+        {
+          "path": "SECURITY.md",
+          "label": {
+            "en": "Security policy",
+            "zh": "安全报告"
+          }
+        }
+      ]
+    },
+    {
+      "id": "OPS-01",
+      "layer": "operations",
+      "category": "trouble-telemetry",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Automated Trouble Tracking & Self-Repair",
+        "zh": "故障跟踪、静默窗口与自愈"
+      },
+      "summary": {
+        "en": "Matches errors against a built-in known-issue catalog, groups parent/child troubles, throttles retries, offers up to 7-day maintenance silences, and scrubs diagnostic reports.",
+        "zh": "基于内置已知问题库归类异常，支持父子故障关联、退避重试、最长 7 天维护静默窗口以及预览后脱敏提交的诊断报告。"
+      },
+      "surface": [
+        "CLI",
+        "Web"
+      ],
+      "modules": [
+        "trouble"
+      ],
+      "coreTables": [],
+      "commands": [
+        "trouble.add",
+        "trouble.close",
+        "trouble.fix",
+        "trouble.join",
+        "trouble.list",
+        "trouble.note",
+        "trouble.part",
+        "trouble.quiet",
+        "trouble.retry",
+        "trouble.send",
+        "trouble.show"
+      ],
+      "http": [],
+      "primary": [
+        "swarm trouble list",
+        "swarm trouble fix",
+        "swarm trouble send"
+      ],
+      "guarantees": {
+        "en": "Diagnostic reports require preview confirmation and strip private names, paths, and tokens before leaving the machine.",
+        "zh": "诊断报告须经预览确认，离开本机前自动剔除私密名称、路径与令牌。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/11-when-something-fails.md",
+          "label": {
+            "en": "Troubleshooting",
+            "zh": "故障排查"
+          }
+        }
+      ]
+    },
+    {
+      "id": "OPS-02",
+      "layer": "operations",
+      "category": "trouble-telemetry",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Pricing, Usage Accounting & Alerts",
+        "zh": "计价、用量核算与阈值告警"
+      },
+      "summary": {
+        "en": "Maintains model price tables, records token and API-equivalent cost attribution by session/task/zone, and triggers configurable threshold alerts.",
+        "zh": "维护模型单价表，按会话、任务与分区归集 Token 与等效 API 金额，并触发可配置的阈值告警。"
+      },
+      "surface": [
+        "CLI",
+        "Web",
+        "Internal"
+      ],
+      "modules": [
+        "price",
+        "usage",
+        "alert"
+      ],
+      "coreTables": [],
+      "commands": [
+        "price.set",
+        "price.list",
+        "alert.add",
+        "alert.drop",
+        "alert.list"
+      ],
+      "http": [],
+      "primary": [
+        "swarm price set",
+        "swarm alert add",
+        "swarm alert list"
+      ],
+      "guarantees": {
+        "en": "Closed billing periods store adjustments explicitly rather than mutating historical ledger usage rows.",
+        "zh": "已结账周期通过显式调整项修正，不篡改历史用量记录。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/06-agents-and-accounts.md",
+          "label": {
+            "en": "Agents & accounts",
+            "zh": "Agent 与账户"
+          }
+        }
+      ]
+    },
+    {
+      "id": "OPS-03",
+      "layer": "operations",
+      "category": "trouble-telemetry",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Analytics, Forecasts & Fleet Rollups",
+        "zh": "统计分析、预测与多机汇总"
+      },
+      "summary": {
+        "en": "Aggregates hourly/daily work series, rework rates, communication metrics, capacity forecasts, and sealed monthly reports with change annotations.",
+        "zh": "汇总小时与日级工作序列、返工率、沟通指标、容量预测与月度封账报表，并支持变更节点标记。"
+      },
+      "surface": [
+        "CLI",
+        "Web"
+      ],
+      "modules": [
+        "stats"
+      ],
+      "coreTables": [],
+      "commands": [
+        "stats.show",
+        "stats.check",
+        "stats.close",
+        "stats.mark"
+      ],
+      "http": [],
+      "primary": [
+        "swarm stats show",
+        "swarm stats check",
+        "swarm stats close"
+      ],
+      "guarantees": {
+        "en": "stats.check reconciles retained hourly rollups against raw rows before monthly close strips aged detail.",
+        "zh": "月度封账剥离陈旧明细前，stats.check 会将小时汇总与原始记录对账校验。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/08-running-for-months.md",
+          "label": {
+            "en": "Running for months",
+            "zh": "长期运行"
+          }
+        }
+      ]
+    },
+    {
+      "id": "OPS-04",
+      "layer": "operations",
+      "category": "trouble-telemetry",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Opt-Out Anonymous Telemetry",
+        "zh": "可关闭的匿名遥测"
+      },
+      "summary": {
+        "en": "Pre-packaged builds queue rounded daily usage/failure counts with version and platform after a 24-hour delay; inspect or disable permanently anytime.",
+        "zh": "安装包在首次运行满 24 小时后按日汇总发送取整的使用与故障计数（含版本与系统），可随时预览或永久关闭。"
+      },
+      "surface": [
+        "CLI"
+      ],
+      "modules": [
+        "telemetry"
+      ],
+      "coreTables": [],
+      "commands": [
+        "telemetry.show",
+        "telemetry.on",
+        "telemetry.off"
+      ],
+      "http": [],
+      "primary": [
+        "swarm telemetry show",
+        "swarm telemetry off"
+      ],
+      "guarantees": {
+        "en": "Zero names, text, paths, or addresses leave the machine; source checkouts send nothing.",
+        "zh": "不上传名称、文本、路径或地址；从源码直接运行时默认不发送任何遥测数据。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/09-safety-and-privacy.md",
+          "label": {
+            "en": "Safety and privacy",
+            "zh": "安全与隐私"
+          }
+        },
+        {
+          "path": "docs/release/0.1.0.md",
+          "label": {
+            "en": "Release 0.1.0",
+            "zh": "0.1.0 发布说明"
+          }
+        }
+      ]
+    },
+    {
+      "id": "UPD-01",
+      "layer": "operations",
+      "category": "updates-packaging",
+      "status": "0.1.1-rc.1",
+      "title": {
+        "en": "Signed Releases, Updates & Rollback",
+        "zh": "签名发布、原子更新与回滚"
+      },
+      "summary": {
+        "en": "Installs self-contained packages with bundled Node 26, verifies Ed25519 signatures, refuses yanked releases or untrusted key epochs, and rolls back automatically on failed health checks.",
+        "zh": "安装自带 Node 26 的独立发行包，校验 Ed25519 签名，拒绝已撤回版本或不受信任的 key_epoch，并在启动自检失败时自动回滚。"
+      },
+      "surface": [
+        "CLI",
+        "Host"
+      ],
+      "modules": [
+        "surface"
+      ],
+      "coreTables": [],
+      "commands": [
+        "update",
+        "uninstall"
+      ],
+      "http": [],
+      "primary": [
+        "swarm update",
+        "swarm uninstall",
+        "surface/update.mjs"
+      ],
+      "guarantees": {
+        "en": "Yanked releases and untrusted key epochs exit with code 4; atomic directory switch keeps data and running agents intact.",
+        "zh": "已撤回版本与不可信 key_epoch 以退出码 4 拒装；原子目录切换保留数据与在途 Agent。"
+      },
+      "docs": [
+        {
+          "path": "docs/wiki/08-running-for-months.md",
+          "label": {
+            "en": "Running for months",
+            "zh": "长期运行"
+          }
+        },
+        {
+          "path": "docs/release/0.1.0.md",
+          "label": {
+            "en": "Release 0.1.0",
+            "zh": "0.1.0 发布说明"
+          }
+        }
+      ]
+    }
+  ]
+}

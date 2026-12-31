@@ -8,7 +8,7 @@ import { access } from "../core/rights.mjs";
 const heard = {};
 globalThis.addEventListener = (kind, hear) => { (heard[kind] ??= []).push(hear); };
 const gone = () => { for (const hear of heard.hashchange) hear({}); };
-const { change, RIGHTS, rightIn } = await import("../web/rights.js"), { choicesOf, headingOf, saidIn } = await import("../web/answer.js"), { sureWindow } = await import("../web/deeds.js"), { inviteWindow } = await import("../web/members.js"), { mayAct, verbs } = await import("../web/act.js"), { bar } = await import("../web/bar.js"), { consequences, nameOf } = await import("../web/right-cell.js"), { team } = await import("../web/team.js"), { state } = await import("../web/store.js");
+const { change, RIGHTS, rightIn } = await import("../web/rights.js"), { answerForm, choicesOf, headingOf, saidIn } = await import("../web/answer.js"), { sureWindow } = await import("../web/deeds.js"), { inviteWindow } = await import("../web/members.js"), { mayAct, verbs } = await import("../web/act.js"), { bar } = await import("../web/bar.js"), { consequences, nameOf } = await import("../web/right-cell.js"), { team } = await import("../web/team.js"), { state } = await import("../web/store.js");
 const chance = (seed) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
 test("W16 the page reckons a right as the hub does, whatever was given where", (t) => {
@@ -144,4 +144,78 @@ test("S6-05 a request for a right reads in the language of the page and with the
   assert.equal(headingOf({ id: 7, by: "hub", type: "finished", form: "review", title: "Review Add a percent formatter helper." }), "请验收 Add a percent formatter helper.");
   speak("en");
   assert.equal(headingOf({ id: 8, by: "hub", type: "finished", form: "review", title: "请验收把地图比例尺放大一倍。" }), "Review 把地图比例尺放大一倍。");
+});
+
+test("#36951 repair notices render steps without undefined or empty Expect/If-not and localize titles, bodies and row.what cleanly in EN and ZH", () => {
+  verbs.set("settle", { name: "settle", kind: "verb", right: "work", args: [] });
+  state.owner = true;
+  state.who = { person: "ada", rights: { "*": 9 } };
+  const repairNotice = {
+    id: 41, by: "hub", type: "repair", form: "act", state: "open", rev: 1, zone: "core", may: ["done", "cant"],
+    title: "检查未通过：Keep the index right",
+    why: "检查未通过：Keep the index right（Kimi 在 41 秒后发现“Keep the index right”未通过检查，正在排查），当前未登录任何 Agent 程序，无法自动修复，请自行排查或运行 swarm connect 接入。",
+    repair: {
+      action: "noAgent", code: "unknown",
+      titleEn: "A check failed: Keep the index right",
+      titleZh: "检查未通过：Keep the index right",
+      what: "Kimi found a failing check for “Keep the index right” after 41 s; the hub will investigate."
+    },
+    steps: [{
+      n: 1,
+      do: "处理完成后点击完成，或运行 swarm connect 接入 Agent 后重试。",
+      en: "Confirm Done once resolved, or run swarm connect to sign in an agent program.",
+      zh: "处理完成后点击完成，或运行 swarm connect 接入 Agent 后重试。"
+    }]
+  };
+
+  // EN UI on a ZH board: clean English title, body, and step with zero Han characters or empty placeholders
+  speak("en");
+  assert.equal(headingOf(repairNotice), "A check failed: Keep the index right");
+  const enWhy = saidIn(repairNotice, "why");
+  assert.equal(enWhy, "A check failed: Keep the index right (Kimi found a failing check for “Keep the index right” after 41 s; the hub will investigate); no agent program is signed in to repair it automatically, so check it yourself or run swarm connect.");
+  assert.doesNotMatch(enWhy, /\p{Script=Han}/u);
+  const enForm = wordsIn(answerForm(repairNotice));
+  assert.match(enForm, /1\. Confirm Done once resolved, or run swarm connect to sign in an agent program\./);
+  assert.doesNotMatch(enForm, /undefined|What you should see|If not/);
+  assert.match(enForm, /I'm stuck here/);
+
+  // ZH UI: translates row.what via log-words with zero raw English sentence inside Chinese parentheses
+  speak("zh");
+  assert.equal(headingOf(repairNotice), "检查未通过：Keep the index right");
+  const zhWhy = saidIn(repairNotice, "why");
+  assert.match(zhWhy, /检查未通过：Keep the index right（Kimi 在 41秒后发现“Keep the index right”未通过检查，正在排查），当前未登录任何 Agent 程序/);
+  assert.doesNotMatch(zhWhy, /found a failing check|the hub will investigate/);
+  const zhForm = wordsIn(answerForm(repairNotice));
+  assert.match(zhForm, /1\u3000处理完成后点击完成，或运行 swarm connect 接入 Agent 后重试。/);
+  assert.doesNotMatch(zhForm, /undefined|应看到|否则/);
+  assert.match(zhForm, /这一步遇到问题/);
+
+  // Raw string steps (legacy or direct array) render safely as do without "1. undefined" or empty Expect/If-not
+  speak("en");
+  const legacyStringSteps = { ...repairNotice, id: 42, repair: undefined, steps: ["Check the service and confirm Done."] };
+  const legacyWords = wordsIn(answerForm(legacyStringSteps));
+  assert.match(legacyWords, /1\. Check the service and confirm Done\./);
+  assert.doesNotMatch(legacyWords, /undefined|What you should see|If not/);
+  assert.match(legacyWords, /I'm stuck here/);
+
+  // Full structured step keeps title, do, Expect and If-not
+  const fullStep = {
+    ...repairNotice, id: 43, by: "ada", repair: undefined,
+    steps: [{ n: 1, title: "Renew TLS", do: "Run certbot renew", expect: "Certificate is valid", otherwise: "Check DNS records" }]
+  };
+  const fullWords = wordsIn(answerForm(fullStep));
+  assert.match(fullWords, /1\. Renew TLS.*Run certbot renew.*What you should see\s+Certificate is valid.*If not\s+Check DNS records.*I'm stuck here/);
+
+  // Request-based repair notice (lead) switches cleanly between EN and ZH
+  const leadRepair = {
+    id: 44, by: "hub", type: "repair", form: "act", state: "open", rev: 1, may: ["done", "cant"],
+    title: "请让新的助手接任负责人", why: "负责人无法重新上线。",
+    repair: { action: "lead", titleEn: "Please appoint a new lead", titleZh: "请让新的助手接任负责人", whyEn: "The lead could not reconnect.", whyZh: "负责人无法重新上线。" }
+  };
+  speak("en");
+  assert.equal(headingOf(leadRepair), "Please appoint a new lead");
+  assert.equal(saidIn(leadRepair, "why"), "The lead could not reconnect.");
+  speak("zh");
+  assert.equal(headingOf(leadRepair), "请让新的助手接任负责人");
+  assert.equal(saidIn(leadRepair, "why"), "负责人无法重新上线。");
 });

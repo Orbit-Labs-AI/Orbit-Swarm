@@ -24,8 +24,15 @@ export const tables = {
   type_held: { sees: "0", json: ["body","caller","options"] }
 };
 
+export function paired(hub) {
+  if (hub.ledger) return true;
+  if (hub.localLedger) return false;
+  return Boolean(hub.store?.value?.("SELECT 1 FROM sqlite_schema WHERE name='identity'")
+    && hub.store.value("SELECT 1 FROM identity WHERE id=1"));
+}
 export function leading(hub) {
-  return !hub.ledger || hub.live?.helm?.lead() === hub.ledger.id;
+  if (hub.ledger) return hub.live?.helm?.lead() === hub.ledger.id;
+  return !paired(hub);
 }
 export const identity = row => [row.board,row.scope,row.id];
 export const refOf = row => "type/" + row.board + "/" + row.scope + ":" + row.id;

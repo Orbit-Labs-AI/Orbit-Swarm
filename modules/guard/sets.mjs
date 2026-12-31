@@ -83,7 +83,7 @@ export function candidate(patch, id = 1, original = source) {
 const use = hub => hub.tables.rule_use.first("ORDER BY n DESC");
 export function initialize(hub) {
   if (!hub.store.value("SELECT count(*) FROM guard_sample")) hub.store.run("INSERT INTO guard_sample VALUES(?)", randomInt(2 ** 46));
-  if (!use(hub)) hub.tx(() => {
+  if (!use(hub) && (!hub.ledger || hub.store.inTransaction)) hub.tx(() => {
     const id = hub.tables.ruleset.add({ base: source, body: {}, digest: digest([base, {}]), by: "hub", at: hub.now() });
     hub.tables.rule_use.add({ ruleset: id, by: "hub", at: hub.now(), why: "Built-in rules" });
   });

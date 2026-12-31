@@ -1683,3 +1683,76 @@ test("S6-01 (#36879 residual) member agent start --task on an already-owned task
   assert.notEqual(mdup.state, "starting", "mdup must not stick in starting");
   assert.equal(server.tables.task.get(owned.id).owner, "other-agent", "must not steal task ownership");
 });
+
+test("S6-01 (#36930) member cut + down + leave + rejoin resets keeper.json high-water state so swarm up starts cleanly with exit 0", { timeout: 25000 }, async t => {
+  const { hub: server, invite } = await board(t);
+  const { existsSync, mkdirSync, writeFileSync } = await import("node:fs");
+  const net = await import("node:net");
+  const { kept, lives } = await import("../core/keep.mjs");
+  const maraDir = mkdtempSync(join(root, "s601-rejoin-hw-"));
+  const stateDir = join(maraDir, "state");
+  const dbFile = join(stateDir, "board.db");
+  const keeperFile = join(stateDir, "keeper.json");
+  const restFile = join(stateDir, "rest");
+
+  // Join once and simulate prior keeper run with board.id + hub.highWater=33 + keeper.json seq=33
+  const joined = await dispatchProgram(["join", await invite("mara", false), "--name", "mini", "--store", "file"], { root: maraDir });
+  assert.equal(joined.json.device, "mara.mini");
+  const mara = kernel(t, dbFile);
+  await mara.modules.node.start(mara);
+  for (let i = 0; i < 40 && !mara.live.memberClient.online; i++) await new Promise(r => setTimeout(r, 30));
+  assert.equal(mara.live.memberClient.online, true);
+
+  const oldBoardId = "old-member-board-id-36930";
+  mara.tx(() => {
+    mara.store.run("INSERT OR REPLACE INTO setting(name,value) VALUES('board.id',?)", JSON.stringify(oldBoardId));
+    mara.store.run("INSERT OR REPLACE INTO setting(name,value) VALUES('hub.highWater',?)", JSON.stringify(33));
+    mara.store.run("INSERT OR REPLACE INTO setting(name,value) VALUES('hub.lastAlive',?)", JSON.stringify(Date.now()));
+  });
+  await mara.flushed();
+  mkdirSync(stateDir, { recursive: true });
+  writeFileSync(keeperFile, JSON.stringify({
+    form: 1, pid: 0, root: maraDir, port: 0, hub: null, ready: false,
+    boot: "boot-old", mode: "normal", board: oldBoardId, seq: 33, life: 1,
+    falls: [], skip: [], version: "0.1.1", at: new Date().toISOString()
+  }));
+  writeFileSync(restFile, "history\n");
+
+  // Member cut + stop + server leave must purge stale keeper.json, rest marker, and old board.id/hub.highWater
+  await server.do("member.cut", { args: { who: "mara", why: "trial 3 cut" } }, local);
+  for (let i = 0; i < 50 && mara.tables.node_line.get(1)?.state !== "cut"; i++) await new Promise(r => setTimeout(r, 30));
+  assert.equal(mara.tables.node_line.get(1)?.state, "cut");
+  await mara.modules.node.stop(mara);
+  await stop(mara);
+
+  assert.equal((await leaveServer(dbFile)).device, "mara.mini");
+  assert.equal(existsSync(keeperFile), false, "leaveServer must remove stale state/keeper.json");
+  assert.equal(existsSync(restFile), false, "leaveServer must remove stale state/rest");
+
+  // Rejoin in the exact same SWARM_ROOT and run real 'swarm up' -> must exit 0 in normal mode (no checkHighWater gap!)
+  const inv2 = await invite("mara2", false);
+  const portProbe = net.createServer().listen(0, "127.0.0.1");
+  await once(portProbe, "listening");
+  const port = portProbe.address().port;
+  portProbe.close();
+  await once(portProbe, "close");
+  const env = { ...process.env, SWARM_ROOT: maraDir, SWARM_HOME: root, SWARM_PORT: String(port) };
+  const cli = (...args) => promisify(execFile)(process.execPath, ["bin/swarm", ...args], { env, timeout: 15000 });
+  t.after(async () => {
+    try { await cli("down"); } catch {}
+    const k = kept(keeperFile);
+    if (lives(k?.pid)) { try { process.kill(k.pid, "SIGTERM"); } catch {} }
+    if (lives(k?.hub)) { try { process.kill(k.hub, "SIGTERM"); } catch {} }
+  });
+
+  const rejoinOut = JSON.parse((await cli("join", inv2, "--name", "mini2", "--store", "file", "--json")).stdout);
+  assert.equal(rejoinOut.device, "mara2.mini2");
+  const upRes = await cli("up");
+  assert.ok(upRes.stdout != null);
+  const kAfter = kept(keeperFile);
+  assert.equal(kAfter.ready, true, "rejoined hub must become ready");
+  assert.equal(kAfter.mode, "normal", "rejoined hub must start in normal mode, not rest mode");
+  assert.notEqual(kAfter.board, oldBoardId, "rejoined board gets fresh board.id");
+  assert.equal(existsSync(restFile), false, "rejoined hub must not write state/rest history gap marker");
+  await cli("down");
+});

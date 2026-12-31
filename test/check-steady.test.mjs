@@ -352,3 +352,70 @@ test("S110 (#36912) author lead agent cannot edit its own active or aside check,
     assert.equal(h.tables.checks.get(hid).pending.definition.command, "echo ok");
   }
 });
+
+test("S110 (#36940 M1) author lead agent cannot retire its own active or aside check via check.drop, while independent lead, human, or hub can", async t => {
+  const { zhError } = await import("../surface/zh.mjs");
+  const h = kernel(t), zone = "core";
+  h.tables.zone.add({ id: zone, title: "Core", opened: 1 });
+  h.tables.session.add({ name: "lead-agent-1", person: "user", role: "lead", zone, harness: "claude", model: "claude-opus-5-6", family: "claude", state: "working", since: h.now() });
+  h.tables.post.add({ session: "lead-agent-1", zone, role: "lead", state: "held", since: h.now(), person: "user" });
+  h.tables.session.add({ name: "lead-agent-2", person: "user", role: "lead", zone, harness: "gemini", model: "gemini-3-pro", family: "gemini", state: "working", since: h.now() });
+  h.tables.post.add({ session: "lead-agent-2", zone, role: "lead", state: "held", since: h.now(), person: "user" });
+  h.tables.person.add({ id: "alice", salt: "test", at: h.now() });
+  h.tables.granted.add({ person: "alice", zone, level: 4, by: "user", at: h.now() });
+  const lead1 = { name: "lead-agent-1", person: "user", role: "lead", zone, trust: "swarm" };
+  const lead2 = { name: "lead-agent-2", person: "user", role: "lead", zone, trust: "swarm" };
+  const alice = { name: "alice", person: "alice", role: "member", trust: "member", proof: "device" };
+
+  // Draft check ("new") may still be retired by its author agent.
+  const { id: draftId } = add(h, { zone, condition: "draft_guard: `true`", covers: ["src"] }, lead1);
+  await h.do("check.drop", { args: { id: "C" + draftId, why: "discard draft" } }, lead1);
+  assert.equal(h.tables.checks.get(draftId).state, "off");
+
+  // Active ("on") and "aside" checks refuse check.drop from their author lead agent and remain in touched().
+  const { id } = add(h, { zone, condition: "guard: `node --test` (read tests)", covers: ["src"] }, lead1);
+  allow(h, { id }, { ...local, intent: approval(h, { id }) });
+  h.tables.checks.set(id, { state: "on" });
+  assert.deepEqual(touched(h, zone, ["src/a.mjs"]).map(c => c.id), [id]);
+  await assert.rejects(
+    h.do("check.drop", { args: { id: "C" + id, why: "author disabling own gate" } }, lead1),
+    { status: 403, error: "right", message: /Ask another lead to retire this check/ }
+  );
+  assert.equal(h.tables.checks.get(id).state, "on");
+  assert.deepEqual(touched(h, zone, ["src/a.mjs"]).map(c => c.id), [id]);
+
+  h.tables.checks.set(id, { state: "aside" });
+  assert.throws(
+    () => drop(h, { id, why: "author dropping aside check" }, lead1),
+    { status: 403, error: "right", message: /Ask another lead to retire this check/ }
+  );
+  assert.equal(h.tables.checks.get(id).state, "aside");
+
+  // A lead agent who authored a pending revision on an active check also cannot drop it while pending.
+  h.tables.checks.set(id, { state: "on" });
+  change(h, { id, command: "node --test --strict" }, lead2);
+  await assert.rejects(
+    h.do("check.drop", { args: { id: "C" + id, why: "pending author drops check" } }, lead2),
+    { status: 403, error: "right", message: /Ask another lead to retire this check/ }
+  );
+  h.tables.checks.set(id, { pending: null });
+
+  // An independent lead agent can retire lead1's active check.
+  await h.do("check.drop", { args: { id: "C" + id, why: "independent retirement" } }, lead2);
+  assert.equal(h.tables.checks.get(id).state, "off");
+  assert.deepEqual(touched(h, zone, ["src/a.mjs"]), []);
+
+  // Human owner and human zone lead can retire their own active check; internal hub auto-retirement works.
+  for (const [human, label] of [[local, "human_owner_drop"], [alice, "human_lead_drop"]]) {
+    const { id: hid } = add(h, { zone, condition: label + ": `true`", covers: ["src"] }, human);
+    allow(h, { id: hid }, { ...human, intent: approval(h, { id: hid }) });
+    h.tables.checks.set(hid, { state: "on" });
+    drop(h, { id: hid, why: "superseded" }, human);
+    assert.equal(h.tables.checks.get(hid).state, "off");
+  }
+  const { id: hubId } = add(h, { zone, condition: "hub_drop: `true`" }, lead1);
+  h.tables.checks.set(hubId, { state: "aside", by: "hub" });
+  drop(h, { id: hubId, why: "aside for 30 days" }, { name: "hub" });
+  assert.equal(h.tables.checks.get(hubId).state, "off");
+  assert.notEqual(zhError({ message: "Ask another lead to retire this check" }), "Ask another lead to retire this check");
+});

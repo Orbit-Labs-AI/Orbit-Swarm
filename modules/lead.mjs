@@ -370,7 +370,10 @@ class Helm {
   #leads(sent) {
     const began = this.lead() !== this.id;
     this.sent = sent;
-    if (began) this.hub.touch("lead");
+    if (began) {
+      this.hub.touch("lead");
+      this.hub.later("lead sync", 0, () => this.hub.modules.type?.syncProgram?.(this.hub));
+    }
   }
 
   #ordered(submit) {

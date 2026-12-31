@@ -28,18 +28,24 @@ const agent = { agent: "tester", family: "second", class: "model:tool:high", epo
 test("P5 participants cannot decide, the minimum table controls a security proof, disagreement is not a pass", () => {
   const s = sheet({}, ["a: Explain (judges 1)"]);
   const c = s.conditions[0];
-  const policy = { security: true, participants: ["maker"], authorFamilies: ["first"] };
+  const policy = { security: true, participants: ["maker"], authorFamilies: ["author"] };
   const proof = { ...spec, sheet: s };
   const vote = (by, family, result = "pass") => ({ name: "a", digest: c.digest, how: "agent", by, family, result });
   assert.deepEqual(requirements(c, policy), { agents: 2, families: 2 });
   assert.equal(requirements(c, { ...policy, single: true, person: "owner" }).person, "owner");
   assert.equal(requirements({ ...c, judges: 3 }, policy).agents, 3);
-  assert.equal(eligible({ how: "agent", by: "other", family: "first" }, { ...policy, level: "hard" }), false);
+  for (const level of [undefined, "plain", "known", "hard"]) {
+    assert.equal(eligible({ how: "agent", by: "other", family: "author" }, { ...policy, level }), false);
+    assert.equal(eligible({ how: "agent", by: "other", family: "author" }, { trial: true, authorFamilies: ["author"], level }), false);
+  }
   const state = (...votes) => evaluate(proof, votes, 50, policy).state;
   const first = vote("worker1", "first"), second = vote("worker2", "second");
   assert.equal(state(vote("maker", "third"), second), "asking");
+  assert.equal(state(vote("peer", "author"), second), "asking");
   assert.equal(state(first, vote("worker3", "first")), "asking");
   assert.equal(state(first, second), "met");
+  assert.deepEqual(new Set(evaluate(proof, [first], 50, { ...policy, level: "plain" }).answers.a.apart), new Set(["first", "author"]));
+  assert.deepEqual(evaluate(proof, [], 50, { ...policy, level: "plain" }).answers.a.apart, ["author"]);
   assert.equal(state({ ...first, until: 50 }, second), "asking");
   assert.equal(state({ ...first, why: "thin" }, second), "asking");
   assert.equal(state(first, vote("worker2", "second", "fail")), "asking");
@@ -47,6 +53,25 @@ test("P5 participants cannot decide, the minimum table controls a security proof
   assert.equal(state(first, vote("worker2", "second", "fail"), vote("third", "third", "fail")), "unmet");
   assert.equal(evaluate(proof, [first], 50, { level: "open", authorFamilies: ["first"] }).state, "asking");
   assert.equal(evaluate(proof, [first], 50, { level: "open", authorFamilies: ["first"], single: true }).state, "met");
+  // Stale verdicts from voided (reassigned/cancelled) invitations do not count in evaluate.
+  const voidedProof = {
+    ...proof,
+    asked: [
+      { agent: "worker1", how: "agent", names: ["a"], done: ["a"], void: "reassigned" },
+      { agent: "worker2", how: "agent", names: ["a"], done: ["a"] }
+    ]
+  };
+  assert.equal(evaluate(voidedProof, [first, second], 50, policy).state, "asking");
+  // Re-invited agent's stale verdict does not count until the new active invitation is done.
+  const reinvitedPending = {
+    ...proof,
+    asked: [
+      { agent: "worker1", how: "agent", names: ["a"], done: ["a"], void: "reassigned" },
+      { agent: "worker1", how: "agent", names: ["a"], done: [] },
+      { agent: "worker2", how: "agent", names: ["a"], done: ["a"] }
+    ]
+  };
+  assert.equal(evaluate(reinvitedPending, [first, second], 50, policy).state, "asking");
 });
 
 test("P5 the named person can settle a split even when they requested the proof", () => {

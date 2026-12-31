@@ -173,3 +173,71 @@ test("S113 redact masks RFC 3986 URL punctuation and keeps stdout/stderr chunk t
   assert.equal(outAll, "SPLIT=«API_TOKEN»\n");
   assert.equal(errAll, "ERR=«API_TOKEN» «API_TOKEN» «API_TOKEN»");
 });
+
+test("S113 (#36940 M2) redact masks wrapped base64/base64url (64/76-col, CRLF, indented, trailing-LF), JSON-escaped, and newline/whitespace-split secrets across chunk boundaries", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { existsSync } = await import("node:fs");
+  const secret = "Kx9" + "aB3$zP".repeat(30) + "EndZ9";
+  const b64 = Buffer.from(secret).toString("base64");
+  const b64url = Buffer.from(secret).toString("base64url");
+  const wrap = (str, width, sep = "\n") => str.match(new RegExp(".{1," + width + "}", "g")).join(sep);
+
+  const maskAll = (values, text, chunkSize = 0) => {
+    const r = redact(values);
+    const buf = Buffer.from(text);
+    if (!chunkSize) return Buffer.concat([r.push(buf), r.end()]).toString();
+    const parts = [];
+    for (let i = 0; i < buf.length; i += chunkSize) parts.push(r.push(buf.subarray(i, i + chunkSize)));
+    parts.push(r.end());
+    return Buffer.concat(parts).toString();
+  };
+
+  // 64-col (openssl base64) and 76-col (GNU/Python base64) LF/CRLF/indented wrapped base64 & base64url
+  const wrap64 = wrap(b64, 64, "\n") + "\n";
+  const wrap76 = wrap(b64, 76, "\r\n") + "\r\n";
+  const wrapUrlIndented = wrap(b64url, 40, "\n  ");
+  for (const [label, sample] of [["64-col", wrap64], ["76-col CRLF", wrap76], ["indented base64url", wrapUrlIndented]]) {
+    for (const step of [0, 1, 7, 31, 64]) {
+      const out = maskAll({ API_TOKEN: secret }, "PRE:" + sample + ":POST", step);
+      assert.equal(out.includes("«API_TOKEN»"), true, label + " step=" + step);
+      assert.equal(out.startsWith("PRE:«API_TOKEN»"), true, label + " prefix step=" + step);
+      assert.equal(out.endsWith(":POST"), true, label + " suffix step=" + step);
+      assert.equal(out.includes(b64.slice(0, 16)), false, label + " leaked start step=" + step);
+      assert.equal(out.includes(b64.slice(-16)), false, label + " leaked end step=" + step);
+    }
+  }
+
+  // Real openssl base64 if present on host
+  if (existsSync("/usr/bin/openssl")) {
+    const opensslWrapped = execFileSync("/usr/bin/openssl", ["base64"], { input: Buffer.from(secret) }).toString();
+    const outOpenssl = maskAll({ API_TOKEN: secret }, opensslWrapped, 19);
+    assert.equal(outOpenssl, "«API_TOKEN»\n");
+  }
+
+  // printenv-style trailing newline base64 on non-multiple-of-3 secret length
+  const oddSecret = "TokOddLength_1234567890!"; // 24? make 25 bytes (25 % 3 === 1)
+  const odd25 = oddSecret + "Z";
+  const printenvB64 = wrap(Buffer.from(odd25 + "\n").toString("base64"), 16, "\n");
+  assert.equal(maskAll({ ODD: odd25 }, printenvB64, 5), "«ODD»");
+
+  // JSON-escaped secrets (quotes, backslashes, newlines, non-ASCII, and Python-style \uXXXX)
+  const uni = 'Tok_"quoted"\\back\\nline-✓-998877';
+  const jsonLine = JSON.stringify({ token: uni, ok: "keep me" });
+  const outJson = maskAll({ API_TOKEN: uni }, jsonLine, 11);
+  assert.equal(outJson, '{"token":"«API_TOKEN»","ok":"keep me"}');
+  const pyAsciiJson = JSON.stringify(uni).replace("✓", "\\u2713");
+  assert.equal(maskAll({ API_TOKEN: uni }, pyAsciiJson), '"«API_TOKEN»"');
+
+  // Newline-split and whitespace-split raw secrets (>= 12 chars), plus streaming chunk boundaries
+  const half = Math.floor(secret.length / 2);
+  const splitNl = "before " + secret.slice(0, half) + "\n" + secret.slice(half) + " after";
+  const splitWs = "before " + secret.slice(0, 10) + "\r\n   " + secret.slice(10, 40) + " " + secret.slice(40) + " after";
+  for (const step of [0, 1, 13, 64]) {
+    assert.equal(maskAll({ API_TOKEN: secret }, splitNl, step), "before «API_TOKEN» after");
+    assert.equal(maskAll({ API_TOKEN: secret }, splitWs, step), "before «API_TOKEN» after");
+  }
+
+  // Normal text without the secret remains completely untouched
+  const normal = "normal log line 1\n  normal log line 2 with base64 SGVsbG8gV29ybGQh\r\nend";
+  assert.equal(maskAll({ API_TOKEN: secret, UNI: uni }, normal, 9), normal);
+});

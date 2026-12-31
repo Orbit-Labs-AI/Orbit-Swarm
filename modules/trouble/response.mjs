@@ -1,4 +1,4 @@
-import { clock } from "../../core/text.mjs";
+import { clock, short } from "../../core/text.mjs";
 import { boundary, chiefOf } from "../../core/address.mjs";
 import { mask } from "../../core/scrub.mjs";
 import { offers as harnessOffers } from "../../harness/index.mjs";
@@ -285,65 +285,136 @@ export function humanAction(e) {
   if (/requires your permission|approval required|需要授权/i.test(message)) return "permission";
 }
 
+const EN_CLASS_TITLES = Object.freeze({
+  machine: "The machine is out of resources",
+  refusal: "The model declined the work",
+  allowance: "The account has little or no time left",
+  network: "The connection failed",
+  hang: "The agent stopped making progress",
+  crash: "The work stopped unexpectedly",
+  provider: "The provider did not complete the request",
+  test: "A check failed",
+  repository: "The changes could not land",
+  data: "Stored data needs attention",
+  access: "An access boundary tripped",
+  hub: "The hub could not finish an operation"
+});
+
+const SPAN_ZH = { ms: "毫秒", s: "秒", min: "分钟", h: "小时", days: "天" };
+const spanZh = s => String(s ?? "").replace(/^([\d.]+) (ms|s|min|h|days)$/, (_, n, u) => `${n} ${SPAN_ZH[u]}`);
+const countsZh = s => String(s ?? "").replace(/\b([\d,]+) (passed|failed|skipped)\b/g,
+  (_, n, st) => `${n} ${{ passed: "项通过", failed: "项未通过", skipped: "项跳过" }[st]}`);
+const speakerZh = who => (who === "The hub" ? "调度服务" : who);
+
+function whatZh(raw, orig, work) {
+  const cleaned = String(raw ?? "").trim().replace(/[.。]+$/, "");
+  if (!cleaned) return "";
+  const d = orig?.data;
+  const title = work?.zh ?? work?.spec?.zh ?? d?.title;
+  const who = speakerZh(d?.who);
+  if (d?.say === "{who} found a failing check for “{title}” after {time}; the hub will investigate.") {
+    return `${who} 在 ${spanZh(d.time)}后发现“${title}”未通过检查，正在排查`;
+  }
+  if (d?.say === "{who} found a failing check for “{title}” after {time}.") {
+    return `${who} 在 ${spanZh(d.time)}后发现“${title}”检查未通过`;
+  }
+  if (d?.say === "{who} checked “{title}”: {what}; the hub will investigate.") {
+    return `${who}检查了“${title}”：${countsZh(d.what)}；正在排查`;
+  }
+  if (d?.say === "{who} checked “{title}”: {what}; the hub will retry.") {
+    return `${who}检查了“${title}”：${countsZh(d.what)}；稍后自动重试`;
+  }
+  if (d?.say === "{who} checked “{title}”: {what}.") {
+    return `${who}检查了“${title}”：${countsZh(d.what)}`;
+  }
+  if (d?.say === "{who} lost the result for “{title}”; the hub will check the interruption.") {
+    return `${who}丢失了“${title}”的检查结果，正在排查中断原因`;
+  }
+  if (d?.say === "The result of “{title}” is unknown.") {
+    return `“${title}”的检查结果尚不明确`;
+  }
+  let m = /^(.+?) found a failing check for “(.+?)” after ([\d.]+ (?:ms|s|min|h|days)); the hub will investigate$/.exec(cleaned);
+  if (m) return `${speakerZh(m[1])} 在 ${spanZh(m[3])}后发现“${work?.zh ?? work?.spec?.zh ?? m[2]}”未通过检查，正在排查`;
+  m = /^(.+?) found a failing check for “(.+?)” after ([\d.]+ (?:ms|s|min|h|days))$/.exec(cleaned);
+  if (m) return `${speakerZh(m[1])} 在 ${spanZh(m[3])}后发现“${work?.zh ?? work?.spec?.zh ?? m[2]}”检查未通过`;
+  m = /^(.+?) checked “(.+?)”: (.+?); the hub will investigate$/.exec(cleaned);
+  if (m) return `${speakerZh(m[1])}检查了“${work?.zh ?? work?.spec?.zh ?? m[2]}”：${countsZh(m[3])}；正在排查`;
+  m = /^(.+?) checked “(.+?)”: (.+?); the hub will retry$/.exec(cleaned);
+  if (m) return `${speakerZh(m[1])}检查了“${work?.zh ?? work?.spec?.zh ?? m[2]}”：${countsZh(m[3])}；稍后自动重试`;
+  m = /^(.+?) checked “(.+?)”: (.+?)$/.exec(cleaned);
+  if (m) return `${speakerZh(m[1])}检查了“${work?.zh ?? work?.spec?.zh ?? m[2]}”：${countsZh(m[3])}`;
+  m = /^(.+?) lost the result for “(.+?)”; the hub will check the interruption$/.exec(cleaned);
+  if (m) return `${speakerZh(m[1])}丢失了“${work?.zh ?? work?.spec?.zh ?? m[2]}”的检查结果，正在排查中断原因`;
+  return cleaned;
+}
+
 function personNotice(hub, row, action, zh) {
   const work = row.task && hub.tables.task.get(row.task);
   const orig = row.log && hub.events.get(row.log);
   const stepName = orig?.kind === "hub.fault" && typeof orig.data?.step === "string" ? mask(orig.data.step) : null;
-  const subject = (zh ? work?.zh ?? work?.spec?.zh : null) ?? work?.title ?? stepName ?? row.session;
-  const fallback = zh ? titleZh(row, subject) : titleOf(row.class, row.code === "unknown" ? null : row.code, "en");
-  const label = row.code === "manual" ? row.title
-    : (zh && !/\p{Script=Han}/u.test(row.title ?? "") ? fallback : (row.title || fallback));
-  const raw = row.what && row.what !== row.title && row.what !== label ? row.what.replace(/[.。]+$/, "") : "";
+  const enSubject = work?.title ?? stepName ?? row.session;
+  const zhSubject = work?.zh ?? work?.spec?.zh ?? work?.title ?? stepName ?? row.session;
+  const knownCode = row.code && row.code !== "unknown" && codeInfo(row.class, row.code);
+  const enProblem = knownCode ? titleOf(row.class, row.code, "en") : (EN_CLASS_TITLES[row.class] ?? titleOf(row.class, null, "en"));
+  const enFallback = enSubject ? short(enProblem + ": " + enSubject, 150) : enProblem;
+  const zhFallback = titleZh(row, zhSubject);
+  const titleEn = row.code === "manual" ? row.title
+    : (!/\p{Script=Han}/u.test(row.title ?? "") && row.title ? row.title : enFallback);
+  const titleZhText = row.code === "manual" ? row.title
+    : (!/\p{Script=Han}/u.test(row.title ?? "") ? zhFallback : (row.title || zhFallback));
+  const label = zh ? titleZhText : titleEn;
+  const rawFull = row.what && row.what !== row.title && row.what !== titleEn && row.what !== titleZhText ? row.what.trim() : "";
+  const rawEn = rawFull.replace(/[.。]+$/, "");
+  const rawZh = rawFull ? whatZh(rawFull, orig, work) : "";
+  const repair = { action, code: row.code ?? null, titleEn, titleZh: titleZhText, ...(rawFull ? { what: rawFull } : {}) };
   if (action === "noAgent") {
-    const why = zh
-      ? (raw ? `${label}（${raw}），当前未登录任何 Agent 程序，无法自动修复，请自行排查或运行 swarm connect 接入。` : `${label}，当前未登录任何 Agent 程序，无法自动修复，请自行排查或运行 swarm connect 接入。`)
-      : (raw ? `${label} (${raw}); no agent program is signed in to repair it automatically, so check it yourself or run swarm connect.` : `${label}; no agent program is signed in to repair it automatically, so check it yourself or run swarm connect.`);
-    const stepText = zh ? "处理完成后点击完成，或运行 swarm connect 接入 Agent 后重试。" : "Confirm Done once resolved, or run swarm connect to sign in an agent program.";
+    const whyZh = rawZh ? `${titleZhText}（${rawZh}），当前未登录任何 Agent 程序，无法自动修复，请自行排查或运行 swarm connect 接入。` : `${titleZhText}，当前未登录任何 Agent 程序，无法自动修复，请自行排查或运行 swarm connect 接入。`;
+    const whyEn = rawEn ? `${titleEn} (${rawEn}); no agent program is signed in to repair it automatically, so check it yourself or run swarm connect.` : `${titleEn}; no agent program is signed in to repair it automatically, so check it yourself or run swarm connect.`;
+    const stepZh = "处理完成后点击完成，或运行 swarm connect 接入 Agent 后重试。", stepEn = "Confirm Done once resolved, or run swarm connect to sign in an agent program.";
     const nextStep = zh ? "未登录 Agent 程序，等待人工处理。" : "No agent program is signed in; waiting for a person.";
-    return { title: label, why, step: stepText, nextStep };
+    return { title: label, why: zh ? whyZh : whyEn, step: zh ? stepZh : stepEn, stepEn, stepZh, nextStep, repair };
   }
   if (row.code === "front.cert") {
-    const why = zh
-      ? (raw ? `对外 TLS 证书需要处理（${raw}），请检查并更新证书。` : "对外 TLS 证书异常或即将到期，请检查并更新证书。")
-      : (raw ? `The public TLS certificate needs attention (${raw}); inspect and renew the certificate.` : "The public TLS certificate needs attention; inspect and renew the certificate.");
-    const stepText = zh ? "更新证书后点击完成，或等待下次外部检测自动恢复。" : "Confirm Done after renewing the certificate, or wait for the next check to recover.";
+    const whyZh = rawZh ? `对外 TLS 证书需要处理（${rawZh}），请检查并更新证书。` : "对外 TLS 证书异常或即将到期，请检查并更新证书。";
+    const whyEn = rawEn ? `The public TLS certificate needs attention (${rawEn}); inspect and renew the certificate.` : "The public TLS certificate needs attention; inspect and renew the certificate.";
+    const stepZh = "更新证书后点击完成，或等待下次外部检测自动恢复。", stepEn = "Confirm Done after renewing the certificate, or wait for the next check to recover.";
     const nextStep = zh ? "等待人工检查证书。" : "Waiting for a person to check the certificate.";
-    return { title: label, why, step: stepText, nextStep };
+    return { title: label, why: zh ? whyZh : whyEn, step: zh ? stepZh : stepEn, stepEn, stepZh, nextStep, repair };
   }
   if (row.code?.startsWith("front.")) {
-    const why = zh
-      ? (raw ? `公网地址连续外部检测失败（${raw}），请检查服务器地址、反向代理或隧道连接。` : "公网地址连续外部检测失败，请检查服务器地址、反向代理或隧道连接。")
-      : (raw ? `Repeated external checks of the public address failed (${raw}); check the server address, reverse proxy, or tunnel.` : "Repeated external checks of the public address failed; check the server address, reverse proxy, or tunnel.");
-    const stepText = zh ? "恢复后故障与通知会自动关闭，也可点击完成立即重试。" : "The trouble and notice close automatically once reachable, or confirm Done to recheck.";
+    const whyZh = rawZh ? `公网地址连续外部检测失败（${rawZh}），请检查服务器地址、反向代理或隧道连接。` : "公网地址连续外部检测失败，请检查服务器地址、反向代理或隧道连接。";
+    const whyEn = rawEn ? `Repeated external checks of the public address failed (${rawEn}); check the server address, reverse proxy, or tunnel.` : "Repeated external checks of the public address failed; check the server address, reverse proxy, or tunnel.";
+    const stepZh = "恢复后故障与通知会自动关闭，也可点击完成立即重试。", stepEn = "The trouble and notice close automatically once reachable, or confirm Done to recheck.";
     const nextStep = zh ? "等待公网地址恢复或人工排查。" : "Waiting for the public address to recover or a person to check it.";
-    return { title: label, why, step: stepText, nextStep };
+    return { title: label, why: zh ? whyZh : whyEn, step: zh ? stepZh : stepEn, stepEn, stepZh, nextStep, repair };
   }
-  const why = zh
-    ? (raw ? `${label}（${raw}），请人工排查处理。` : `${label}，请人工排查处理。`)
-    : (raw ? `${label} (${raw}); please inspect and resolve this.` : `${label}; please inspect and resolve this.`);
-  const stepText = zh ? "确认后会重试暂停的工作。" : "After your confirmation the paused work will be tried again.";
+  const whyZh = rawZh ? `${titleZhText}（${rawZh}），请人工排查处理。` : `${titleZhText}，请人工排查处理。`;
+  const whyEn = rawEn ? `${titleEn} (${rawEn}); please inspect and resolve this.` : `${titleEn}; please inspect and resolve this.`;
+  const stepZh = "确认后会重试暂停的工作。", stepEn = "After your confirmation the paused work will be tried again.";
   const nextStep = zh ? "等待处理。" : "Waiting for a person.";
-  return { title: label, why, step: stepText, nextStep };
+  return { title: label, why: zh ? whyZh : whyEn, step: zh ? stepZh : stepEn, stepEn, stepZh, nextStep, repair };
 }
 
 export function ask(hub, row, action) {
-  const zh = isZh(hub), i = zh ? 2 : 0;
-  let title, why, stepText, nextStep;
+  const zh = isZh(hub);
+  let title, why, stepText, stepEn, stepZh, nextStep, repair;
   if (action === "person" || action === "noAgent") {
-    ({ title, why, step: stepText, nextStep } = personNotice(hub, row, action, zh));
+    ({ title, why, step: stepText, stepEn, stepZh, nextStep, repair } = personNotice(hub, row, action, zh));
   } else {
     const words = requests[action] ?? requests.permission;
-    title = words[i];
-    why = words[i + 1];
-    stepText = action === "lead"
-      ? (zh ? "接任后，未读消息会自动转交。" : "Unread messages will pass to the new lead.")
-      : (zh ? "确认后会重试暂停的工作。" : "After your confirmation the paused work will be tried again.");
-    nextStep = words[i] + (zh ? "。" : ".");
+    const [titleEn, whyEn, titleZhText, whyZh] = words;
+    title = zh ? titleZhText : titleEn;
+    why = zh ? whyZh : whyEn;
+    stepEn = action === "lead" ? "Unread messages will pass to the new lead." : "After your confirmation the paused work will be tried again.";
+    stepZh = action === "lead" ? "接任后，未读消息会自动转交。" : "确认后会重试暂停的工作。";
+    stepText = zh ? stepZh : stepEn;
+    nextStep = title + (zh ? "。" : ".");
+    repair = { action, code: row.code ?? null, titleEn, titleZh: titleZhText, whyEn, whyZh };
   }
   hub.count("fault.asked");
   const notice = hub.modules.human.raise(hub, {
     type: "repair", source: "trouble/" + row.id, data: { id: String(row.id) }, zone: row.zone,
-    title, why, urgent: action === "lead", steps: [stepText]
+    title, why, urgent: action === "lead", steps: [{ n: 1, do: stepText, en: stepEn, zh: stepZh }], repair
   });
   step(hub, row, { state: "human", helper: null, due: null, notice: "N" + notice.id, next: nextStep },
     "The hub asked the owner to act on “{title}”; work is paused.");

@@ -5,7 +5,7 @@ import { commitNotice } from "./answer.mjs";
 import { pointsOf } from "./progress.mjs";
 import { activeDeputy, evaluateStanding, localHubId, permissionDigest, shouldOfferStanding } from "./standing.mjs";
 import { fail, getNoticeType, parseSpan, renderTemplate, validateNoticeData } from "./types.mjs";
-import { QUESTIONS_PER_NOTICE, normalizeSpaces, replaceSessionNames, validateQuestion, worthPerson } from "./words.mjs";
+import { QUESTIONS_PER_NOTICE, normalizeSpaces, normalizeSteps, replaceSessionNames, validateQuestion, worthPerson } from "./words.mjs";
 import { checkAskQuota, eligibleRecipients, leaderAbove } from "./who.mjs";
 
 const MINUTE = 60_000, DAY = 86_400_000;
@@ -39,7 +39,7 @@ function revise(hub, input, caller) {
   }) : merged;
   const { title, why, detail } = validated, body = { ...n.body };
   for (const k of ["options","recommend","because","propose","silence","link","files","steps","parts"]) {
-    if (validated[k] !== undefined) body[k] = validated[k];
+    if (validated[k] !== undefined) body[k] = k === "steps" ? normalizeSteps(validated[k]) : validated[k];
   }
   const now = hub.now();
   const due = input.due === undefined ? n.due
@@ -225,7 +225,8 @@ function raise(hub, input, caller, batch) {
   const body = {
     options, recommend: q.recommend ?? data.recommend, because: q.because ?? data.because,
     propose: q.propose ?? data.propose, parts: q.parts, silence: q.silence ?? type.take("silence") ?? "wait",
-    files: q.files ?? [], link: q.link, steps: q.steps, ask: data.ask, decidedWithout: input.decidedWithout,
+    files: q.files ?? [], link: q.link, steps: normalizeSteps(q.steps), ask: data.ask, decidedWithout: input.decidedWithout,
+    ...(input.repair && { repair: input.repair }),
     vote: input.vote || undefined, prior: priorSettled ? { ...priorSettled, again: input.again } : undefined,
     pendingReason: pendingReason ?? undefined, delegatedFrom: delegatedFrom.size ? Object.fromEntries(delegatedFrom) : undefined
   };

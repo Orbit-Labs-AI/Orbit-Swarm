@@ -406,3 +406,22 @@ test("S1-04 top localizes Test of titles and hub activity lines in zh and honors
   stdin.emit("data", "q");
   assert.equal((await done).exitCode, 0);
 });
+
+test("#36952 G6 top displays proper names for all built-in and ACP harnesses", async () => {
+  const { default: acp } = await import("../harness/acp.json", { with: { type: "json" } });
+  const expected = [
+    ["claude", "Claude Code"], ["codex", "Codex"], ["pi", "Pi"], ["play", "Play"],
+    ...acp.map(({ id, name }) => [id, name])
+  ];
+  assert.ok(acp.length >= 6, "covers all supported ACP harnesses");
+  for (const [id, name] of expected) {
+    const m = createTopModel({ cols: 120, rows: 24, noColor: true });
+    applySnapshot(m, {
+      seq: 1,
+      sessions: [{ name: "agent-" + id, state: "working", zone: "core", harness: id }],
+      tasks: [], messages: []
+    });
+    const frame = plain(renderTopFrame(m));
+    assert.ok(frame.includes(name), `expected top frame for harness ${id} to include ${JSON.stringify(name)}`);
+  }
+});

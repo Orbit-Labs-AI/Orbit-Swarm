@@ -833,3 +833,64 @@ test("non-exhausted limit.low warning with until does not shut the account gate"
   const gate = hub.tables.gate.get("account/claude");
   assert.ok(!gate || gate.mode !== "shut", "limit.low warning must not shut account gate");
 });
+
+test("#36951 repair notices normalize steps to objects, keep bilingual metadata, and translate row.what in ZH", async t => {
+  const { showNotice } = await import("../modules/human/notice.mjs");
+  const { validateQuestion } = await import("../modules/human/words.mjs");
+  const { ask } = await import("../modules/trouble/response.mjs");
+
+  const q = validateQuestion({ title: "Check host", why: "Needs manual check.", steps: ["Run swarm connect."] }, { form: "act" });
+  assert.deepEqual(q.steps, [{ n: 1, do: "Run swarm connect." }]);
+
+  const hub = kernel(t);
+  hub.setTo("userLanguage", "zh");
+  hub.setTo("dispatch", true);
+  hub.after = () => {};
+  await hub.modules.resource.report(hub, { cores: 4, cpu: 0, memory: 16, free: 12, disk: 80, totalDisk: 100, has: ["git"] });
+  hub.tables.zone.add({ id: "core", title: "Kernel and store", opened: hub.now() });
+  const work = addTask(hub, { zone: "core", title: "Keep the index right", state: "doing" }, "user");
+  hub.emit("run.failed", {
+    ref: "run/1", zone: "core", level: 2, by: "Kimi",
+    data: {
+      say: "{who} found a failing check for “{title}” after {time}; the hub will investigate.",
+      who: "Kimi", title: "Keep the index right", time: "41 s", task: work.id
+    }
+  });
+  const [summary] = hub.read("notices").rows;
+  assert.equal(summary.type, "repair");
+  assert.equal(summary.repair.action, "noAgent");
+  assert.equal(summary.repair.titleEn, "A check failed: Keep the index right");
+  assert.equal(summary.repair.titleZh, "检查未通过：Keep the index right");
+  assert.match(summary.repair.what, /Kimi found a failing check/);
+  assert.match(summary.why, /41 秒后发现“Keep the index right”未通过检查，正在排查/);
+  assert.doesNotMatch(summary.why, /found a failing check|the hub will investigate/);
+
+  const full = showNotice(hub, summary.id);
+  assert.equal(full.steps.length, 1);
+  assert.equal(typeof full.steps[0], "object");
+  assert.equal(full.steps[0].n, 1);
+  assert.match(full.steps[0].en, /Confirm Done once resolved/);
+  assert.match(full.steps[0].zh, /处理完成后点击完成/);
+
+  // CLI text rendering must never print [object Object] for structured steps
+  const shown = hub.read("notice", { id: "N" + summary.id });
+  const textZh = hub.modules.human.reads.notice.words(shown, "zh");
+  const textEn = hub.modules.human.reads.notice.words(shown, "en");
+  assert.doesNotMatch(textZh + textEn, /\[object Object\]/);
+  assert.match(textZh, /1\. 处理完成后点击完成/);
+  assert.match(textEn, /1\. Confirm Done once resolved/);
+
+  // Request-based repair notice (lead) also keeps bilingual title/why/steps
+  const leadId = hub.tables.trouble.add({
+    class: "crash", code: "session.lost", thing: "session/lead-1", hub: "here", zone: null,
+    title: "Lead lost", what: "Lead lost pane", state: "open", first: hub.now(), last: hub.now(), fixes: 0
+  });
+  ask(hub, hub.tables.trouble.get(leadId), "lead");
+  const leadNotice = hub.tables.notice.first("WHERE source = ?", "trouble/" + leadId);
+  const leadFull = showNotice(hub, leadNotice.id);
+  assert.equal(leadFull.repair.titleEn, "Please appoint a new lead");
+  assert.equal(leadFull.repair.titleZh, "请让新的助手接任负责人");
+  assert.match(leadFull.repair.whyEn, /Open a new assistant/);
+  assert.match(leadFull.repair.whyZh, /负责人无法重新上线/);
+  assert.equal(leadFull.steps[0].en, "Unread messages will pass to the new lead.");
+});

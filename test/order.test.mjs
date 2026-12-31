@@ -10,6 +10,9 @@ import { format } from "../core/answer.mjs";
 import { titleOfOrder } from "../modules/human/order.mjs";
 
 const give = (hub, text, options = {}) => hub.do("order", { words: [text], options }, local);
+const settleAll = hub => {
+  while (hub.store.value("SELECT seq FROM reader WHERE name='on'") < hub.seq) hub.reactions.settle();
+};
 
 test("B4 the person skill looks up decisions by type rather than treating the zone as a filename", async t => {
   const { guide } = await import("../surface/guides.mjs");
@@ -105,6 +108,7 @@ test("with no lead the dispatcher gives the exact request to a planner and its f
   assert.equal(hub.tables.task.count("kind = 'request'"), 1);
   assert.equal(hub.tables.task.get(task.id).spec.words, text);
   await hub.do("task.accept", { words: ["page", "verified"] });
+  settleAll(hub);
   const [review] = hub.read("notices").rows;
   assert.equal(review.form, "review");
   assert.deepEqual(review.about, ["task/" + task.id]);
@@ -266,6 +270,7 @@ test("S1-05 member with work in one zone gets a planner restricted to that zone 
   hub.tables.granted.add({ person: "alice", zone: "alpha", level: 3, by: "user", at: hub.now() });
   assert.deepEqual(hub.read("zones", {}, planner).map(z => z.id), ["alpha"]);
   await hub.do("task.accept", { words: ["a1", "ok"] });
+  settleAll(hub);
   assert.equal(hub.tables.task.get(req.id).state, "done");
   assert.throws(() => hub.read("task", { id: req.id }, planner), { status: 404 });
   assert.equal(hub.store.value("SELECT state FROM post WHERE session=? AND zone='' AND role='plan'", planner.name), "ended");
@@ -368,6 +373,7 @@ test("S5-07 (#36868) order --request and point set on a done request without a l
   await hub.do("plan.load", { args: { request: reqId, book: { name: "plan.md", text: book1 } } }, local);
   hub.modules.task.move(hub, "pct", "done", "user");
   hub.modules.task.move(hub, "doc", "done", "user");
+  settleAll(hub);
   assert.equal(hub.tables.task.get(reqId).state, "done");
   const rev1 = hub.tables.notice.first("WHERE type='finished' AND state='open' AND source=?", "task/" + reqId);
   assert.ok(rev1, "finished review notice opens");
@@ -394,6 +400,7 @@ test("S5-07 (#36868) order --request and point set on a done request without a l
   assert.equal(hub.tables.task.get(reqId).spec.needsPlan, undefined);
   assert.equal(hub.tables.task.get("ver").state, "ready");
   hub.modules.task.move(hub, "ver", "done", "user");
+  settleAll(hub);
   assert.equal(hub.tables.task.get(reqId).state, "done");
   hub.modules.session.close(hub, planner2, "finished replan");
 

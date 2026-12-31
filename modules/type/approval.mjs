@@ -6,6 +6,7 @@ import { digest, group } from "../guard/common.mjs";
 import { lifecycle, refused } from "./life.mjs";
 import { object, refuse } from "./fields.mjs";
 import { packFiles, unpack } from "./pack.mjs";
+import { syncProgram } from "./registry.mjs";
 import { keyOf, leading, proposal, refOf } from "./storage.mjs";
 
 function inspect(hub, body, scope, caller) {
@@ -186,6 +187,8 @@ async function receiveRelease(hub, req, from) {
 export function join(hub) {
   if (!hub.peer) return;
   hub.peer.handle("type.release", (req, from) => receiveRelease(hub, req, from));
+  hub.care("type.program", ["lead"], () => syncProgram(hub));
+  syncProgram(hub);
 }
 
 const held = (h, id) => h.store.get("SELECT * FROM type_held WHERE id=?", id);

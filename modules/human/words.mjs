@@ -156,6 +156,16 @@ export function parseOptions(rawOptions, { vote = false, lang, recipient, sessio
   });
 }
 
+export function normalizeSteps(steps, ctx) {
+  if (!steps) return undefined;
+  if (!Array.isArray(steps)) return parseStepsMarkdown(steps, ctx);
+  return steps.map((step, i) => {
+    if (typeof step === "string") return { n: i + 1, do: normalizeSpaces(step) };
+    if (step && typeof step === "object") return { n: step.n ?? i + 1, ...step };
+    return { n: i + 1, do: normalizeSpaces(String(step ?? "")) };
+  });
+}
+
 export function parseStepsMarkdown(markdown, { lang, recipient } = {}) {
   if (typeof markdown !== "string" || !markdown.trim()) throw fail("usage", "steps must be non-empty Markdown");
   if (Buffer.byteLength(markdown, "utf8") > 64 * 1024) throw fail("usage", "choose a short Markdown file for --steps");
@@ -266,7 +276,7 @@ export function validateQuestion(input, { form = "decide", vote = false, lang, r
     throw fail("usage", "set --due when silence takes an action");
   }
 
-  const steps = input.steps ? (Array.isArray(input.steps) ? input.steps : parseStepsMarkdown(input.steps, ctx)) : undefined;
+  const steps = normalizeSteps(input.steps, ctx);
 
   return {
     title, why, options, recommend, because, propose, silence, due, parts, steps, link,

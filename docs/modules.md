@@ -11,7 +11,7 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 `type` | 2 | 4 | 3 | 7 | 0 | 5 | 2
 `peer` | 6 | 7 | 1 | 6 | 0 | 0 | 0
 `node` | 8 | 0 | 0 | 0 | 0 | 1 | 3
-`lead` | 1 | 4 | 0 | 0 | 0 | 0 | 3
+`lead` | 1 | 4 | 0 | 0 | 0 | 0 | 4
 `member` | 7 | 9 | 7 | 10 | 0 | 10 | 4
 `zone` | 6 | 6 | 2 | 7 | 2 | 4 | 5
 `session` | 11 | 26 | 9 | 27 | 13 | 16 | 14
@@ -95,7 +95,7 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 - **Verbs:** `lead.mode`, `lead.pass`, `lead.show`, `lead.vote`
 - **Reads:** none
 - **Events:** none
-- **Uses of others:** tables: none; modules: `dispatch`, `resource`, `zone`
+- **Uses of others:** tables: none; modules: `dispatch`, `resource`, `type`, `zone`
 
 ## `member`
 - **Files:** `modules/member.mjs` and 5 files under `modules/member/`

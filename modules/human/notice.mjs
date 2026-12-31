@@ -192,7 +192,7 @@ export function computeMay(n, type, hub = null) {
 }
 
 const details = ["options", "recommend", "because", "propose", "parts", "silence", "files", "link", "second",
-  "ask", "prior", "pinnedPoints", "suggestStanding", "offlineNote", "checked"];
+  "ask", "prior", "pinnedPoints", "suggestStanding", "offlineNote", "checked", "repair"];
 const viewer = ({ person, name, owner }) => person ?? name ?? (owner ? "user" : undefined);
 function project(hub, row, view, full = false) {
   const type = getNoticeType(hub, row.type, row.v);

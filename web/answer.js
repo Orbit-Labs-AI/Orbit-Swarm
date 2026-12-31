@@ -5,7 +5,8 @@ import { deed, deeds } from "./deed.js";
 import { DEEDS, press, sentences } from "./deeds.js";
 import { h } from "./dom.js";
 import { field, isWrong, show } from "./form.js";
-import { refusal } from "./hub-words.js";
+import "./log-words.js";
+import { ofHub as hubSaid, refusal } from "./hub-words.js";
 import { decide as settleDraft, draftAt, write } from "./keep.js";
 import { zoneName } from "./parts.js";
 import { ADDS, NAMES, RIGHTS } from "./rights.js";
@@ -54,7 +55,22 @@ function ofHub(text) {
   const own = translated(text), { say, values } = (own === text && heard(text)) || {};
   return say ? t(say, { ...values, ...(values.zone && { zone: zoneName(values.zone) }) }) : own;
 }
-learn({ "{who} asks for the right “{right}” in {zone}": "{who}申请{zone}的“{right}”权限", "With it {who} can {what}.": "获准后，{who}可以{what}。", "the whole swarm": "整个 Swarm", "Review the completed work": "请验收刚完成的工作", "Review {what}": "请验收{what}" });
+learn({
+  "{who} asks for the right “{right}” in {zone}": "{who}申请{zone}的“{right}”权限", "With it {who} can {what}.": "获准后，{who}可以{what}。", "the whole swarm": "整个 Swarm", "Review the completed work": "请验收刚完成的工作", "Review {what}": "请验收{what}",
+  "{label} ({what}); no agent program is signed in to repair it automatically, so check it yourself or run swarm connect.": "{label}（{what}），当前未登录任何 Agent 程序，无法自动修复，请自行排查或运行 swarm connect 接入。",
+  "{label}; no agent program is signed in to repair it automatically, so check it yourself or run swarm connect.": "{label}，当前未登录任何 Agent 程序，无法自动修复，请自行排查或运行 swarm connect 接入。",
+  "The public TLS certificate needs attention ({what}); inspect and renew the certificate.": "对外 TLS 证书需要处理（{what}），请检查并更新证书。",
+  "The public TLS certificate needs attention; inspect and renew the certificate.": "对外 TLS 证书异常或即将到期，请检查并更新证书。",
+  "Repeated external checks of the public address failed ({what}); check the server address, reverse proxy, or tunnel.": "公网地址连续外部检测失败（{what}），请检查服务器地址、反向代理或隧道连接。",
+  "Repeated external checks of the public address failed; check the server address, reverse proxy, or tunnel.": "公网地址连续外部检测失败，请检查服务器地址、反向代理或隧道连接。",
+  "{label} ({what}); please inspect and resolve this.": "{label}（{what}），请人工排查处理。",
+  "{label}; please inspect and resolve this.": "{label}，请人工排查处理。",
+  "Confirm Done once resolved, or run swarm connect to sign in an agent program.": "处理完成后点击完成，或运行 swarm connect 接入 Agent 后重试。",
+  "Confirm Done after renewing the certificate, or wait for the next check to recover.": "更新证书后点击完成，或等待下次外部检测自动恢复。",
+  "The trouble and notice close automatically once reachable, or confirm Done to recheck.": "恢复后故障与通知会自动关闭，也可点击完成立即重试。",
+  "After your confirmation the paused work will be tried again.": "确认后会重试暂停的工作。",
+  "Unread messages will pass to the new lead.": "接任后，未读消息会自动转交。"
+});
 /** Somebody asks for a right. The hub wrote that in the language which the board had just then, so it is said anew from what the notice knows, with what follows from a yes. */
 function access({ type, zone, data: { who, right } = {} }) {
   const level = RIGHTS.indexOf(right);
@@ -80,9 +96,59 @@ function finishedTitle(n) {
     return t("Review {what}", { what: subject });
   }
 }
+function repairWhat(raw) {
+  if (!raw) return "";
+  const trimmed = raw.trim();
+  if (language() !== "zh") return trimmed.replace(/[.。]+$/, "");
+  let text = hubSaid(trimmed);
+  if (text === trimmed && !/[.!?。！？]$/.test(trimmed)) {
+    const dotted = hubSaid(trimmed + ".");
+    if (dotted !== trimmed + ".") text = dotted;
+  }
+  return text.replace(/[.。]+$/, "");
+}
+function repairText(n, key) {
+  if (n.type !== "repair") return undefined;
+  const info = n.repair, lang = language();
+  if (info) {
+    if (key === "title") return lang === "zh" ? (info.titleZh || n.title) : (info.titleEn || n.title);
+    if (key === "why") {
+      if (info.whyEn || info.whyZh) return lang === "zh" ? (info.whyZh || n.why) : (info.whyEn || n.why);
+      const label = lang === "zh" ? (info.titleZh || n.title) : (info.titleEn || n.title);
+      const what = info.what ? repairWhat(info.what) : "";
+      const detail = what && what !== label ? what : "";
+      if (info.action === "noAgent") {
+        return detail
+          ? t("{label} ({what}); no agent program is signed in to repair it automatically, so check it yourself or run swarm connect.", { label, what: detail })
+          : t("{label}; no agent program is signed in to repair it automatically, so check it yourself or run swarm connect.", { label });
+      }
+      if (info.code === "front.cert") {
+        return detail
+          ? t("The public TLS certificate needs attention ({what}); inspect and renew the certificate.", { what: detail })
+          : t("The public TLS certificate needs attention; inspect and renew the certificate.");
+      }
+      if (info.code?.startsWith("front.")) {
+        return detail
+          ? t("Repeated external checks of the public address failed ({what}); check the server address, reverse proxy, or tunnel.", { what: detail })
+          : t("Repeated external checks of the public address failed; check the server address, reverse proxy, or tunnel.");
+      }
+      return detail
+        ? t("{label} ({what}); please inspect and resolve this.", { label, what: detail })
+        : t("{label}; please inspect and resolve this.", { label });
+    }
+  }
+  if (key === "why" && lang === "zh" && typeof n.why === "string") {
+    return n.why.replace(/（([^（）]+)）/g, (all, inner) => {
+      const local = repairWhat(inner);
+      return local && local !== inner ? `（${local}）` : all;
+    });
+  }
+}
 export function saidIn(n, key) {
   const own = access(n)[key];
   if (own) return own;
+  const rep = repairText(n, key);
+  if (rep) return rep;
   const says = typesOf("notice").find(({ id }) => id === n.type)?.rules?.says;
   if (says?.[language()] && Object.values(says).some((one) => filled(one[key], n) === n[key])) return filled(says[language()][key], n);
   if (key === "title") { const fin = finishedTitle(n); if (fin) return fin; }
@@ -245,12 +311,22 @@ async function copy(node, text) {
 function byHand(n, draft, busy) {
   const steps = n.steps ?? [], ticked = draft.data.ticked ?? [], stuck = at(n).step, go = () => void send(n, draft, ["done", draft.text.trim()].filter(Boolean).join(" ")), report = () => { const text = draft.text.trim(); if (!text) { at(n).error = t("What happened instead?"); return changed(); } void send(n, draft, (wants(n, "cant") ? "cant " : "skip ") + (stuck ? stuck + ": " : "") + text); };
   if (stuck || at(n).is === "cant") return [stuck && h("b", { key: "stuck" }, t("Stuck at step {n}", { n: stuck })), words(n, draft, { placeholder: "What happened instead?", rows: 2, isLast: report }), foot(h("button", { type: "button", class: "button strong", disabled: busy, onclick: report }, t("Report it")), quiet("Back", () => turn(n, "", { step: undefined })))];
+  const sayStep = (value) => (n.by === "hub" ? ofHub(value) : translated(value));
   return [
     steps.length > 1 && h("p", { class: "soft", key: "count" }, t("{done} of {all} steps", { done: ticked.length, all: steps.length })),
-    steps.length > 0 && h("ol", { class: "steps-of", key: "steps" }, steps.map((one, i) => { const no = one.n ?? i + 1, isOver = ticked.includes(no); return h("li", { key: no, class: isOver ? "over" : null },
-      h("label", { class: "tick" }, h("input", { type: "checkbox", drawn: (node) => { node.checked = isOver; }, onchange: (event) => setData(n, draft, { ticked: event.target.checked ? [...ticked, no] : ticked.filter((other) => other !== no) }) }), h("b", null, no + (language() === "zh" ? "　" : ". ") + translated(one.title))),
-      h("p", null, translated(one.do)), one.command && h("div", { class: "command" }, h("pre", null, one.command), deeds(deed("copy", "Copy command", (event) => void copy(event.currentTarget, one.command), { "aria-live": "polite" }))), one.picture && h("img", { src: "/file/" + one.picture, alt: translated(one.title), loading: "lazy" }),
-      h("p", null, h("span", { class: "soft" }, t("What you should see"), " "), translated(one.expect)), h("p", null, h("span", { class: "soft" }, t("If not"), " "), translated(one.otherwise), " ", h("button", { type: "button", class: "word", onclick: () => turn(n, "cant", { step: no }) }, t("I'm stuck here")))); })),
+    steps.length > 0 && h("ol", { class: "steps-of", key: "steps" }, steps.map((one, i) => {
+      const item = typeof one === "string" ? { n: i + 1, do: one } : one ?? {}, no = item.n ?? i + 1, isOver = ticked.includes(no), lang = language();
+      const head = item.title ? sayStep(item.title) : "";
+      const todo = item[lang] ?? (item.do ? sayStep(item.do) : "");
+      const titleText = head || todo, bodyText = head ? todo : "";
+      return h("li", { key: no, class: isOver ? "over" : null },
+        h("label", { class: "tick" }, h("input", { type: "checkbox", drawn: (node) => { node.checked = isOver; }, onchange: (event) => setData(n, draft, { ticked: event.target.checked ? [...ticked, no] : ticked.filter((other) => other !== no) }) }), h("b", null, no + (lang === "zh" ? "　" : ". ") + titleText)),
+        bodyText && h("p", null, bodyText),
+        item.command && h("div", { class: "command" }, h("pre", null, item.command), deeds(deed("copy", "Copy command", (event) => void copy(event.currentTarget, item.command), { "aria-live": "polite" }))),
+        item.picture && h("img", { src: "/file/" + item.picture, alt: titleText, loading: "lazy" }),
+        item.expect && h("p", null, h("span", { class: "soft" }, t("What you should see"), " "), sayStep(item.expect)),
+        h("p", null, ...(item.otherwise ? [h("span", { class: "soft" }, t("If not"), " "), sayStep(item.otherwise), " "] : []), h("button", { type: "button", class: "word", onclick: () => turn(n, "cant", { step: no }) }, t("I'm stuck here"))));
+    })),
     isWrong(at(n).error), foot(h("button", { type: "button", class: "button strong", disabled: busy, onclick: go }, t("Done")), wants(n, "cant") && quiet("It can't be done", () => turn(n, "cant")), n.may?.includes("skip") && quiet("Leave this account out", () => void send(n, draft, ["skip", draft.text.trim()].filter(Boolean).join(" "))), wants(n, "later") && h("span", { key: "later", class: "later-of" }, later(n))), silence(n)
   ];
 }

@@ -702,3 +702,88 @@ test("#36875 Chinese dayBudget $0 pause notice hints valid 'swarm set dayBudget'
   assert.equal(h.tables.notice.count("state='open' AND source='dispatch:day:user'"), 0);
   assert.equal(h.tables.task.get(task.id).state, "doing");
 });
+
+test("#36939 security 2-family review blocks author-family manual take/give on plain/known tasks, ignores voided invitation verdicts, and completes with two independent families", async t => {
+  for (const level of ["plain", "known"]) {
+    for (const mode of ["dispatch", "give"]) {
+      const h = kernel(t);
+      openZone(h, "core", {}, "user");
+      await testOffers(h);
+      h.live.play = true;
+      h.setTo("dispatch", false);
+      h.after = () => {};
+      const author = person(h, "author-claude", { role: "build", zone: "core", harness: "claude", model: "claude-opus-5-6", family: "claude" });
+      const addOwn = (name, fields) => {
+        h.tables.session.add({ name, hub: "here", role: "verify", origin: "own", person: "user", state: "idle", zone: "core", since: h.now(), ...fields });
+        h.tables.post.add({ session: name, zone: "core", role: "verify", state: "held", since: h.now() });
+      };
+      addOwn("ver-claude-peer", { harness: "claude", model: "claude-opus-5-6" });
+      addOwn("ver-gemini", { harness: "gemini", model: "gemini-3-pro" });
+      addOwn("ver-gpt", { harness: "codex", model: "gpt-6.3-astra" });
+      const callerOf = name => ({ name, role: "verify", zone: "core", person: "user", trust: "swarm" });
+      const owner = { name: "user", person: "user", role: "user", trust: "own", proof: "terminal" };
+
+      const t1 = addTask(h, { id: "sec-" + level + "-" + mode, zone: "core", title: "Security change", class: level, tags: ["security"] }, "user");
+      const sh = h.modules.check.sheet(h, ["safe: Guard holds"], { zone: "core" });
+      h.tables.task.set(t1.id, { spec: { ...t1.spec, sheet: sh, tags: ["security"] } });
+      move(h, t1.id, "doing", "hub", { owner: author.name });
+      h.tx(() => handIn(h, t1.id, author.name, { note: "Implemented guard" }));
+      const taskRow = h.tables.task.get(t1.id), pid = taskRow.spec.proof;
+
+      // Author-family peer is rejected on both task.take and task.give regardless of class (plain/known).
+      await assert.rejects(() => h.do("task.take", { words: ["T" + taskRow.number] }, callerOf("ver-claude-peer")), { status: 409, error: "state" });
+      await assert.rejects(() => h.do("task.give", { words: ["T" + taskRow.number, "@ver-claude-peer"] }, owner), { status: 409, error: "state" });
+      assert.throws(() => h.modules.check.invite(h, pid, { agent: "ver-claude-peer", family: "claude" }), { status: 409, error: "state" });
+      assert.equal(h.tables.proof.get(pid).asked.length, 0);
+
+      // Independent family #1 (gemini) takes and passes; proof remains asking for family #2 apart from [gemini, claude].
+      await h.do("task.take", { words: ["T" + taskRow.number] }, callerOf("ver-gemini"));
+      await h.do("check.judge", { words: ["P" + pid, "safe", "pass", "First independent review"], options: { saw: ["result:1"] } }, callerOf("ver-gemini"));
+      assert.equal(h.tables.proof.get(pid).state, "asking");
+
+      // Author-family peer is still rejected for the second review.
+      await assert.rejects(() => h.do("task.give", { words: ["T" + taskRow.number, "@ver-claude-peer"] }, owner), { status: 409, error: "state" });
+
+      // Independent family #2 (gpt) via dispatch or task.give completes the 2-family security proof cleanly.
+      if (mode === "dispatch") {
+        h.setTo("dispatch", true);
+        dispatch(h);
+        assert.ok(h.tables.proof.get(pid).asked.some(a => a.agent === "ver-gpt" && !a.void));
+        assert.ok(!h.tables.proof.get(pid).asked.some(a => a.agent === "ver-claude-peer"));
+      } else {
+        await h.do("task.give", { words: ["T" + taskRow.number, "@ver-gpt"] }, owner);
+      }
+      await h.do("check.judge", { words: ["P" + pid, "safe", "pass", "Second independent review"], options: { saw: ["result:1"] } }, callerOf("ver-gpt"));
+      assert.equal(h.tables.proof.get(pid).state, "met");
+      assert.equal(h.tables.task.get(t1.id).state, "done");
+    }
+  }
+
+  // Cancelled/voided invitation verdicts are voided and never count toward completion.
+  const h = kernel(t);
+  openZone(h, "core", {}, "user");
+  h.setTo("dispatch", false);
+  h.after = () => {};
+  const author = person(h, "author-c", { role: "build", zone: "core", harness: "claude", model: "claude-opus-5-6", family: "claude" });
+  for (const [name, harness, model] of [["ver-g", "gemini", "gemini-3-pro"], ["ver-o", "codex", "gpt-6.3-astra"]]) {
+    h.tables.session.add({ name, hub: "here", role: "verify", origin: "own", person: "user", state: "idle", zone: "core", harness, model, since: h.now() });
+    h.tables.post.add({ session: name, zone: "core", role: "verify", state: "held", since: h.now() });
+  }
+  const t2 = addTask(h, { id: "sec-void", zone: "core", title: "Cancelled invite test", class: "plain", tags: ["security"] }, "user");
+  const sh2 = h.modules.check.sheet(h, ["safe: Guard holds"], { zone: "core" });
+  h.tables.task.set(t2.id, { spec: { ...t2.spec, sheet: sh2, tags: ["security"] } });
+  move(h, t2.id, "doing", "hub", { owner: author.name });
+  h.tx(() => handIn(h, t2.id, author.name, { note: "Done" }));
+  const row2 = h.tables.task.get(t2.id), pid2 = row2.spec.proof;
+  await h.do("task.take", { words: ["T" + row2.number] }, { name: "ver-g", role: "verify", zone: "core", person: "user", trust: "swarm" });
+  await h.do("check.judge", { words: ["P" + pid2, "safe", "pass", "First review"], options: { saw: ["result:1"] } },
+    { name: "ver-g", role: "verify", zone: "core", person: "user", trust: "swarm" });
+  const firstInvite = h.tables.proof.get(pid2).asked[0].invite;
+  h.modules.check.cancel(h, pid2, firstInvite, "reassigned");
+  assert.equal(h.tables.verdict.first("WHERE proof=? AND by='ver-g'", pid2).void, "reassigned");
+  await h.do("task.give", { words: ["T" + row2.number, "@ver-o"] }, { name: "user", person: "user", role: "user", trust: "own", proof: "terminal" });
+  await h.do("check.judge", { words: ["P" + pid2, "safe", "pass", "Second review"], options: { saw: ["result:1"] } },
+    { name: "ver-o", role: "verify", zone: "core", person: "user", trust: "swarm" });
+  assert.equal(h.tables.proof.get(pid2).state, "asking", "voided verdict from cancelled invitation must not count toward 2-family pass");
+  assert.equal(h.tables.task.get(t2.id).state, "verify");
+});

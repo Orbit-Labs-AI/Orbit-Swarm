@@ -178,8 +178,15 @@ export function assign(hub, task, name, caller, { transfer, opening, syncPlace }
         if (proof.state === "person") fail("person", "a person must judge this task");
         if (proof.state === "running") fail("state", "automated checks are still running");
       }
+      if (t.tags?.includes("security") || proof?.sheet?.security) {
+        if (participants(hub, t.id).includes(name)) fail("state", "nobody proves his own work");
+        const fam = sessionFamily(s);
+        const authorFamilies = new Set(participants(hub, t.id).map(who => sessionFamily(hub.tables.session?.get(who))).filter(Boolean));
+        for (const f of proof?.sheet?.authorFamilies ?? []) if (f) authorFamilies.add(f);
+        if (!fam || authorFamilies.has(fam)) fail("state", "this task needs a different model family");
+      }
       if (transfer && t.verifier && t.verifier !== name && proof && proof.ended == null) {
-        for (const a of proof.asked) if (!a.void && a.agent === t.verifier) hub.modules.check.cancel(hub, proof.id, a.invite, "reassigned");
+        for (const a of proof.asked) if (!a.void && a.agent === t.verifier && a.names.some(n => !a.done?.includes(n))) hub.modules.check.cancel(hub, proof.id, a.invite, "reassigned");
       }
       const epoch = hub.modules.task.give(hub, { task: t.id, what: "verify", person: t.person }, { session: name });
       if (t.waits || t.lacks) hub.modules.task.waits(hub, t, null);

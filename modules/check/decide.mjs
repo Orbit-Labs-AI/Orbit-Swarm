@@ -15,8 +15,9 @@ export function eligible(v, policy) {
   if ((policy.participants ?? []).includes(v.by)) return false;
   if (v.how !== "agent") return false;
   if (policy.single) return !policy.security && (Boolean(v.family) || !policy.trial);
-  if (!v.family) return !policy.security && !policy.trial && !["open", "hard"].includes(policy.level);
-  return !["open", "hard"].includes(policy.level) || !policy.authorFamilies?.includes(v.family);
+  const independent = Boolean(policy.security || policy.trial || ["open", "hard"].includes(policy.level));
+  if (!v.family) return !independent;
+  return !independent || !policy.authorFamilies?.includes(v.family);
 }
 
 function judgement(c, votes, policy) {
@@ -38,8 +39,13 @@ function judgement(c, votes, policy) {
     const lead = votes.find(v => v.how === "person" && v.by === policy.lead);
     return lead ? { is: answer(lead), value: lead.value } : { wait: "person", person: policy.lead, dispute: true };
   }
-  if (agents.length < need.agents || need.families > 1 && families.size < need.families || disagreement && judged.length < 3)
-    return { wait: "agent", apart: need.families > 1 && families.size < need.families ? [...families] : [] };
+  if (agents.length < need.agents || need.families > 1 && families.size < need.families || disagreement && judged.length < 3) {
+    const apart = new Set(need.families > 1 && families.size < need.families ? families : []);
+    if (!policy.single && (policy.security || policy.trial || ["open", "hard"].includes(policy.level))) {
+      for (const family of policy.authorFamilies ?? []) if (family) apart.add(family);
+    }
+    return { wait: "agent", apart: [...apart] };
+  }
   if (need.person && !people.length) return { wait: "person", person: need.person };
   if (!judged.length || judged.some(v => v.result === "unknown")) return { is: undefined };
   const value = c.scale ? Math.min(...judged.map(v => v.value)) : undefined;
@@ -48,10 +54,17 @@ function judgement(c, votes, policy) {
 
 const answer = v => v.result === "pass" ? true : v.result === "fail" ? false : undefined;
 
+function fromVoidInvitation(p, v) {
+  if (v.how === "command" || v.took || !Array.isArray(p?.asked) || !p.asked.length) return false;
+  const invites = p.asked.filter(a => a.agent === v.by && (a.how ?? "agent") === v.how && a.names?.includes(v.name));
+  if (!invites.some(a => Boolean(a.void) && a.void !== "sheet")) return false;
+  return !invites.some(a => !a.void && (!Array.isArray(a.done) || a.done.includes(v.name)));
+}
+
 export function evaluate(p, verdicts, now, policy) {
   const answers = {}, waiting = { agent: [], person: [], command: [] }, current = new Map();
   for (const v of verdicts) {
-    if (v.void || v.own || v.why === "thin" || (v.until != null && v.until <= now) || !eligible(v, policy)) continue;
+    if (v.void || v.own || v.why === "thin" || (v.until != null && v.until <= now) || fromVoidInvitation(p, v) || !eligible(v, policy)) continue;
     if (!current.has(v.name)) current.set(v.name, new Map());
     current.get(v.name).set(v.how === "command" ? "hub" : v.by, v);
   }

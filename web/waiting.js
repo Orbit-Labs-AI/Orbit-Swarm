@@ -104,8 +104,12 @@ export function reasonOf(text) {
   const [, main, isHinted] = /^(.*?)(; without that it would begin now)?$/s.exec(text), says = main.split(/(, (?:and )?)(?=[a-z])/).map((part, i) => (i % 2 ? t(part) : clause(part))).join("");
   return isHinted ? t("{what}; without that it would begin now", { what: says }) : says;
 }
+const leadingHandle = (text) => SENTENCES.some((one) => one.startsWith("{who}") && valuesIn(one, text)) || /^[a-z][\w.-]*[-_][\w.-]*\b/.test(text);
 /** The same as a sentence of its own. The stop at its end is set by whoever shows it as one (stopped); a card shows it as a line. */
-const opened = (text) => reasonOf(text).replace(/^\p{Ll}/u, (letter) => letter.toUpperCase()).replace(/[.。]$/, "");
+const opened = (text) => {
+  const said = reasonOf(text).replace(/[.。]$/, "");
+  return leadingHandle(text) ? said : said.replace(/^\p{Ll}/u, (letter) => letter.toUpperCase());
+};
 export const stopped = (says) => [says, /[?!？！]”$/.test(says) ? "" : t(".")];
 
 DEEDS["task.raise"] = { verb: "task.set", sign: "plus", name: "Raise the budget", doing: "Raising the budget", done: "The budget of “{name}” is raised", tells: true, needs: [{ name: "budget", kind: "text", must: true, zh: "新的预算", about: "For example $20, 2M tokens or 6 h" }] };
@@ -143,7 +147,7 @@ export function waitsOf(task, { isLinked } = {}) {
   }
   const { why, code } = "waits" in task ? { why: task.waits, code: task.lacks } : state.queue.find((one) => one.task === task.id) ?? {}; // the page of a task brings its own, a card has that of the first answer
   if (task.state === "held" && code !== "budget" && code !== "ceiling") return null; // a person has stopped it, and his words stand there
-  if (code === "budget") return { code, says: opened("its budget is used up"), help: HELP.budget(task) };
+  if (code === "budget") return { code, says: opened(why && why !== task.state ? why : "its budget is used up"), help: HELP.budget(task) };
   if (code === "ceiling" && !why) return { code, says: opened("its session reached its ceiling"), help: HELP.ceiling(task) };
   if (!why || why === task.state) return null;
   return { code, says: opened(why), help: (MACHINE_WAIT.has(why) && (!code || code === "place") ? machines : HELP[code])?.(task) ?? null };

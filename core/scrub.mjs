@@ -82,8 +82,18 @@ function release(matches) {
 mask.also = (name, value) => {
   if (typeof value !== "string" || value.length < 4) return () => {};
   const owner = { label: labelOf(name) };
-  const forms = [value];
-  if (value.length >= 6) forms.push(encodeURIComponent(value.toWellFormed()), JSON.stringify(value).slice(1, -1));
+  const forms = new Set([value]);
+  if (value.length >= 6) {
+    const bytes = Buffer.from(value), hex = bytes.toString("hex");
+    for (const form of [
+      encodeURIComponent(value.toWellFormed()),
+      JSON.stringify(value).slice(1, -1),
+      bytes.toString("base64"),
+      bytes.toString("base64url"),
+      hex,
+      hex.toUpperCase()
+    ]) forms.add(form);
+  }
   for (const form of forms) known.set(form, (known.get(form) ?? new Set()).add(owner));
   cache = null;
   return () => release(item => item === owner);

@@ -94,10 +94,34 @@ test("S65 budget/price/dayBudget=0/ceiling/machine waits localize cleanly in EN 
     waits: "worker-ceil reached its session ceiling ($20.00 / $20, 8.5 / 8 h, 300 / 300 turns); run swarm agent go worker-ceil --more 2 to continue"
   };
   const ceilFull = check(heldWithOwner, undefined, undefined, {
-    en: /worker-ceil reached its session ceiling \(\$20\.00 \/ \$20, 8\.5 \/ 8 h, 300 \/ 300 turns\)/i,
+    en: /^worker-ceil reached its session ceiling \(\$20\.00 \/ \$20, 8\.5 \/ 8 h, 300 \/ 300 turns\); run swarm agent go worker-ceil --more 2 to continue$/,
     zh: /^会话 worker-ceil 已达上限（\$20\.00 \/ \$20、8\.5 \/ 8 小时、300 \/ 300 轮）；可运行 swarm agent go worker-ceil --more 2 提高上限并继续$/,
     href: /open=session%2Fworker-ceil/
   });
+  check({
+    ...TASK, state: "held", owner: "ada", lacks: "ceiling",
+    waits: "ada reached its session ceiling (8.5 / 8 h); run swarm agent go ada --more 2 to continue"
+  }, undefined, undefined, {
+    en: /^ada reached its session ceiling \(8\.5 \/ 8 h\); run swarm agent go ada --more 2 to continue$/,
+    zh: /^会话 ada 已达上限（8\.5 \/ 8 小时）；可运行 swarm agent go ada --more 2 提高上限并继续$/,
+    href: /open=session%2Fada/
+  });
+
+  // lacks: "budget" preserves specific reason when why is present, falls back to used up when omitted
+  verbs.set("task.set", { name: "task.set", kind: "verb", right: "work", args: [{ name: "id" }, { name: "line" }] });
+  const budgetPriced = check(TASK, "no priced offer fits the remaining budget", "budget", {
+    en: /^No priced offer fits the remaining budget$/,
+    zh: /^剩余额度不足以安排已知价格的模型$/
+  });
+  assert.match(wordsIn(budgetPriced.e.help), /Raise the budget/);
+  assert.match(wordsIn(budgetPriced.z.help), /追加预算/);
+  const budgetEmpty = check({ ...TASK, state: "held", lacks: "budget", waits: null }, undefined, undefined, {
+    en: /^Its budget is used up$/,
+    zh: /^预算已用完$/
+  });
+  assert.match(wordsIn(budgetEmpty.e.help), /Raise the budget/);
+  assert.match(wordsIn(budgetEmpty.z.help), /追加预算/);
+  verbs.clear();
   assert.match(wordsIn(ceilFull.e.help), /See the session/);
   assert.match(wordsIn(ceilFull.z.help), /查看会话/);
 

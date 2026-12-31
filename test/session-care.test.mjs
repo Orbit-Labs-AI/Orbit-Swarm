@@ -228,6 +228,7 @@ test("hours ceiling charges active working time only, not idle gaps, blocked wai
 test("reaching session ceiling holds task with one For you notice; go --more restores and close releases", async t => {
   const { report } = await import("../modules/session/runtime.mjs");
   const hub = kernel(t);
+  hub.setTo("userLanguage", "zh");
   hub.live.play = true;
   await hub.do("zone.open", { words: ["core"] });
   const task = await hub.do("task.add", { words: ["long", "job"], options: { zone: "core" } });
@@ -250,6 +251,7 @@ test("reaching session ceiling holds task with one For you notice; go --more res
   const heldTask = hub.tables.task.get(task.id);
   assert.equal(heldTask.state, "held");
   assert.equal(heldTask.lacks, "ceiling");
+  assert.equal(heldTask.waits, "worker-ceil reached its session ceiling (8.5 / 8 h); run swarm agent go worker-ceil --more 2 to continue");
   assert.equal(heldTask.owner, s.name);
   assert.equal(heldTask.back, "doing");
 

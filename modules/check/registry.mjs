@@ -136,6 +136,10 @@ export function allow(hub, args, caller) {
 export function drop(hub, { id, why }, caller) {
   const row = checkOf(hub, id);
   if (!why?.trim()) fail("usage", "Give a reason to retire a check");
+  if (["on", "aside"].includes(row.state) && caller.name !== "hub" && caller.name !== caller.person &&
+    (row.by === caller.name || row.pending?.definition?.by === caller.name)) {
+    fail("right", "Ask another lead to retire this check");
+  }
   hub.tables.checks.set(row.id, { state: "off", pending: null, next: null, until: null, reason: why, changed: hub.now() });
   emit(hub, { ...row, state: "off" }, "dropped", {}, caller.name);
   return { id: row.id };

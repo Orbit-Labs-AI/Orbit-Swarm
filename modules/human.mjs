@@ -78,7 +78,12 @@ function noticeWords(n, lang) {
   }
   if (n.steps?.length) {
     const checked = new Set(n.checked ?? []);
-    for (const [i, step] of n.steps.entries()) lines.push(`  [${checked.has(i + 1) ? "x" : " "}] ${i + 1}. ${step}`);
+    for (const [i, step] of n.steps.entries()) {
+      const text = typeof step === "string"
+        ? step
+        : [step.title, step[zh ? "zh" : "en"] ?? step.do].filter(Boolean).join(zh ? "：" : ": ");
+      lines.push(`  [${checked.has(i + 1) ? "x" : " "}] ${step?.n ?? i + 1}. ${text}`);
+    }
   }
   for (const o of n.options ?? []) {
     const rec = o.key === n.recommend ? (zh ? "（推荐）" : " (recommended)") : "";

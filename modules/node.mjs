@@ -68,6 +68,11 @@ export function purgeMemberBoard(store, { root = boardRootOf(store.file), dropLo
       }
     }
     dirs.add(path.join(root, "state", "objects"));
+    if (dropLocalLedger) {
+      for (const name of ["keeper.json", "rest", "steps", "crash", "diagnostic.json"]) {
+        dirs.add(path.join(root, "state", name));
+      }
+    }
   }
   if (tables.has("words")) {
     try { store.exec("INSERT INTO words(words) VALUES('delete-all');"); } catch {}
@@ -82,7 +87,7 @@ export function purgeMemberBoard(store, { root = boardRootOf(store.file), dropLo
   if (dropLocalLedger) {
     if (tables.has("ledger_local")) store.run("DELETE FROM ledger_local");
     if (tables.has("reader")) store.run("DELETE FROM reader");
-    if (tables.has("setting")) store.run("DELETE FROM setting WHERE name='hub.highWater'");
+    if (tables.has("setting")) store.run("DELETE FROM setting WHERE name IN ('hub.highWater', 'hub.lastAlive', 'board.id')");
   }
   return [...dirs];
 }

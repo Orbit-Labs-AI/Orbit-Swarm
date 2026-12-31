@@ -512,6 +512,7 @@ export function queue(hub, config, detach = false) {
   const { lines } = live(hub), key = channel(config);
   const pending = (lines.get(key) ?? Promise.resolve()).then(() => advance(hub, config.id))
     .catch(error => {
+      if (hub.closing) return;
       if (!askForSignIn(hub, config, error)) hub.emit("repo.failed", { zone: config.zone, ref: "repo/" + config.id, level: 2, detail: error.message });
     })
     .finally(() => { if (lines.get(key) === pending) lines.delete(key); });

@@ -1,3 +1,4 @@
+import "./home.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -6,7 +7,7 @@ import { after, test } from "node:test";
 import { once } from "node:events";
 import { createServer } from "node:https";
 
-const home = fs.realpathSync(fs.mkdtempSync(path.join(process.platform === "darwin" ? "/private/tmp" : os.tmpdir(), "wall-user-")));
+const home = fs.realpathSync(fs.mkdtempSync(path.join(process.platform === "darwin" ? "/private/tmp" : process.platform === "linux" ? os.homedir() : os.tmpdir(), ".wall-user-")));
 after(() => fs.rmSync(home, { recursive: true, force: true }));
 Object.assign(process.env, { HOME: home, SWARM_ROOT: home, SWARM_HOME: path.join(home, "private") });
 const { kernel, next, root } = await import("./kernel.mjs");
@@ -179,7 +180,7 @@ for (const harness of ["codex", "pi"]) test("J5 a walled " + harness + " uses it
   const err = path.join(root, "state", "live", name, "1", "err");
   if (!fs.existsSync(file)) assert.fail("stand-in did not run: " + read().state + " " + (fs.existsSync(err) ? fs.readFileSync(err, "utf8").slice(0, 320) : read().why));
   const proof = JSON.parse(fs.readFileSync(file, "utf8"));
-  for (const field of ["unrelated", "neighbour", "other", "state"]) assert.match(proof[field], /EPERM|EACCES|ENOENT/);
+  for (const field of ["unrelated", "neighbour", "other", "state"]) assert.match(proof[field], /EPERM|EACCES|ENOENT|EROFS/);
   assert.deepEqual([proof.read, proof.write, proof.me, proof.scratch, proof.checkout], ["fixture", true, name, true, true]);
   assert.equal(proof.https, "connected");
   if (!pi && process.platform === "darwin") assert.equal(proof.roots, true);

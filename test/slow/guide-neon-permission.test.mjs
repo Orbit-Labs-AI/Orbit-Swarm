@@ -1,4 +1,5 @@
 // End-to-end tutorial & journey test for docs/guide/answer.{md,zh-CN.md} and S4-02, S5-02, S4-03, 26 S60.
+import "../home.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import fs from "node:fs";

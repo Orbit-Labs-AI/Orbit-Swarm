@@ -23,12 +23,14 @@ Read the order first: `swarm task show T5`. Its words are what counts, and its p
 ## core: Kernel
 ### format: Decide how a line looks
 type: design
+why: Agree on the line grammar before building the reader
 makes: format
 areas: docs/format.md
 covers: 1
 done when:
 - The page shows a line of every kind
 ### reader: Read a line
+why: Parse each line kind according to the agreed format
 needs: format
 areas: src/read.mjs
 covers: 1
@@ -38,11 +40,11 @@ done when:
 ```
 
 ```sh
-swarm plan check book.md --request T5     # correct it until it has nothing to say; then shorten the longest chain
+swarm plan check book.md --request T5     # fix any errors until none remain (Worth a thought is advisory); then shorten the longest chain
 swarm ask "What is missing or too large in the plan of T5?" --to @core --task T5     # above a dozen tasks, or when something can't be undone
 swarm plan load book.md --request T5
 ```
 
-**When the plan turns out wrong,** change the book and load it again; only the difference is applied. Begin from the approved version you read, for example `swarm plan load book.md --request T5 --base 2`. Do it as soon as a second task comes back for the same reason. Don't mend a wrong cut inside the tasks.
+**When the plan turns out wrong,** change the book and load it again; only the difference is applied. Check the current version printed by `plan load` or the plan file log (`file log`), then pass it with `--base`, for example `swarm plan load book.md --request T5 --base 2`. Do it as soon as a second task comes back for the same reason. Don't mend a wrong cut inside the tasks.
 
 Signs of a bad plan: every task waits for the one before; a condition says "works" or "as discussed"; one task changes the files of three others; all proof comes at the end; there is a task that nobody asked for.

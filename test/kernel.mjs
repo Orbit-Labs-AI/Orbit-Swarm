@@ -1,13 +1,16 @@
+import "./home.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after } from "node:test";
-import { trackFolder } from "./cleanup.mjs";
+import { stopBoardsUnder, testOwnerToken, trackFolder } from "./cleanup.mjs";
+
+process.env.SWARM_TEST_OWNER ??= testOwnerToken();
 
 export const root = fs.mkdtempSync(path.join(process.env.SWARM_ROOT || os.tmpdir(), "kernel-"));
 const releaseRoot = trackFolder(root);
-after(() => { releaseRoot(); fs.rmSync(root, { recursive: true, force: true }); });
+after(() => { releaseRoot(); stopBoardsUnder(root); fs.rmSync(root, { recursive: true, force: true }); });
 for (const key of ["PI_SESSION_FILE", "PI_SESSION_ID", "SWARM_SESSION", "SWARM_KEY", "ORBIT_SESSION", "REX_BLOCK",
   "PI_CODING_AGENT", "REX_AGENT_DEPTH", "SWARM_ZONE", "ORBIT_ZONE"]) delete process.env[key];
 Object.assign(process.env, {
@@ -42,8 +45,15 @@ export function kernel(t, file = ":memory:", modules = MODULES) {
 }
 
 export async function stop(hub) {
+  const folders = [];
+  for (const set of hub.live?.shiftFolders?.values() ?? []) {
+    for (const folder of set) folders.push(folder);
+  }
   await hub.close();
   hub.store.close();
+  for (const folder of folders) {
+    try { fs.rmSync(folder, { recursive: true, force: true }); } catch {}
+  }
 }
 
 const { MODELS } = await import("../modules/session/models.mjs");

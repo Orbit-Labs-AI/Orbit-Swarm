@@ -188,7 +188,7 @@ export async function versioned(hub, target, text, base, caller, activate) {
   const expected = base ?? (current ? (readVersion ?? (current.by === caller.name ? current.version : null)) : null);
   const exact = row => {
     if ((row?.version ?? null) !== (expected ?? null))
-      fail("state", "the task book has a newer head; read it and supply its version with --base");
+      fail("state", row?.version != null ? `the task book has a newer head (@${row.version}); run swarm file log ${path} and supply --base ${row.version}` : `the task book has a newer head; run swarm file log ${path} and supply its version with --base`);
     if (row && row.type !== "plan") {
       const artifact = hub.tables.artifact.get(row.id);
       if (row.type === "doc" && !artifact?.beside) return;

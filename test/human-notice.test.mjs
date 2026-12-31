@@ -1565,6 +1565,25 @@ test("S4-03 answering a message-backed notice posts clean user words without raw
   }
 });
 
+test("Obs 2: held guard notice offers both pass and drop choices and actionable EN/ZH commands", async t => {
+  const hub = kernel(t);
+  openZone(hub, "core", {}, "user");
+  const raised = hub.modules.human.raise(hub, {
+    type: "held", source: "guard/7", zone: "core", to: ["user"],
+    data: { case: "G7", summary: "Guard hold review" },
+  });
+  const en = await hub.read("notice", { id: "N" + raised.id }, { ...USER_TERM, lang: "en" });
+  const enText = hub.reads.get("notice").words(en, "en");
+  assert.match(enText, /choices:.*pass.*drop/);
+  assert.match(enText, new RegExp(`swarm open N${raised.id}`));
+  assert.match(enText, /swarm guard pass G7/);
+  assert.match(enText, /swarm guard drop G7/);
+  const zhText = hub.reads.get("notice").words(en, "zh");
+  assert.match(zhText, /选项:.*pass.*drop/);
+  assert.match(zhText, /swarm guard pass G7/);
+  assert.match(zhText, /swarm guard drop G7/);
+});
+
 test("26 F2 a released held notice exposes drop for correction, withdraws from browser or terminal, lists readers, and blocks abuse", async t => {
   const { read: recordRead } = await import("../core/origin.mjs");
   const hub = kernel(t);

@@ -19,13 +19,13 @@ swarm demo
 ```
 
 ```text
-Orbit Swarm · 海港地图：http://127.0.0.1:4724/enter#…
+Orbit Swarm · 海港地图：http://127.0.0.1:54321/enter#…
 在终端里看：SWARM_HOME="…" SWARM_ROOT="…" swarm top
 进入一个 Agent 的对话：SWARM_HOME="…" SWARM_ROOT="…" swarm attach ada
 不需要密钥和账户。按 Ctrl-C 结束示例，临时看板随之删除。
 ```
 
-浏览器会打开看板。按剧本行动的 Agent 用大约四分钟演完一个故事：绘制海港地图，整理渡轮时刻，安排一次步行导览。只有它们说的话是事先写好的，看板、Git 仓库、测试和合并都是真的。系统语言是中文时，它们说中文。
+浏览器会在一个空闲端口打开看板。按剧本行动的 Agent 用大约四分钟演完一个故事：绘制海港地图，整理渡轮时刻，安排一次步行导览。只有它们说的话是事先写好的，看板、Git 仓库、测试和合并都是真的。系统语言是中文时，它们说中文。
 
 <p align="center">
   <picture>

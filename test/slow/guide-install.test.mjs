@@ -1,5 +1,6 @@
 // End-to-end tutorial walk for README, docs/guide/start*, docs/guide/connect*, and docs/wiki/11* on fresh isolated boards.
 // Placed in test/slow/ because it runs stock-PATH install.sh, a real demo board + attach, and a fresh board with play (~15 s).
+import "../home.mjs";
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
@@ -13,6 +14,7 @@ import { CODE } from "../../core/paths.mjs";
 import { currentTarget, generateKeyPair } from "../../core/release.mjs";
 import { packCore } from "../../tools/pack.mjs";
 import { signRelease } from "../../tools/sign.mjs";
+import { testOwnerEnv, trackFolder } from "../cleanup.mjs";
 
 const exec = promisify(execFile);
 const BIN = path.join(CODE, "bin", "swarm");
@@ -22,7 +24,7 @@ function cleanEnv(extra = {}) {
   for (const key of Object.keys(env)) {
     if (/^(?:PI_|SWARM_|ORBIT_|REX_)/.test(key)) delete env[key];
   }
-  return { ...env, DO_NOT_TRACK: "1", GIT_CONFIG_NOSYSTEM: "1", ...extra };
+  return { ...env, ...testOwnerEnv(), DO_NOT_TRACK: "1", GIT_CONFIG_NOSYSTEM: "1", ...extra };
 }
 
 function freePort() {
@@ -88,7 +90,7 @@ test("guide-install: stock-PATH install.sh, PATH export, and swarm version (READ
 
 test("guide-install: swarm demo --no-open, login link, attach ada, and SIGINT cleanup (README / start §2-4)", { timeout: 35000 }, async t => {
   const customTmp = fs.mkdtempSync("/tmp/sw-ginst-demo-");
-  t.after(() => fs.rmSync(customTmp, { recursive: true, force: true }));
+  trackFolder(customTmp, t);
 
   const child = spawn(process.execPath, [BIN, "demo", "--no-open"], {
     env: cleanEnv({ HOME: customTmp, TMPDIR: customTmp, SWARM_NO_OPEN: "1", SWARM_LANG: "zh-CN" }),

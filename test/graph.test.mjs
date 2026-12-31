@@ -1,3 +1,4 @@
+import "./home.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bundle, criticalPath, depths, order, overlap, rank } from "../modules/task/graph.mjs";

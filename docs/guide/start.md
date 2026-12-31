@@ -19,13 +19,13 @@ swarm demo
 ```
 
 ```text
-Orbit Swarm · Harbour map: http://127.0.0.1:4724/enter#…
+Orbit Swarm · Harbour map: http://127.0.0.1:54321/enter#…
 Watch in terminal: SWARM_HOME="…" SWARM_ROOT="…" swarm top
 Step into an agent: SWARM_HOME="…" SWARM_ROOT="…" swarm attach ada
 No keys or accounts. Press Ctrl-C to stop the example and remove its temporary board.
 ```
 
-Your browser opens the board. Scripted agents play a story of about four minutes on it: they draw a map of a harbour, write down ferry times and look after a guided walk. Only their words are written beforehand. The board, the Git repository, the tests and the merges are real.
+Your browser opens the board on a free port. Scripted agents play a story of about four minutes on it: they draw a map of a harbour, write down ferry times and look after a guided walk. Only their words are written beforehand. The board, the Git repository, the tests and the merges are real.
 
 <p align="center">
   <picture>

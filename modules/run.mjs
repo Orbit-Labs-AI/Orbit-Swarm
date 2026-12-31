@@ -622,6 +622,7 @@ export const run = {
     if (hub.answer) listen(hub, execute);
     expire(hub, hub.now());
     await retained(hub);
+    if (hub.closing) return;
     for (const row of hub.tables.run.all("WHERE state IN ('waiting','preparing','running') AND era IS NULL")) {
       if (hub.ledger && (row.home ?? hub.ledger.seed) !== hub.ledger.id) continue;
       const epoch = row.epoch ?? [1, 1];

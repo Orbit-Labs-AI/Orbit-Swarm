@@ -1,4 +1,5 @@
 // End-to-end tutorial walk for CLI outputs and EN/ZH help on a fresh board with play.
+import "../home.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import fs from "node:fs";
@@ -7,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
+import { testOwnerEnv, trackFolder } from "../cleanup.mjs";
 
 const exec = promisify(execFile);
 const SWARM = path.resolve(import.meta.dirname, "../../bin/swarm");
@@ -24,6 +26,7 @@ function freePort() {
 
 test("guide-output: CLI outputs and EN/ZH help hold on a fresh board with play", { timeout: 35000 }, async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sw-guide-output-"));
+  trackFolder(dir, t);
   const root = path.join(dir, "root");
   const home = path.join(dir, "home");
   const work = path.join(dir, "work");
@@ -32,6 +35,7 @@ test("guide-output: CLI outputs and EN/ZH help hold on a fresh board with play",
   fs.mkdirSync(work, { recursive: true });
   const port = await freePort();
   const baseEnv = {
+    ...testOwnerEnv(),
     PATH: process.env.PATH,
     HOME: home,
     TMPDIR: dir,

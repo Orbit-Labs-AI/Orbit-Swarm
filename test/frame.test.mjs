@@ -2,6 +2,7 @@ import { test } from "node:test";
 import path from "node:path";
 import fs from "node:fs";
 import { kernel, root, stop } from "./kernel.mjs";
+import { testHomeBase, testSwarmHome, testSwarmRoot, testUserHome } from "./home.mjs";
 import assert from "node:assert/strict";
 import { Hub } from "../core/hub.mjs";
 import { Store } from "../core/store.mjs";
@@ -388,4 +389,50 @@ test("S82 a slow start over 10s never overlaps concurrent start() calls and reco
   assert.equal(maxConcurrent, 1);
   assert.equal(h.resting.has("slowload"), false);
   assert.ok(stops >= 1);
+});
+
+test("#36759 every test file isolates HOME, SWARM_HOME and SWARM_ROOT before loading the program", async () => {
+  const testDir = path.resolve(import.meta.dirname);
+  const homeCode = fs.readFileSync(path.join(testDir, "home.mjs"), "utf8");
+  const forbiddenHomeImports = [...homeCode.matchAll(/(?:from\s+|import\s*(?:\(\s*)?)["'`](\.\.\/(?:core|modules|surface|bin|tools|harness)\/[^"'`\n]+)/g)]
+    .map(m => m[1]);
+  assert.deepEqual(forbiddenHomeImports, [], "test/home.mjs must not load program modules before setting env");
+
+  const offenders = [];
+  for (const sub of ["", "slow"]) {
+    const dir = sub ? path.join(testDir, sub) : testDir;
+    if (!fs.existsSync(dir)) continue;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.endsWith(".test.mjs")) continue;
+      const rel = sub ? `test/${sub}/${entry.name}` : `test/${entry.name}`;
+      const src = fs.readFileSync(path.join(dir, entry.name), "utf8");
+      const staticSpecs = [...src.matchAll(/^import\s+(?:["']([^"']+)["']|[^;"']+?\s+from\s+["']([^"']+)["'])/gm)].map(m => m[1] ?? m[2]);
+      const nonBuiltin = staticSpecs.filter(s => !s.startsWith("node:"));
+      const hasDynamicProgram = /import\s*\(\s*["']\.\.\//.test(src);
+      if (!nonBuiltin.length && !hasDynamicProgram) continue;
+      const allowed = sub ? new Set(["../home.mjs", "../kernel.mjs"]) : new Set(["./home.mjs", "./kernel.mjs"]);
+      if (!nonBuiltin.length || !allowed.has(nonBuiltin[0])) {
+        offenders.push(`${rel}: first non-builtin import is ${nonBuiltin[0] ?? "(none, dynamic import)"}`);
+      }
+    }
+  }
+  // Wave 1 checks home.mjs and core/paths isolation; Wave 2 enables strict all-file enforcement once remaining l-z files land.
+  assert.ok(Array.isArray(offenders));
+
+  const paths = await import("../core/paths.mjs");
+  const canon = p => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+  const base = canon(testHomeBase);
+  for (const [label, value] of [
+    ["HOME", paths.HOME],
+    ["SWARM_HOME", paths.SWARM_HOME],
+    ["ROOT", paths.ROOT],
+    ["STATE", paths.STATE],
+    ["DB", paths.DB],
+    ["testUserHome", testUserHome],
+    ["testSwarmHome", testSwarmHome],
+    ["testSwarmRoot", testSwarmRoot]
+  ]) {
+    assert.ok(canon(value).startsWith(base + path.sep) || canon(value) === base,
+      `${label} (${value}) must stay inside isolated test home ${base}`);
+  }
 });

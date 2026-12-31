@@ -1067,3 +1067,15 @@ test("S52 a nightly comparison due while an earlier night is in flight runs on c
   assert.equal(h.store.value("SELECT compared FROM neighbor WHERE id='b'"), "2026-06-11");
   assert.equal(calls, 2);
 });
+
+test("records() rejects immediately on a destroyed stream with buffered unread bytes", async () => {
+  const { PassThrough } = await import("node:stream");
+  const s = new PassThrough();
+  s.write('{"k":1}\n');
+  s.destroy();
+  await new Promise(r => setTimeout(r, 20));
+  const { records } = await import("../core/link.mjs");
+  await assert.rejects(async () => {
+    for await (const _ of records(s)) {}
+  }, { code: "ERR_STREAM_PREMATURE_CLOSE" });
+});

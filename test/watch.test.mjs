@@ -1,4 +1,5 @@
 import { root, kernel } from "./kernel.mjs";
+import { trackFolder } from "./cleanup.mjs";
 import { local, through } from "../core/rights.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -781,6 +782,7 @@ describe("K5 watch module integration (P4 health, S44 pruning/disk, S147 WAL, M7
     const { promisify } = await import("node:util");
     const execFileAsync = promisify(execFile);
     const tmp = fs.mkdtempSync("/tmp/sw-rest-");
+    trackFolder(tmp, t);
     const env = { ...process.env };
     for (const k of ["PI_CODING_AGENT", "PI_SESSION_ID", "SWARM_SESSION", "SWARM_KEY", "ORBIT_SESSION", "ORBIT_ZONE", "SWARM_ZONE", "REX_AGENT_DEPTH", "REX_BLOCK"]) delete env[k];
     const cli = args => execFileAsync(process.execPath, ["bin/swarm", ...args], {
@@ -803,11 +805,12 @@ describe("K5 watch module integration (P4 health, S44 pruning/disk, S147 WAL, M7
     }
   });
 
-  test("M7.2 S146 server backup warns, opens trouble, and reports offsite status and last success in server show", { timeout: 18000 }, async () => {
+  test("M7.2 S146 server backup warns, opens trouble, and reports offsite status and last success in server show", { timeout: 18000 }, async t => {
     const { execFile } = await import("node:child_process");
     const { promisify } = await import("node:util");
     const execFileAsync = promisify(execFile);
     const tmp = fs.mkdtempSync("/tmp/sw-offsite-");
+    trackFolder(tmp, t);
     const offsite = path.join(tmp, "offsite"), saved = path.join(tmp, "offsite-saved");
     fs.mkdirSync(offsite, { recursive: true });
     const env = { ...process.env };

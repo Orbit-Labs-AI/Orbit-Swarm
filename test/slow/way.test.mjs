@@ -1,4 +1,5 @@
 // Each journey owns a real keeper, agents, workspaces and a restartable on-disk board.
+import "../home.mjs";
 import assert from "node:assert/strict";
 import { existsSync, unlinkSync, watch } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";

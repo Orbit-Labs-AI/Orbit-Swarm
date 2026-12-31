@@ -1,3 +1,4 @@
+import "../home.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import fs from "node:fs";
@@ -7,6 +8,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { CODE } from "../../core/paths.mjs";
+import { testOwnerEnv, trackFolder } from "../cleanup.mjs";
 
 const runFile = promisify(execFile);
 const BIN = path.join(CODE, "bin", "swarm");
@@ -16,7 +18,7 @@ function cleanEnv(extra) {
   for (const key of Object.keys(env)) {
     if (/^(?:PI_|SWARM_|ORBIT_|REX_)/.test(key)) delete env[key];
   }
-  return { ...env, SWARM_LANG: "en", SWARM_DEMO: "1", ...extra };
+  return { ...env, ...testOwnerEnv(), SWARM_LANG: "en", SWARM_DEMO: "1", ...extra };
 }
 
 async function freePort() {
@@ -53,6 +55,7 @@ async function waitFor(fn, { ms = 12000, step = 250 } = {}) {
 
 test("guide/connect.md §2 & §5 and wiki/06 limits walk cleanly on a fresh board with play", { timeout: 60000 }, async t => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "swarm-gbud-"));
+  trackFolder(base, t);
   const rootDir = path.join(base, "board"), home = path.join(base, "home");
   fs.mkdirSync(home, { recursive: true });
   const port = await freePort();

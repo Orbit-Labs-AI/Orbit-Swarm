@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { CODE, pathsFor } from "../core/paths.mjs";
 import { down, stopBoardSync } from "../core/keep.mjs";
+import { identity } from "../host/identity.mjs";
 import { connect } from "./client.mjs";
 import { scale, story, unit } from "./atlas.mjs";
 
@@ -40,6 +41,35 @@ async function tempPrefix(preferred) {
   return "/tmp/sw-way-";
 }
 
+const activePlaygrounds = new Set();
+let exitHookArmed = false;
+let cachedOwner = null;
+
+function playgroundTestOwner() {
+  if (process.env.SWARM_TEST_OWNER) return process.env.SWARM_TEST_OWNER;
+  if (!process.env.NODE_TEST_CONTEXT) return null;
+  if (cachedOwner) return cachedOwner;
+  try {
+    const id = identity(process.pid);
+    if (id?.born && id?.boot) return (cachedOwner = `${process.pid}:${id.born}:${id.boot}`);
+  } catch {}
+  return (cachedOwner = String(process.pid));
+}
+
+function registerPlaygroundCleanup(fn) {
+  if (!exitHookArmed) {
+    exitHookArmed = true;
+    process.on("exit", () => {
+      for (const cleanup of [...activePlaygrounds]) {
+        activePlaygrounds.delete(cleanup);
+        try { cleanup(); } catch {}
+      }
+    });
+  }
+  activePlaygrounds.add(fn);
+  return () => activePlaygrounds.delete(fn);
+}
+
 // A normal shutdown deliberately detaches the host processes so that a restart can find them.
 export async function playground({ port = 0, keep = false, crew = false, search = process.env.PATH, tmpDir } = {}) {
   const dir = await realpath(await mkdtemp(await tempPrefix(tmpDir)));
@@ -47,6 +77,8 @@ export async function playground({ port = 0, keep = false, crew = false, search 
   const env = { HOME: dir, PATH: search, SWARM_HOME: join(dir, "home"), SWARM_ROOT: root,
     SWARM_PORT: String(port), SWARM_DEMO: "1", DO_NOT_TRACK: "1", GIT_CONFIG_NOSYSTEM: "1", MCP_POOL_HOME: join(dir, "pool") };
   for (const key of ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"]) if (process.env[key]) env[key] = process.env[key];
+  const testOwner = playgroundTestOwner();
+  if (testOwner) env.SWARM_TEST_OWNER = testOwner;
   if (crew) env.SWARM_DEMO_CREW = "1";
   const exec = async (file, ...args) => (await run(file, args, { cwd: dir, env, timeout: 8000 })).stdout.trim();
   const swarm = (...args) => exec(process.execPath, join(CODE, "bin/swarm"), ...args);
@@ -57,8 +89,7 @@ export async function playground({ port = 0, keep = false, crew = false, search 
     stopBoardSync(root);
     if (!keep) try { rmSync(dir, { recursive: true, force: true }); } catch {}
   };
-  const disarm = () => process.off("exit", fallback);
-  process.on("exit", fallback);
+  const disarm = registerPlaygroundCleanup(fallback);
   async function dispose() {
     try {
       client?.close();

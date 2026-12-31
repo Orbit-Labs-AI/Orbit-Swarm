@@ -1,4 +1,5 @@
 // The Chinese story of swarm demo is played from its first word to its last, as fast as it goes. demo.test.mjs looks at everything else in English.
+import "../home.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { startDemo } from "../../surface/demo.mjs";

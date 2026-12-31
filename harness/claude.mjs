@@ -326,8 +326,6 @@ function read(line, prev) {
     }
   } else if (["tool_progress", "tool_use_summary", "auth_status", "prompt_suggestion", "stream_event"].includes(m.type)) {
     // Heartbeat, summary, and auxiliary status events emitted by Claude Code 2.1+
-  } else if (["tool_progress", "tool_use_summary", "auth_status", "prompt_suggestion", "stream_event"].includes(m.type)) {
-    // Heartbeat, summary, and auxiliary status events emitted by Claude Code 2.1+
   } else if (m.type === "rate_limit_event") {
     const info = m.rate_limit_info ?? {};
     const windows = Object.entries(info.unifiedWindows ?? {});

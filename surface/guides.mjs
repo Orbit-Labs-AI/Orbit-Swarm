@@ -18,7 +18,7 @@ export function skill(name, source) {
 }
 
 export function guide(name) {
-  if (!name) return skills().map(p => p.name + "  " + p.description).join("\n");
+  if (!name) return skills().map(p => p.name + "  " + p.description).join("\n") + "\n\nRole guides: " + ROLES.join(", ") + " (run swarm guide <role>; valid roles: swarm type list --board role)";
   if (bundled().includes(name)) return readFileSync(join(directory, name, "SKILL.md"), "utf8");
   if (!/^[a-z-]+$/.test(name)) fail("missing", "no such guide; try swarm guide");
   const text = role(name);

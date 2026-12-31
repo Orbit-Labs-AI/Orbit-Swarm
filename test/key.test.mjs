@@ -1,9 +1,11 @@
+import "./home.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { test } from "node:test";
+import { testOwnerEnv } from "./cleanup.mjs";
 import {
   addKey,
   dropKey,
@@ -347,6 +349,7 @@ test("J6.2, J6.1, J7.1 CLI key add hints --store file without hub trouble when k
   fs.writeFileSync(path.join(noSec, "security"), "#!/bin/sh\necho 'security: User interaction is not allowed.' >&2\nexit 36\n", { mode: 0o755 });
   fs.writeFileSync(path.join(noSec, "secret-tool"), "#!/bin/sh\necho 'secret-tool: Cannot autolaunch D-Bus' >&2\nexit 1\n", { mode: 0o755 });
   const cliEnv = {
+    ...testOwnerEnv(),
     HOME: home, SWARM_ROOT: root, SWARM_PORT: "0", TMPDIR: "/tmp", DO_NOT_TRACK: "1", NO_COLOR: "1",
     PATH: [noSec, path.join(CODE, "bin"), path.dirname(process.execPath), "/usr/bin", "/bin"].join(":")
   };

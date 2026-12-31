@@ -218,6 +218,27 @@ function requirePerson(caller) {
     throw fail("right", "An authenticated person must answer this notice.");
 }
 
+export function expirePendingActs(hub, { zone = null, by, keepKey = null, match, why = "Superseded by a newer hand-in." }) {
+  if (!hub.tables.hold || !by) return [];
+  const here = machine(hub);
+  const rows = hub.tables.hold.all(
+    "WHERE kind='act' AND hub=? AND zone IS ? AND by=? AND state='held'",
+    here, zone, by
+  );
+  const expired = [];
+  for (const row of rows) {
+    if (keepKey && row.key === keepKey) continue;
+    let parsed;
+    try { parsed = JSON.parse(row.words); }
+    catch { continue; }
+    if (match && !match(parsed, row)) continue;
+    finish(hub, row, "expired", "hub", why, true);
+    hub.modules.human?.settle?.(hub, "guard/" + row.id, why);
+    expired.push(row.id);
+  }
+  return expired;
+}
+
 export function withdraw(hub, id, caller) {
   requirePerson(caller);
   const item = lookup(hub, id);
@@ -268,13 +289,41 @@ export function verdict(hub, args, caller, state) {
   return { ...results[0], n: results.length };
 }
 
-export function caseWords({ id, state, say, items, review }) {
+export function caseWords({ id, state, kind, thing, from, zone, say, items, review }, lang) {
+  const zh = lang === "zh";
   const lines = [[id, state, say].filter(Boolean).join("  ")];
+  const meta = [kind && (zh ? "类型: " : "Kind: ") + kind, thing && (zh ? "对象: " : "Thing: ") + thing,
+    from?.name && (zh ? "发起: " : "From: ") + from.name, zone && (zh ? "分区: " : "Zone: ") + zone].filter(Boolean);
+  if (meta.length) lines.push(meta.join("  "));
   for (const item of items) {
     if (items.length > 1) lines.push("G" + item.id);
-    if (item.text) lines.push(...item.text.split("\n").map(line => "| " + line));
+    if (!item.text) continue;
+    let formatted = false;
+    if (kind === "act") {
+      try {
+        const parsed = JSON.parse(item.text);
+        if (parsed && typeof parsed === "object" && parsed.verb) {
+          lines.push((zh ? "操作: " : "Verb: ") + parsed.verb);
+          const a = parsed.args ?? {};
+          if (a.task) lines.push((zh ? "任务: " : "Task: ") + a.task + (a.repo ? " (" + a.repo + ")" : ""));
+          if (Array.isArray(a.paths) && a.paths.length) lines.push((zh ? "文件: " : "Paths: ") + a.paths.join(", "));
+          if (Array.isArray(a.entries) && a.entries.length) {
+            for (const [p, before, after] of a.entries) lines.push(`  ${p}: ${before ?? "(new)"} -> ${after ?? "(deleted)"}`);
+          }
+          formatted = true;
+        }
+      } catch {}
+    }
+    if (!formatted) lines.push(...item.text.split("\n").map(line => "| " + line));
   }
+  if (review) lines.push((zh ? "审核键: " : "Review key: ") + review);
   if (items.length > 1) lines.push("--review " + review);
+  if (state === "held") {
+    const scopeFlag = items.length > 1 ? `--review ${review}` : "--one";
+    lines.push(zh
+      ? `操作: swarm guard pass ${id} "<原因>" ${scopeFlag}  |  swarm guard drop ${id} "<原因>" ${scopeFlag}`
+      : `Actions: swarm guard pass ${id} "<reason>" ${scopeFlag}  |  swarm guard drop ${id} "<reason>" ${scopeFlag}`);
+  }
   return lines.join("\n");
 }
 

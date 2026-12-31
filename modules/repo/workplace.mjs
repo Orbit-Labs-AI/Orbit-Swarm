@@ -351,7 +351,19 @@ function approvedPolicy(hub, config, scopes, entries, ruleset, held) {
   return entries.every(entry => covered.has(JSON.stringify(entry)));
 }
 
-export function transport(hub, config, task, { snapshot = false, reviewed } = {}) {
+function expireRepoHolds(hub, config, scope, keepKey = null, why = "Superseded by a newer hand-in.") {
+  if (!scope?.task || !scope.agent) return;
+  hub.modules.guard?.expirePendingActs?.(hub, {
+    zone: config.zone ?? null,
+    by: scope.agent,
+    keepKey,
+    why,
+    match: parsed => parsed?.verb === "repo.land" && parsed?.args?.repo === config.id &&
+      parsed?.args?.task === scope.task && (parsed?.args?.round ?? 1) === (scope.round ?? 1),
+  });
+}
+
+export function transport(hub, config, task, { snapshot = false, preview = false, reviewed } = {}) {
   return {
     policy: { zone: config.zone, trunk: task ? config.trunk_tip : undefined, submodules: Boolean(config.submodules), ref: task && "task/" + task.id, areas: snapshot ? undefined : areasFor(hub, config, task), reviewed,
       approve(request, items) {
@@ -375,8 +387,11 @@ export function transport(hub, config, task, { snapshot = false, reviewed } = {}
         if (["mask", "refuse"].includes(answer.action)) return false;
         if (answer.forced === "quarantine" || answer.forced === "timeout") return false;
         const ruleset = answer.set, held = answer.action === "hold";
+        if (held) request.held = true;
         if (approvedPolicy(hub, config, scopes, request.entries, ruleset, held)) return true;
-        if (items?.length || !sole) return false;
+        if (items?.length || !sole || preview) return false;
+        // Purely out-of-area changes (e.g., scratch/report files) with no policy file or guard hold are refused directly without creating a guard case.
+        if (request.policyChange === false && !held) return false;
         const actArgs = {
           repo: config.id ?? null,
           task: sole.task ?? null,
@@ -394,7 +409,10 @@ export function transport(hub, config, task, { snapshot = false, reviewed } = {}
           actArgs.entries ?? request, hash("sha256", answer.text)
         ]));
         const caller = { ...checkCaller, key };
-        const pending = hub.tx(() => second(hub, caller, { name: "repo.land", far: true }, actArgs));
+        const pending = hub.tx(() => {
+          expireRepoHolds(hub, config, sole, key);
+          return second(hub, caller, { name: "repo.land", far: true }, actArgs);
+        });
         return !pending;
       } },
     put: data => hub.objects.put(data), get: id => hub.objects.get(id),
@@ -439,7 +457,7 @@ export function near(hub, args, caller) {
     throw right(assigned?.cwd ? "Use the assigned workplace: " + assigned.cwd : "Use the assigned workplace");
   }
   const source = hub.tables.branch.get(branchId(config.id, work.branch));
-  return handNear({ task: task.id, cwd: work.cwd, base: source?.base_sha ?? config.trunk_tip, round: task.round ?? 1, epoch: work.task === task.id ? work.epoch : workEpoch(task), preview: Boolean(args.preview) }, transport(hub, config, task));
+  return handNear({ task: task.id, cwd: work.cwd, base: source?.base_sha ?? config.trunk_tip, round: task.round ?? 1, epoch: work.task === task.id ? work.epoch : workEpoch(task), preview: Boolean(args.preview) }, transport(hub, config, task, { preview: Boolean(args.preview) }));
 }
 
 export async function receive(hub, hand, caller, { preview = false } = {}) {
@@ -458,7 +476,7 @@ export async function receive(hub, hand, caller, { preview = false } = {}) {
   const noChangeError = () => problemOf("state",
     `T${task.number} has no committed changes to hand in. Commit your changes in the assigned checkout and run swarm task hand T${task.number} again, or if no repository change is needed, tell your lead (or mark the point already / drop the task).`);
   if (requireChangeFrom && hand.commit === requireChangeFrom) throw noChangeError();
-  const io = { ...transport(hub, row, task, { snapshot: hand.sequence != null }), preview, replaces, requireChangeFrom, noChangeError, live: attempt =>
+  const io = { ...transport(hub, row, task, { snapshot: hand.sequence != null, preview }), preview, replaces, requireChangeFrom, noChangeError, live: attempt =>
     (!replaces || hub.tables.task.get(task.id)?.spec?.proof === replaces) &&
     (!sibling || shared(hub, branch, hub.tables.task.get(task.id))) && current(hub, { ...work, session: task.owner }, attempt) };
   if (hub.modules.task.target(hub, task)) {
@@ -479,6 +497,7 @@ export async function receive(hub, hand, caller, { preview = false } = {}) {
   const [ahead, behind] = counts.split(/\s+/).map(Number);
   const joined = hub.tx(() => {
     if (!io.live(hand)) throw right("The task assignment changed");
+    expireRepoHolds(hub, row, { task: task.id, round: task.round ?? 1, agent: task.owner ?? "hub" }, null, "Handed in cleanly.");
     hub.tables.branch.set(work.id, { head: hand.commit, state: "handed", joined_commit: result.joined_commit,
       joined_tree: result.joined_tree, patch_id: result.patch_id, conflict: result.conflict ?? null, ahead, behind, updated: hub.now() });
     if (result.conflict) hub.emit("repo.conflict", { zone: task.zone, ref: "task/" + task.id, level: 2, data: { files: result.conflict } });

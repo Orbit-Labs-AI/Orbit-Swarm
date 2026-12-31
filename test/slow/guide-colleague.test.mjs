@@ -1,3 +1,4 @@
+import "../home.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import fs from "node:fs";
@@ -7,6 +8,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { CODE } from "../../core/paths.mjs";
+import { testOwnerEnv, trackFolder } from "../cleanup.mjs";
 
 const runFile = promisify(execFile);
 const BIN = path.join(CODE, "bin", "swarm");
@@ -16,7 +18,7 @@ function cleanEnv(extra) {
   for (const key of Object.keys(env)) {
     if (/^(?:PI_|SWARM_|ORBIT_|REX_)/.test(key)) delete env[key];
   }
-  return { ...env, SWARM_LANG: "en", ...extra };
+  return { ...env, ...testOwnerEnv(), SWARM_LANG: "en", ...extra };
 }
 
 async function freePort() {
@@ -42,6 +44,7 @@ async function cli(env, args, { allowFail = false } = {}) {
 
 test("guide/invite.md colleague journey runs word for word on fresh isolated boards", { timeout: 60000 }, async t => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "swarm-gcol-"));
+  trackFolder(base, t);
   const invRoot = path.join(base, "inv"), colRoot = path.join(base, "col"), home = path.join(base, "home");
   fs.mkdirSync(home, { recursive: true });
   const invPort = await freePort(), pubPort = await freePort(), colPort = await freePort();

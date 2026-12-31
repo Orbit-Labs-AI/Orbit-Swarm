@@ -14,7 +14,7 @@ swarm notice list
 
 ```text
 1  open  ada requests permission: Publish the step-free boarding guide  hub  14:12
-2  open  Where should the afternoon walk start, Bay or Cove  pilot  14:12
+2  open  Where should the afternoon walk start, Bay or Cove?  pilot  14:12
 ```
 
 What holds up most stands first. Agents ask each other before they ask you, so this list stays short.
@@ -137,7 +137,7 @@ swarm bell set --calls urgent --quiet 22:30-08:00
 swarm away on --ends 2027-01-04T09:00 --to mara --may decide
 ```
 
-The first line lets only urgent things call you, and at night, too, nothing else. On the page the bell in **For you** opens the same:
+The first line lets only urgent things call you, and at night, too, nothing else. On the page, under **For you**, **When it calls you** opens the same:
 
 <p align="center">
   <picture>

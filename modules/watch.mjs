@@ -230,7 +230,7 @@ export const watch = {
   jobs: {
     "watch.drill": drillJob,
     "watch.backup": {
-      died: "repeat", limit: 300000, most: 1,
+      died: "repeat", tries: [1], limit: 300000, most: 1,
       run(hub, { key, data }, signal) { return makeBackup(hub, data?.why ?? "night", { key, signal }); }
     },
     "watch.check": { died: "repeat", run: hub => checkDatabase(hub, true, { nightly: true }) },

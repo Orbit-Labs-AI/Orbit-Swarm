@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fields, fill, object, own, refuse } from "./fields.mjs";
-import { current, dependencies, leading, insert, readEvidence, refOf, scopes } from "./storage.mjs";
+import { allocate, current, dependencies, leading, insert, readEvidence, refOf, scopes } from "./storage.mjs";
 import { play } from "./try.mjs";
 import { declaration, expressions, merge, take } from "./options.mjs";
 
@@ -72,6 +72,35 @@ function configure(hub, name, visiting = new Set()) {
   return conf;
 }
 
+function definitionOf(body) {
+  const { cases: _cases, ...rest } = body;
+  return rest;
+}
+
+function compatCases(body) {
+  if (!Array.isArray(body.cases)) return body;
+  const kept = body.cases.filter(c => c && c.then !== "accepted" && !own(c, "take"));
+  if (kept.length === body.cases.length) return body;
+  const next = { ...body };
+  if (kept.length) next.cases = kept;
+  else delete next.cases;
+  return next;
+}
+
+function orderedBoards(boards) {
+  const seen = new Set(), out = [];
+  const visit = name => {
+    if (seen.has(name)) return;
+    seen.add(name);
+    const conf = boards.get(name);
+    if (!conf) return;
+    for (const d of Object.values(conf.keys)) if (d.kin) visit(d.kin);
+    out.push(conf);
+  };
+  for (const name of boards.keys()) visit(name);
+  return out;
+}
+
 export function ready(hub) {
   const store = registry(hub);
   for (const name of store.boards.keys()) configure(hub, name);
@@ -84,10 +113,10 @@ export function ready(hub) {
       return dep.aside ? undefined : dep;
     };
     const lookup = (boardName, id) => storedFor(boardName, id) ?? store.boards.get(boardName)?.program.get(id);
-    for (const conf of store.boards.values()) for (const type of conf.program.values()) {
-      const row = current(hub,type.board,"",type.id);
+    for (const conf of orderedBoards(store.boards)) for (const type of conf.program.values()) {
+      const row = current(hub, type.board, "", type.id);
+      const parent = type.parent ? (storedFor(type.board, type.parent.id) ?? type.parent) : undefined;
       if (!row) {
-        const parent = type.parent ? (storedFor(type.board, type.parent.id) ?? type.parent) : undefined;
         const staleBase = Boolean(parent && (parent.digest !== type.parent?.digest || parent.v !== type.parent?.v));
         const staleDep = dependencies(type).some(d => {
           const dep = lookup(d.board, d.name);
@@ -95,8 +124,25 @@ export function ready(hub) {
         });
         const built = staleBase || staleDep ? build(hub, type.body, parent, { program: true, lookup }) : type;
         insert(hub, built, { state: "valid", origin: "program" });
+      } else if (row.by !== "program") {
+        refuse("program type conflicts with " + type.id, "clash");
+      } else {
+        let storedBody = null, storedDeps = [];
+        try { storedBody = JSON.parse(row.body); } catch {}
+        try { storedDeps = JSON.parse(row.dependencies ?? "[]"); } catch {}
+        const defChanged = !storedBody || canonical(definitionOf(storedBody)) !== canonical(definitionOf(type.body));
+        const baseChanged = Boolean(parent && (row.parentDigest !== parent.digest || row.based !== parent.v));
+        const depChanged = dependencies(type).some(d => {
+          const dep = lookup(d.board, d.name);
+          const cur = Array.isArray(storedDeps) && storedDeps.find(x => x.board === d.board && x.name === d.name);
+          return Boolean(dep && (!cur || cur.digest !== dep.digest || cur.pin !== (":" + dep.id + "@" + dep.v)));
+        });
+        if (defChanged || baseChanged || depChanged) {
+          const v = allocate(hub, type.board, "", type.id);
+          const built = build(hub, compatCases(type.body), parent, { program: true, v, lookup });
+          insert(hub, built, { state: "valid", prior: row.version, origin: "program" });
+        }
       }
-      else if (row.by !== "program") refuse("program type conflicts with " + type.id,"clash");
     }
   });
   store.ready = true;

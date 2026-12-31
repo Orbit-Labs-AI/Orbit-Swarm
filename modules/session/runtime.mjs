@@ -1,9 +1,10 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { AGENTS, CODE, HOME, ROOT, TMP, INSTALL_FILE, PI_DIR } from "../../core/paths.mjs";
 import { effectiveTrustedKeys, readJsonSafe, verifyManifestTree } from "../../core/release.mjs";
-import { keyEnvFor, listKeys } from "../../host/key.mjs";
+import { claudeOAuthEnv, keyEnvFor, listKeys } from "../../host/key.mjs";
 import { mask } from "../../core/scrub.mjs";
 import { read as readSource } from "../../core/origin.mjs";
 import { adapter, check as checkHarness, offers, unrecognized } from "../../harness/index.mjs";
@@ -109,42 +110,33 @@ function resolveProgram(name) {
   return null;
 }
 
-const CLAUDE_WRITABLE_LINKS = new Set([
-  "projects", "file-history", "session-env", "shell-snapshots",
-  "tasks", "todos", "backups", "cache", "state", "debug", "telemetry", "paste-cache"
-]);
-
-function installation(a, configured, personal, configDir = null) {
+export function installation(a, configured, personal, configDir = null, { homeDir = HOME, hostHome = os.homedir(), oauthEnv = claudeOAuthEnv } = {}) {
   const id = typeof a === "string" ? a : a.id;
   const read = [], write = [], env = {}, options = {};
   let program = configured;
   if (personal) {
-    const home = fs.realpathSync(HOME);
-    const grantSymlinks = (folder, writableLinks = null) => {
-      if (!fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) return;
-      // Harness config dirs often symlink shared subtrees (e.g. projects, extensions, settings.json) inside HOME.
-      for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
-        if (!entry.isSymbolicLink()) continue;
-        let target;
-        try { target = fs.realpathSync(path.join(folder, entry.name)); } catch { continue; }
-        if (target === home || !target.startsWith(home + path.sep)) continue;
-        (writableLinks?.has(entry.name) ? write : read).push(target);
-      }
-    };
-    const grant = (name, to = write, writableLinks = null) => {
+    const home = fs.realpathSync(homeDir);
+    // Never follow symlinks inside agent-writable harness dirs; mount only fixed non-symlink paths.
+    const grant = (name, to = write) => {
       const file = path.join(home, name);
       if (!fs.existsSync(file)) return;
-      if (fs.realpathSync(file) !== file) throw Error("a linked harness home needs a dedicated installation");
+      if (fs.lstatSync(file).isSymbolicLink() || fs.realpathSync(file) !== file) throw Error("a linked harness home needs a dedicated installation");
       to.push(file);
-      if (to === write) grantSymlinks(file, writableLinks);
       return file;
     };
-    const grantDir = (rawDir, writableLinks = null) => {
+    const grantFixed = (name, to = read) => {
+      const file = path.join(home, name);
+      const st = fs.lstatSync(file, { throwIfNoEntry: false });
+      if (!st || st.isSymbolicLink()) return;
+      try { if (fs.realpathSync(file) !== file) return; } catch { return; }
+      to.push(file);
+      return file;
+    };
+    const grantDir = rawDir => {
       if (!rawDir || !fs.existsSync(rawDir)) throw Error("harness configuration folder does not exist");
       const folder = fs.realpathSync(rawDir);
       if (!fs.statSync(folder).isDirectory()) throw Error("harness configuration folder must be a directory");
       write.push(folder);
-      grantSymlinks(folder, writableLinks);
       return folder;
     };
     if (id === "pi") {
@@ -159,7 +151,10 @@ function installation(a, configured, personal, configDir = null) {
     } else if (id === "claude") {
       const custom = configDir || process.env.CLAUDE_CONFIG_DIR;
       if (custom) {
-        env.CLAUDE_CONFIG_DIR = grantDir(custom, CLAUDE_WRITABLE_LINKS);
+        env.CLAUDE_CONFIG_DIR = grantDir(custom);
+        // Optional shared subdirectories under ~/.claude when multi-account dirs link there (never ~/.claude.json).
+        for (const rel of [".claude/projects", ".claude/file-history"]) grantFixed(rel, write);
+        for (const rel of [".claude/settings.json", ".claude/plugins", ".claude/skills", ".claude/hooks"]) grantFixed(rel, read);
       } else {
         grant(".claude");
         grant(".claude.json");
@@ -167,7 +162,11 @@ function installation(a, configured, personal, configDir = null) {
       grant(".local/share/claude", read);
       env.HOME = home;
       if (process.env.USER) env.USER = process.env.USER;
-      if (process.platform === "darwin") options.keychain = true;
+      if (process.platform === "darwin" && !process.env.ANTHROPIC_API_KEY && !process.env.CLAUDE_CODE_OAUTH_TOKEN) {
+        try {
+          if (home === fs.realpathSync(hostHome)) Object.assign(env, oauthEnv(env.CLAUDE_CONFIG_DIR ?? null));
+        } catch {}
+      }
     } else if (id === "agy") {
       const bin = path.join(home, ".local", "bin", "agy");
       if (!program && fs.existsSync(bin)) program = bin;
@@ -190,12 +189,8 @@ function installation(a, configured, personal, configDir = null) {
     } else if (id === "copilot") {
       grant(".copilot");
       grant(".config/github-copilot");
-      grant(".config/gh", read);
       grant(".cache/copilot");
-      if (process.platform === "darwin") {
-        grant("Library/Caches/copilot");
-        options.keychain = true;
-      }
+      if (process.platform === "darwin") grant("Library/Caches/copilot");
       env.HOME = home;
       if (process.env.USER) env.USER = process.env.USER;
     } else if (id === "qwen") {
@@ -281,7 +276,7 @@ async function prepare(hub, s, row, signal) {
   hub.tables.session.set(s.name, { lacks: lacks(a, kit), waits: kit.waits?.map(part => part.name) ?? [] });
   if (row.kit && raw.digest !== row.kit) throw Error("kit changed or waits for permission");
   if (!allowed(hub, hub.tables.session.get(s.name), row)) throw Error("launch no longer authorized");
-  const brief = remote ? s.told : hub.modules.context.brief(hub, placed, s.told);
+  const brief = remote ? s.told : hub.modules.context.brief(hub, placed, s.told, { skills: kit.skills });
   const file = path.join(folder, "brief.md");
   fs.writeFileSync(file, brief, { flag: fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | fs.constants.O_NOFOLLOW, mode: 0o600 });
   hub.tables.session.set(s.name, { dir: folder, cwd: here, branch: placed.branch });
@@ -318,7 +313,7 @@ async function prepare(hub, s, row, signal) {
       const obj = path.join(ROOT, "state", "repos", rec.store_id + ".git", "objects");
       return fs.existsSync(obj) ? obj : undefined;
     })();
-    const plan = await hub.modules.env.make(hub, { session: { ...s, dir: folder }, shift: row, cwd: here, door, lease, kit, store: placeObjects, write: app.write, keychain: app.options.keychain }, signal);
+    const plan = await hub.modules.env.make(hub, { session: { ...s, dir: folder }, shift: row, cwd: here, door, lease, kit, store: placeObjects, write: app.write }, signal);
     const host = hub.live.serverHost ??= createServerHost(hub);
     await host.startForShift({ session: s.name, shift: row.n, zone: s.zone, person: s.person, cwd: here, servers: kit.bridged });
     return { cwd: plan.cwd, folder, kit, door, lease, limits: { ...limits, ...app.options }, program: app.program,

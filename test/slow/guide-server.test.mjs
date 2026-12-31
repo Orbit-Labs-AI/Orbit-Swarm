@@ -1,3 +1,4 @@
+import "../home.mjs";
 import { playground } from "../../surface/harbour.mjs";
 import { cpSync } from "node:fs";
 import { join } from "node:path";

@@ -73,12 +73,14 @@ export async function scan({ dir }, { base, commit }, { areas, approve, outbound
   secrets(log);
   const commits = log.split("\0").filter((_, i, a) => !(i % 2) && i < a.length - 1).map(s => oid(s.trim()));
   if (!commits.length) commits.push(commit);
-  const watched = new Set(), inspected = new Set();
-  const baseline = new Map(original.map(r => [r.path, r.mode + r.id]));
+  const watched = new Set(), policyWatched = new Set(), outsideArea = new Set(), inspected = new Set();
+  const baseline = new Map(original.map(r => [r.path, r.mode + " " + r.id]));
   const watch = path => {
-    if (sensitive.test(path) || areas?.length && !areas.some(a => path === a || path.startsWith(a.replace(/\/$/, "") + "/"))) {
-      watched.add(path);
-    }
+    const isSensitive = sensitive.test(path);
+    const isOutside = Boolean(areas?.length && !areas.some(a => path === a || path.startsWith(a.replace(/\/$/, "") + "/")));
+    if (isSensitive) policyWatched.add(path);
+    if (isOutside) outsideArea.add(path);
+    if (isSensitive || isOutside) watched.add(path);
   };
   if (commits.length > 1) {
     // A side branch predates earlier siblings on a landing train. Only its own changes count
@@ -96,7 +98,7 @@ export async function scan({ dir }, { base, commit }, { areas, approve, outbound
     for (const row of rows) {
       safePath(row, seen);
       present.add(row.path);
-      if (baseline.get(row.path) === row.mode + row.id) continue;
+      if (baseline.get(row.path) === row.mode + " " + row.id) continue;
       secrets(row.path);
       if (forbidden.test(row.path)) block("forbidden filename", row.path);
       if (sha === commit) watch(row.path);
@@ -123,11 +125,20 @@ export async function scan({ dir }, { base, commit }, { areas, approve, outbound
   if (watched.size) {
     const paths = [...watched].sort();
     const diff = await git(dir, ["log", "--no-ext-diff", "--no-textconv", "--no-renames", "--diff-merges=first-parent", "-p", "--format=", range, "--", ...paths]);
-    const after = new Map(final.map(r => [r.path, r.mode + r.id]));
+    const after = new Map(final.map(r => [r.path, r.mode + " " + r.id]));
     const entries = paths.map(path => [path, baseline.get(path) ?? null, after.get(path) ?? null]);
     const change = hash("sha256", JSON.stringify(entries));
-    const request = { text: mask(paths.join("\n") + "\n" + diff), origin: 0, far: true, zone, ref, base, commit, paths, entries, change };
-    if (await approve?.(request, reviewed) !== true) block("policy change requires approval", paths[0]);
+    const policyChange = policyWatched.size > 0;
+    const request = { text: mask(paths.join("\n") + "\n" + diff), origin: 0, far: true, zone, ref, base, commit, paths, entries, change,
+      policyChange, outsideArea: [...outsideArea].sort(), areas: areas ? [...areas] : [] };
+    if (await approve?.(request, reviewed) !== true) {
+      const reason = policyChange
+        ? "policy change requires approval"
+        : request.held
+          ? "held content requires approval"
+          : `change outside task Changes/areas (${areas.join(", ")}) requires approval; keep report files outside the checkout or adjust its areas`;
+      block(reason, paths[0]);
+    }
   }
   return { commit, inspected: inspected.size, watched: [...watched] };
 }

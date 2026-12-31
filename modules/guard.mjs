@@ -1,7 +1,7 @@
 import { attach, check } from "../core/guard.mjs";
 import { activate, activeSet, compare, initialize, mark, registerTrial, rules, ruleRow, sample, tryRules } from "./guard/sets.mjs";
 import { sql, tables } from "./guard/schema.mjs";
-import { advanceCase, modelDone, save, signals, verdict, list, show, caseWords, noticeDecision, withdraw } from "./guard/cases.mjs";
+import { advanceCase, modelDone, save, signals, verdict, list, show, caseWords, noticeDecision, withdraw, expirePendingActs } from "./guard/cases.mjs";
 import { askModel, plan } from "./guard/stages.mjs";
 import { collect, findThing, join, listRecalls, recallWords, review, recallJob, resume } from "./guard/trace.mjs";
 import { approve } from "./guard/second.mjs";
@@ -16,7 +16,7 @@ const settings = {
 };
 
 export const guard = {
-  name: "guard", skill: "swarm-trouble", must: true, sql, tables, quarantined, join, withdraw, listRecalls,
+  name: "guard", skill: "swarm-trouble", must: true, sql, tables, quarantined, join, withdraw, expirePendingActs, listRecalls,
   pass: (h, id, who) => noticeDecision(h, id, who, "passed"),
   drop: (h, id, who) => noticeDecision(h, id, who, "dropped"),
   settings: Object.fromEntries(Object.entries(settings).map(([k, value]) => [k, { value, global: !["guardModelAt", "guardModelId"].includes(k) }])),
@@ -61,10 +61,14 @@ export const guard = {
   verbs: {
     "guard.pass": {
       say: "Release one reviewed item or an identical group", eg: ["swarm guard pass G41 'quoted report' --one"],
-      about: { review: "The key of the reviewed snapshot" }, at: home, later: true, args: "<id:case> [why:text...] --one? --review", right: "lead", run: (h, a, c) => verdict(h, a, c, "passed") },
+      about: { review: "The key of the reviewed snapshot" }, at: home, later: true, args: "<id:case> [why:text...] --one? --review", right: "lead",
+      words: (r, lang) => lang === "zh" ? `G${r.id} 已放行${r.n > 1 ? `（共 ${r.n} 项）` : ""}。` : `G${r.id} ${r.state}${r.n > 1 ? ` (${r.n} items)` : ""}.`,
+      run: (h, a, c) => verdict(h, a, c, "passed") },
     "guard.drop": {
       say: "Discard a held item or the reviewed group", eg: ["swarm guard drop G41 'asks for a verdict' --one"],
-      about: { review: "The key of the reviewed snapshot" }, at: home, later: true, args: "<id:case> <why:text...> --one? --review", right: "lead", run: (h, a, c) => verdict(h, a, c, "dropped") },
+      about: { review: "The key of the reviewed snapshot" }, at: home, later: true, args: "<id:case> <why:text...> --one? --review", right: "lead",
+      words: (r, lang) => lang === "zh" ? `G${r.id} 已丢弃${r.n > 1 ? `（共 ${r.n} 项）` : ""}。` : `G${r.id} ${r.state}${r.n > 1 ? ` (${r.n} items)` : ""}.`,
+      run: (h, a, c) => verdict(h, a, c, "dropped") },
     "guard.hold": {
       say: "Hold future messages and pause plans from this sender", eg: ["swarm guard hold writer 'repeated instructions' --ends 2h"],
       args: "<who:source> <why:text...> --ends:time", right: "lead", at: machine, run: quarantine },

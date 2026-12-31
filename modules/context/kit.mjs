@@ -439,7 +439,7 @@ export function waitsNote(kit, zh = false) {
   const title = zh ? "# 未提供的工具配置" : "# Kit parts not delivered";
   return title + "\n\n" + kit.waits.map(w => "- " + w.name + ": " + w.say).join("\n");
 }
-export function brief(hub, s, text) {
+export function brief(hub, s, text, { skills: installedSkills } = {}) {
   const kit = of(hub, s);
   const work = s.task ? packOf(hub, hub.tables.task.get(s.task)) : [];
   const about = briefing(hub, work, s);
@@ -447,13 +447,29 @@ export function brief(hub, s, text) {
   const hasGround = kit.instructions.some(p => p.slot === "instruction/ground");
   const base = hasGround || boundary(hub, s.zone) ? null : hub.store.value("SELECT base FROM period ORDER BY end DESC, name DESC LIMIT 1");
   const from = s.before && hub.tables.session.get(s.before)?.era === s.era && textOf(path.join(AGENTS, s.before, "handover.md"));
+  const primarySkills = [];
+  const bodies = [...kit.prompt, ...kit.instructions].map(p => {
+    return p.text.replace(/^Skills:\s*([^\n]+)$/gm, (_, list) => {
+      for (const m of list.matchAll(/\bswarm-[a-z0-9-]+\b/g)) if (!primarySkills.includes(m[0])) primarySkills.push(m[0]);
+      return "";
+    }).replace(/\n{3,}/g, "\n\n").trim();
+  }).filter(Boolean);
+  const skillLines = [];
+  if (primarySkills.length) skillLines.push("Skills (primary): " + primarySkills.join(", ") + " (`swarm help`, `swarm guide <name>`).");
+  if (installedSkills?.length) {
+    skillLines.push("Available skills:\n" + installedSkills.map(k => "- " + k.name + ": " + k.folder).join("\n"));
+  }
+  const closing = s.role === "plan"
+    ? "Start with the order itself. Ask for any required human decision first; otherwise write and load the task book."
+    : "For an unclear detail choose the sensible option and mention it in your report.";
   return [
-    ...[...kit.prompt, ...kit.instructions].map(p => p.text), base && "# New ground\n\n" + base,
+    ...bodies, skillLines.join("\n"), base && "# New ground\n\n" + base,
     waitsNote(kit, hub.setting("userLanguage") === "zh"),
     available && "Models available now: " + (available.join(", ") || "none") + ". Leave model unset for automatic selection.",
     knowledge(hub, s.zone),
     s.parent && "You are helping @" + s.parent + ". Your final answer goes back automatically. Work on the part they described.",
     about && "# Your work\n\n" + about, text && "# What you were told\n\n" + text,
-    from && "# Handover of " + s.before + "\n\nYou take over from " + s.before + "; its conversation: swarm talk find --agent " + s.before + " words.\n\n" + from
+    from && "# Handover of " + s.before + "\n\nYou take over from " + s.before + "; its conversation: swarm talk find --agent " + s.before + " words.\n\n" + from,
+    closing
   ].filter(Boolean).join("\n\n");
 }

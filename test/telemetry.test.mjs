@@ -1,4 +1,5 @@
 /** Package F & K9 verification: telemetry.json manifest sync, consent & personal proof, DO_NOT_TRACK, scope/replay isolation, custom type resolution, frozen bytes, HTTP receiver, dedup, rate limits, and 90-day source rotation. */
+import "./home.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -9,6 +10,7 @@ import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { packCore } from "../tools/pack.mjs";
 import { kernel } from "./kernel.mjs";
+import { testOwnerEnv, trackFolder } from "./cleanup.mjs";
 import { read } from "../core/access.mjs";
 import { parse, lex } from "../surface/line.mjs";
 import { declared } from "../core/frame.mjs";
@@ -589,7 +591,7 @@ test("default-on after notice: fresh release build with local receiver sends exa
 
   // Pack a fresh release build with makers pointed at the local receiver
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sw-tel-rel-"));
-  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  trackFolder(tmp, t);
   const nodeStub = path.join(tmp, "node-stub");
   fs.writeFileSync(nodeStub, `#!/bin/sh\nexec "${process.execPath}" "$@"\n`, { mode: 0o755 });
   const packed = packCore({
@@ -609,6 +611,7 @@ test("default-on after notice: fresh release build with local receiver sends exa
   const boardHome = path.join(tmp, "home");
   const boardRoot = path.join(tmp, "board");
   const cleanEnv = {
+    ...testOwnerEnv(),
     HOME: tmp,
     PATH: process.env.PATH,
     TMPDIR: "/tmp",

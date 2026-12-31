@@ -1,4 +1,5 @@
 import { kernel, testOffers, person, next, acting } from "./kernel.mjs";
+import { local } from "../core/rights.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { account, dispatch } from "../modules/dispatch.mjs";
@@ -447,6 +448,26 @@ test("unassignedReview audit does not log mended=1 or false audit.repeated when 
   assert.equal(hub.store.value("SELECT count(*) FROM audit_history WHERE name='dispatch/unassignedReview'"), 1);
   hub.modules.trouble.audit(hub);
   assert.equal(hub.events.count("kind='audit.repeated'"), 0);
+});
+
+test("Obs 2: swarm why and dispatch show report real landing blocker (pack sibling / queue) instead of stale signin", async t => {
+  const hub = kernel(t);
+  openZone(hub, "core", {}, "user");
+  const t1 = addTask(hub, { zone: "core", title: "Impl", state: "ready", pack: "core-pack" }, "user");
+  const t2 = addTask(hub, { zone: "core", title: "Docs", state: "verify", pack: "core-pack" }, "user");
+  // Simulate stale signin wait before moving into landing
+  hub.modules.task.waits(hub, t1, { for: "signin", say: "No agent program is signed in. Run swarm connect." });
+  hub.modules.task.move(hub, t1.id, "landing", "hub", {});
+
+  const whyRes = hub.read("why", { what: "task/T" + t1.number }, local);
+  assert.equal(whyRes.state, "landing");
+  assert.equal(whyRes.for, "pack");
+  assert.ok(whyRes.say.includes(`T${t2.number} (verify)`), whyRes.say);
+  assert.doesNotMatch(whyRes.say, /signed in|swarm connect/i);
+
+  const dispRes = hub.read("choice", { id: "T" + t1.number }, local);
+  assert.equal(dispRes.waits?.for, "pack");
+  assert.ok((dispRes.waits?.say ?? "").includes(`T${t2.number} (verify)`), dispRes.waits?.say);
 });
 
 test("07 E8 (#36794) syncBlockNotices and clearExplain only mutate notices owned by the local hub", async t => {

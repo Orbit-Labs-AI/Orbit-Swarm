@@ -321,6 +321,11 @@ function describe(p, lang) {
     lines.push(c.name + ": " + (c.text ?? c.command));
     for (const v of votes) lines.push("  " + [v.result, v.void ?? v.why, v.by, v.run && "R" + v.run, v.text,
       v.saw?.join(", "), v.facts?.show].filter(Boolean).join("  "));
+    if (!c.command && ["running", "asking", "undecided"].includes(p.state) && !votes.some(v => !v.void)) {
+      lines.push(zh
+        ? `  判定: swarm check judge P${p.id} ${c.name} pass "<检查结论>" --saw <R#|路径:行号>`
+        : `  Verdict: swarm check judge P${p.id} ${c.name} pass "<what you checked>" --saw <R#|path:line>`);
+    }
   }
   for (const r of p.rubrics) lines.push(r.rubric + (r.tried ? "  tried" : "  untried"));
   return lines.join("\n");

@@ -88,7 +88,7 @@ function noticeWords(n, lang) {
   if (n.propose && !n.options?.length) lines.push((zh ? "建议: " : "propose: ") + n.propose);
   const open = ["below", "open", "back"].includes(n.state);
   if (open && !n.options?.length && n.may?.length) {
-    const choices = n.may.filter(k => !["later", "back", "pass", "keep", "seen"].includes(k) || (n.type === "finished" && k === "back"));
+    const choices = n.may.filter(k => !["later", "back", "pass", "keep", "seen"].includes(k) || (n.type === "finished" && k === "back") || (n.type === "held" && k === "pass"));
     if (choices.length) lines.push((zh ? "选项: " : "choices: ") + choices.join(", "));
   }
   for (const t of n.talk ?? []) lines.push(`  ${t.by}: ${t.text}`);
@@ -113,6 +113,11 @@ function noticeWords(n, lang) {
       lines.push(zh
         ? `处理: swarm agent allow ${n.data.agent} --ask ${n.data.ask}  |  拒绝: swarm agent refuse ${n.data.agent} --ask ${n.data.ask}  |  浏览器: swarm open N${n.id}`
         : `next: swarm agent allow ${n.data.agent} --ask ${n.data.ask}  |  refuse: swarm agent refuse ${n.data.agent} --ask ${n.data.ask}  |  browser: swarm open N${n.id}`);
+    } else if (n.type === "held") {
+      const g = n.data?.case ? "G" + String(n.data.case).replace(/^G/, "") : null;
+      lines.push(zh
+        ? `处理: swarm open N${n.id}（放行或丢弃）` + (g ? `  |  终端放行: swarm guard pass ${g} "<原因>" --one  |  丢弃: swarm guard drop ${g} "<原因>" --one` : "")
+        : `next: swarm open N${n.id} (pass or drop)` + (g ? `  |  terminal pass: swarm guard pass ${g} "<reason>" --one  |  drop: swarm guard drop ${g} "<reason>" --one` : ""));
     } else if (n.form !== "read") {
       const pick = n.recommend ?? n.options?.[0]?.key;
       const yours = n.may?.includes("yours") ? `  |  swarm settle N${n.id} --yours` : "";

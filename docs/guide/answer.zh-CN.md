@@ -14,7 +14,7 @@ swarm notice list
 
 ```text
 1  open  ada 请求许可：发布无障碍登船指南  hub  14:12
-2  open  下午的步行从哪里出发，湾口还是小港  pilot  14:12
+2  open  下午的步行从哪里出发，湾口还是小港？  pilot  14:12
 ```
 
 耽误工作最多的排在最前面。Agent 会先互相问，再来问你，所以这份清单不会长。
@@ -137,7 +137,7 @@ swarm bell set --calls urgent --quiet 22:30-08:00
 swarm away on --ends 2027-01-04T09:00 --to mara --may decide
 ```
 
-第一行只让紧急的事打扰你，夜里也一样。在网页上，**待你处理**里的铃铛打开同样的设置：
+第一行只让紧急的事打扰你，夜里也一样。在网页上，**待你处理**里的**通知设置**打开同样的设置：
 
 <p align="center">
   <picture>

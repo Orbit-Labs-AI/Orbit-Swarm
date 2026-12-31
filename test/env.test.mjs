@@ -82,17 +82,20 @@ async function project(hub, spec, t) {
   const commit = add(dir, "file", "tree");
   await hub.do("repo.set", { words: ["core"], options: { path: dir, base: "main" } });
   hub.modules.repo.start(hub);
-  t?.after(() => hub.modules.repo.stop(hub));
   return commit;
 }
 
 test("C10 full checkouts retain their read-only object store until the command exits", { skip: !wallReady }, async t => {
   const { hub, spec } = attempt(t);
-  const commit = await project(hub, spec, t);
-  const place = await make(hub, { ...spec, env: "clean", commit });
-  const reply = await spec.launch.exec(place, ["git", "log", "-1", "--oneline"]);
-  assert.equal(reply.code, 0);
-  await place.drop();
+  const commit = await project(hub, spec);
+  try {
+    const place = await make(hub, { ...spec, env: "clean", commit });
+    const reply = await spec.launch.exec(place, ["git", "log", "-1", "--oneline"]);
+    assert.equal(reply.code, 0);
+    await place.drop();
+  } finally {
+    await hub.modules.repo.stop(hub);
+  }
 });
 
 test("C10 use fixed NAME=VALUE variables, not ambient values of the host", { skip: !wallReady }, async t => {
@@ -135,15 +138,19 @@ test("C10 real setup gets declared inputs and proxy only; the isolated service h
 
 test("C10 a reads export gets no repository and a fresh writable home and work folder", { skip: !wallReady }, async t => {
   const { hub, spec } = attempt(t);
-  const commit = await project(hub, spec, t);
-  const place = await make(hub, { ...spec, env: "clean", reads: ["file"], commit });
-  assert.equal(hub.tables.place.first().state, "removed");
-  assert.equal(place.vars.SWARM_PORT, "42111");
-  assert.equal(place.holds.net, "kept");
-  assert.match(place.input, /^sha256:/);
-  assert.equal((await spec.launch.exec(place, ["/bin/sh", "-c", 'test "$(cat file)" = tree && test ! -e other && ! git rev-parse HEAD && touch "$HOME/yes"'])).code, 0);
-  assert.equal((await fs.stat(place.vars.HOME + "/yes")).size, 0);
-  await place.drop();
+  const commit = await project(hub, spec);
+  try {
+    const place = await make(hub, { ...spec, env: "clean", reads: ["file"], commit });
+    assert.equal(hub.tables.place.first().state, "removed");
+    assert.equal(place.vars.SWARM_PORT, "42111");
+    assert.equal(place.holds.net, "kept");
+    assert.match(place.input, /^sha256:/);
+    assert.equal((await spec.launch.exec(place, ["/bin/sh", "-c", 'test "$(cat file)" = tree && test ! -e other && ! git rev-parse HEAD && touch "$HOME/yes"'])).code, 0);
+    assert.equal((await fs.stat(place.vars.HOME + "/yes")).size, 0);
+    await place.drop();
+  } finally {
+    await hub.modules.repo.stop(hub);
+  }
 });
 
 test("C10 check cannot read or tamper with place.json or sibling service data dirs (ways-11)", { skip: !wallReady, timeout: 25000 }, async t => {
@@ -155,29 +162,33 @@ test("C10 check cannot read or tamper with place.json or sibling service data di
   const serviceData = path.join(spec.launch.folder, "data-db");
   await fs.mkdir(serviceData);
   await fs.writeFile(path.join(serviceData, "secret.dat"), "db-only");
-  const commit = await project(hub, spec, t);
-  const place = await make(hub, { ...spec, env: "clean", commit });
-  let out = "";
-  const reply = await spec.launch.exec(place, [process.execPath, "-e", `
-    const fs = require("fs");
-    const blocked = fn => { try { fn(); return false; } catch (e) { return ["EPERM","EACCES","ENOENT","EROFS"].includes(e.code); } };
-    const [manifest, svcFile] = process.argv.slice(1);
-    console.log(JSON.stringify({
-      readManifest: blocked(() => fs.readFileSync(manifest, "utf8")),
-      writeManifest: blocked(() => fs.writeFileSync(manifest, "hacked")),
-      readSvc: blocked(() => fs.readFileSync(svcFile, "utf8")),
-      writeSvc: blocked(() => fs.writeFileSync(svcFile, "hacked")),
-      writeWork: (fs.writeFileSync("ok.txt", "1"), true),
-      writeHome: (fs.writeFileSync(process.env.HOME + "/h.txt", "1"), true),
-    }));
-  `, manifest, path.join(serviceData, "secret.dat")], { output: (_, chunk) => { out += chunk.toString(); } });
-  assert.equal(reply.code, 0, out);
-  assert.deepEqual(JSON.parse(out.trim()), {
-    readManifest: true, writeManifest: true, readSvc: true, writeSvc: true, writeWork: true, writeHome: true
-  });
-  assert.equal(await fs.readFile(manifest, "utf8"), before);
-  assert.equal(await fs.readFile(path.join(serviceData, "secret.dat"), "utf8"), "db-only");
-  await place.drop();
+  const commit = await project(hub, spec);
+  try {
+    const place = await make(hub, { ...spec, env: "clean", commit });
+    let out = "";
+    const reply = await spec.launch.exec(place, [process.execPath, "-e", `
+      const fs = require("fs");
+      const blocked = fn => { try { fn(); return false; } catch (e) { return ["EPERM","EACCES","ENOENT","EROFS"].includes(e.code); } };
+      const [manifest, svcFile] = process.argv.slice(1);
+      console.log(JSON.stringify({
+        readManifest: blocked(() => fs.readFileSync(manifest, "utf8")),
+        writeManifest: blocked(() => fs.writeFileSync(manifest, "hacked")),
+        readSvc: blocked(() => fs.readFileSync(svcFile, "utf8")),
+        writeSvc: blocked(() => fs.writeFileSync(svcFile, "hacked")),
+        writeWork: (fs.writeFileSync("ok.txt", "1"), true),
+        writeHome: (fs.writeFileSync(process.env.HOME + "/h.txt", "1"), true),
+      }));
+    `, manifest, path.join(serviceData, "secret.dat")], { output: (_, chunk) => { out += chunk.toString(); } });
+    assert.equal(reply.code, 0, out);
+    assert.deepEqual(JSON.parse(out.trim()), {
+      readManifest: true, writeManifest: true, readSvc: true, writeSvc: true, writeWork: true, writeHome: true
+    });
+    assert.equal(await fs.readFile(manifest, "utf8"), before);
+    assert.equal(await fs.readFile(path.join(serviceData, "secret.dat"), "utf8"), "db-only");
+    await place.drop();
+  } finally {
+    await hub.modules.repo.stop(hub);
+  }
 });
 
 test("C10 two boards and root resets on one machine never share a shift folder (#35954)", { skip: !wallReady }, async t => {
@@ -330,7 +341,7 @@ test("#36715 shift folders record tamper-proof ownership, obey occupancy/board g
     env: { PATH: process.env.PATH, HOME: path.join(occEnvDir, "home"), TMPDIR: path.join(occEnvDir, "tmp") },
     stdio: "ignore"
   });
-  const childCwd = spawn("/bin/sh", ["-c", "sleep 30"], {
+  const childCwd = spawn("/bin/sh", ["-c", "exec sleep 30"], {
     cwd: path.join(occCwdDir, "tmp"),
     env: { PATH: process.env.PATH, HOME: base, TMPDIR: base },
     stdio: "ignore"

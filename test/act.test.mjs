@@ -1,3 +1,4 @@
+import "./home.mjs";
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import "./browser.mjs";

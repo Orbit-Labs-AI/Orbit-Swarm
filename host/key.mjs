@@ -1,4 +1,5 @@
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { writeJsonAtomic } from "../core/release.mjs";
@@ -543,6 +544,30 @@ export async function readSecretFromStream(stream) {
   const chunks = [];
   for await (const chunk of stream) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
   return validateValue(Buffer.concat(chunks).toString("utf8"));
+}
+
+/**
+ * Read only Claude Code's own macOS Keychain OAuth access token outside the sandbox so
+ * sandboxed macOS agents never receive com.apple.SecurityServer or ~/Library/Keychains access.
+ */
+export function claudeOAuthEnv(configDir = null, { exec = execFileSync } = {}) {
+  if (process.platform !== "darwin") return {};
+  const service = configDir
+    ? "Claude Code-credentials-" + createHash("sha256").update(configDir).digest("hex").slice(0, 8)
+    : "Claude Code-credentials";
+  try {
+    const raw = exec("/usr/bin/security", ["find-generic-password", "-s", service, "-w"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 2000
+    }).trim();
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    const token = parsed?.claudeAiOauth?.accessToken;
+    return typeof token === "string" && token.trim() ? { CLAUDE_CODE_OAUTH_TOKEN: token.trim() } : {};
+  } catch {
+    return {};
+  }
 }
 
 export const key = getKey;

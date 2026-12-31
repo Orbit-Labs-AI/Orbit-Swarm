@@ -1,3 +1,4 @@
+import "../home.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import fs from "node:fs";
@@ -7,6 +8,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { CODE } from "../../core/paths.mjs";
+import { testOwnerEnv, trackFolder } from "../cleanup.mjs";
 
 const runFile = promisify(execFile);
 const BIN = path.join(CODE, "bin", "swarm");
@@ -16,7 +18,7 @@ function cleanEnv(extra) {
   for (const key of Object.keys(env)) {
     if (/^(?:PI_|SWARM_|ORBIT_|REX_)/.test(key)) delete env[key];
   }
-  return { ...env, SWARM_LANG: "en", SWARM_DEMO: "1", DO_NOT_TRACK: "1", NO_COLOR: "1", ...extra };
+  return { ...env, ...testOwnerEnv(), SWARM_LANG: "en", SWARM_DEMO: "1", DO_NOT_TRACK: "1", NO_COLOR: "1", ...extra };
 }
 
 async function freePort() {
@@ -43,6 +45,7 @@ async function cli(env, args, { allowFail = false } = {}) {
 // End-to-end fresh-board walk of docs/guide/server.md and docs/wiki/08-running-for-months.md with play.
 test("guide/server.md and wiki/08 running-for-months journey holds on a fresh board with play", { timeout: 60000 }, async t => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "swarm-gmonths-"));
+  trackFolder(base, t);
   const rootDir = path.join(base, "board"), home = path.join(base, "home"), second = path.join(base, "second");
   fs.mkdirSync(home, { recursive: true });
   fs.mkdirSync(second, { recursive: true });

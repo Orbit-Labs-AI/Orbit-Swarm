@@ -81,7 +81,7 @@ async function bytesOf({ file, stat, root }) {
 const dash = p => p.kinds.some(k => ["text", "json", "local"].includes(k));
 
 
-const EVERY_CALLER = new Set(["harness.list", "env.try", "run", "run.list", "run.show", "run.stop"]);
+const EVERY_CALLER = new Set(["harness.list", "env.try", "run", "run.list", "run.show", "run.stop", "server.show"]);
 const noBoardRights = table => !table?.functions?.length || table.functions.every(f => f.offline || f.right === "own" || EVERY_CALLER.has(f.name));
 
 export function deniedCommandMessage(fn) {

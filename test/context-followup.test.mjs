@@ -1,3 +1,4 @@
+import "./home.mjs";
 import { hash } from "node:crypto";
 import { upload } from "../modules/context/upload.mjs";
 import { test } from "node:test";

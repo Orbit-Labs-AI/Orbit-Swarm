@@ -15,7 +15,7 @@ import { decideRecovery, detectWakeJump, resolveBootId } from "./keep-policy.mjs
 import { LOG_MAX_BYTES, LOG_MAX_FILES, openRotatingLog, rotateLogFile } from "./log-rotate.mjs";
 import { DB, LOGS, PORT, ROOT, STATE, SWARM_HOME } from "./paths.mjs";
 import { sweepShiftFolders, sweepShiftFoldersSync } from "../host/shift-folder.mjs";
-import { bootID, occupiedShiftFolders } from "../host/identity.mjs";
+import { bootID, identity, occupiedShiftFolders } from "../host/identity.mjs";
 import { readJsonSafe, writeJsonAtomic } from "./release.mjs";
 import { lastCompleteStep } from "./steps.mjs";
 import { freeze, isManagedShift } from "../host/freeze.mjs";
@@ -38,6 +38,34 @@ export function handleEmergencyHalt({ stateDir = STATE, dbFile = DB, freezeFn } 
     caller: { name: marker.person || "user", person: marker.person || "user", role: "user", proof: "terminal", final: true },
     freezeFn
   });
+}
+
+export function parseTestOwner(raw = process.env.SWARM_TEST_OWNER) {
+  if (!raw || typeof raw !== "string") return null;
+  const parts = raw.trim().split(":");
+  const pid = Number(parts[0]);
+  if (!Number.isSafeInteger(pid) || pid <= 1 || pid === process.pid) return null;
+  if (parts.length >= 3) {
+    const born = Number(parts[1]);
+    const boot = parts.slice(2).join(":");
+    if (Number.isSafeInteger(born) && born > 0 && boot) return { pid, born, boot };
+  }
+  return { pid, born: null, boot: null };
+}
+
+function ownerAlive(owner) {
+  if (!owner) return true;
+  if (owner.born != null && owner.boot) {
+    try {
+      const currentBoot = bootID();
+      if (currentBoot && currentBoot.toLowerCase() !== owner.boot.toLowerCase()) return false;
+      const actual = identity(owner.pid);
+      return Boolean(actual && actual.born === owner.born);
+    } catch {
+      return lives(owner.pid);
+    }
+  }
+  return lives(owner.pid);
 }
 
 const REST = path.join(STATE, "rest");
@@ -181,7 +209,8 @@ export async function keep({ silence = 25000, pause = 1000, grace = 1200, downGr
     previous: null, updatedAt: null, recovery: old.recovery ?? null
   };
   let child, wake, watchdog, readiness, killTimer, checking, fallback;
-  let leaving = false, restarting = false, known = Boolean(old.at) || fs.existsSync(DB);
+  let leaving = false, restarting = false, ownerGone = false, ownerTimer = null, known = Boolean(old.at) || fs.existsSync(DB);
+  const testOwner = parseTestOwner();
   let lastAliveAt = old.at ? Date.parse(old.at) || 0 : 0;
   const record = message => {
     state.recovery = new Date().toISOString() + " " + message;
@@ -222,7 +251,7 @@ export async function keep({ silence = 25000, pause = 1000, grace = 1200, downGr
     const target = child;
     target.kill("SIGTERM");
     clearTimeout(killTimer);
-    killTimer = setTimeout(() => target.kill("SIGKILL"), leaving ? downGrace : grace);
+    killTimer = setTimeout(() => target.kill("SIGKILL"), leaving ? (ownerGone ? Math.min(downGrace, 1500) : downGrace) : grace);
   }
 
   function checkIntegrity() {
@@ -370,10 +399,24 @@ export async function keep({ silence = 25000, pause = 1000, grace = 1200, downGr
     return decision.delayMs;
   }
 
+  const checkOwner = () => {
+    if (!ownerGone && !ownerAlive(testOwner)) {
+      ownerGone = true;
+      record("test owner exited; stopping board");
+      stop("SIGTERM");
+    }
+  };
   const signals = ["SIGTERM", "SIGINT", "SIGHUP"];
   for (const name of signals) process.on(name, stop);
   try {
     if (old.pid && !lives(old.pid)) record("the keeper disappeared; starting the board again");
+    if (testOwner) {
+      checkOwner();
+      if (!leaving) {
+        ownerTimer = setInterval(checkOwner, 500);
+        ownerTimer.unref?.();
+      }
+    }
     while (!leaving && !fs.existsSync(STOPPED)) {
       restarting = false;
       const wait = await run();
@@ -385,8 +428,15 @@ export async function keep({ silence = 25000, pause = 1000, grace = 1200, downGr
       wake = null;
     }
   } finally {
+    clearInterval(ownerTimer);
     leaving = true;
     for (const name of signals) process.off(name, stop);
+    if (ownerGone) {
+      try { await stopAgents(ROOT); } catch {
+        try { stopBoardSync(ROOT); } catch {}
+      }
+      cleanShiftFolders(ROOT);
+    }
     state.pid = 0;
     try { note(); } finally { log?.close(); unlock(); }
   }

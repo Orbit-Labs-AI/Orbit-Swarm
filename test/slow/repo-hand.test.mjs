@@ -1,4 +1,5 @@
 // A live keeper assigns work, opens the agent door, verifies the exact commit and lands it in a real Git store.
+import "../home.mjs";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";

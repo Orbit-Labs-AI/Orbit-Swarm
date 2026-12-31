@@ -14,7 +14,7 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 `lead` | 1 | 4 | 0 | 0 | 0 | 0 | 3
 `member` | 7 | 9 | 7 | 9 | 0 | 10 | 4
 `zone` | 6 | 6 | 2 | 7 | 2 | 4 | 5
-`session` | 11 | 26 | 9 | 27 | 12 | 15 | 14
+`session` | 11 | 26 | 9 | 27 | 13 | 15 | 14
 `guard` | 16 | 10 | 8 | 13 | 0 | 8 | 4
 `post` | 3 | 3 | 2 | 4 | 1 | 6 | 4
 `surface` | 3 | 25 | 7 | 1 | 3 | 4 | 1
@@ -33,7 +33,7 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 `share` | 2 | 2 | 2 | 5 | 2 | 4 | 0
 `run` | 2 | 4 | 3 | 10 | 5 | 8 | 6
 `check` | 3 | 7 | 5 | 18 | 3 | 8 | 8
-`repo` | 11 | 8 | 5 | 21 | 8 | 11 | 6
+`repo` | 11 | 8 | 5 | 21 | 8 | 11 | 7
 `dispatch` | 0 | 6 | 1 | 4 | 11 | 17 | 14
 `search` | 2 | 0 | 1 | 0 | 1 | 1 | 0
 `board` | 6 | 2 | 6 | 4 | 15 | 4 | 6
@@ -117,7 +117,7 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 
 ## `session`
 - **Files:** `modules/session.mjs` and 13 files under `modules/session/`
-- **Needs:** `zone`, `guard`, `post`, `env`, `check`, `task`, `message`, `context`, `usage`, `resource`, `human`, `allowance`
+- **Needs:** `type`, `zone`, `guard`, `post`, `env`, `check`, `task`, `message`, `context`, `usage`, `resource`, `human`, `allowance`
 - **Tables:** `ask`, `external`, `harness`, `permit`, `session`, `session_body`, `session_budget`, `session_call`, `shift`, `spoken`, `talk_boundary`
 - **Verbs:** `agent.adopt`, `agent.allow`, `agent.back`, `agent.close`, `agent.find`, `agent.go`, `agent.hold`, `agent.refuse`, `agent.register`, `agent.resume`, `agent.set`, `agent.start`, `agent.visit`, `attach`, `enter`, `harness.add`, `harness.check`, `harness.drop`, `harness.set`, `harness.try`, `key.add`, `key.drop`, `leave`, `note`, `permit.drop`, `watch`
 - **Reads:** `agent.asks` (`asks`), `agent.list` (`sessions`), `agent.said` (`said`), `agent.show` (`session`), `harness.list` (`harnesses`), `key.list` (`keys`), `me` (`me`), `model.list` (`offers`), `permit.list` (`permits`)
@@ -293,7 +293,7 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 - **Verbs:** `repo.free`, `repo.get`, `repo.hold`, `repo.issue`, `repo.land`, `repo.pull`, `repo.revert`, `repo.set`
 - **Reads:** `issue.list` (`issues`), `landing.list` (`landings`), `landing.show` (`landing`), `pull.list` (`pulls`), `repo.show` (`repos`)
 - **Events:** `issue.closed`, `issue.opened`, `pull.closed`, `pull.draft`, `pull.merged`, `pull.open`, `repo.bound`, `repo.conflict`, `repo.diagnosed`, `repo.diverged`, `repo.failed`, `repo.gate`, `repo.green`, `repo.landed`, `repo.left`, `repo.locked`, `repo.moved`, `repo.place`, `repo.red`, `repo.reverted`, `review.recorded`
-- **Uses of others:** tables: `checks` (check), `hold` (guard), `lease` (resource), `person` (member), `proof` (check), `quarantine` (guard), `run` (run), `session` (session), `task` (task), `verdict` (check), `zone` (zone); modules: `check`, `human`, `member`, `run`, `task`, `trouble`
+- **Uses of others:** tables: `checks` (check), `hold` (guard), `lease` (resource), `person` (member), `proof` (check), `quarantine` (guard), `run` (run), `session` (session), `task` (task), `verdict` (check), `zone` (zone); modules: `check`, `guard`, `human`, `member`, `run`, `task`, `trouble`
 
 ## `dispatch`
 - **Files:** `modules/dispatch.mjs` and 18 files under `modules/dispatch/`

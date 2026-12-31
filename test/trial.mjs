@@ -11,7 +11,7 @@ fs.mkdirSync(path.join(root, "state"), { recursive: true });
 fs.writeFileSync(mark, scene);
 process.on("exit", () => fs.rmSync(root, { recursive: true, force: true }));
 for (const key of ["PI_SESSION_FILE", "PI_SESSION_ID", "SWARM_SESSION", "SWARM_KEY", "ORBIT_SESSION", "ORBIT_ZONE", "REX_BLOCK", "REX_SERVER"]) delete process.env[key];
-Object.assign(process.env, { SWARM_ROOT: root, SWARM_PORT: port, SWARM_INBOXES: path.join(root, "inbox"), SWARM_PI_SESSIONS: path.join(root, "pi"), MCP_POOL_HOME: path.join(root, "pool") });
+Object.assign(process.env, { SWARM_HOME: path.join(root, "home"), SWARM_ROOT: root, SWARM_PORT: port, SWARM_INBOXES: path.join(root, "inbox"), SWARM_PI_SESSIONS: path.join(root, "pi"), MCP_POOL_HOME: path.join(root, "pool") });
 const load = (file) => import(CODE + "/" + file);
 const { DB: dbFile } = await load("core/paths.mjs");
 const isCopy = scene.endsWith(".db");

@@ -130,6 +130,36 @@ const facts = {
   spent: { parts: { cost: "number", tokens: "number", hours: "number" } }
 };
 
+export function landingWhy(tables, row) {
+  if (!row || row.state !== "landing") return null;
+  const item = tables.landing_item?.first("WHERE task=? ORDER BY landing DESC", row.id);
+  const batch = item && tables.landing?.get(item.landing);
+  if (batch && !["landed", "failed"].includes(batch.state)) {
+    return { for: "landing", say: `Waiting for landing batch L${batch.id} (${batch.state}).` };
+  }
+  if (row.pack) {
+    const siblings = tables.task.all(
+      "WHERE pack=? AND era IS NULL AND id!=? AND state NOT IN ('landing','done','dropped') ORDER BY number",
+      row.pack, row.id
+    );
+    if (siblings.length) {
+      return { for: "pack", say: "Waiting for pack siblings to reach landing: " + siblings.map(s => `T${s.number} (${s.state})`).join(", ") + "." };
+    }
+  }
+  const deps = (tables.edge?.all("WHERE task=? AND state='valid'", row.id) ?? [])
+    .map(e => tables.task.get(e.needs))
+    .filter(d => d && !["landing", "done", "dropped"].includes(d.state));
+  if (deps.length) {
+    return { for: "needs", say: "Waiting for prerequisite tasks to land: " + deps.map(d => `T${d.number} (${d.state})`).join(", ") + "." };
+  }
+  const repoName = row.spec?.git?.repo ?? row.spec?.repo ?? "default";
+  const repo = row.zone && tables.repo?.first("WHERE zone=? AND name=?", row.zone, repoName);
+  if (repo && repo.trunk_state && repo.trunk_state !== "green") {
+    return { for: "trunk", say: `Landing paused: repository trunk is ${repo.trunk_state}.` };
+  }
+  return { for: "landing", say: "Queued for the next landing batch." };
+}
+
 function explain(window, id) {
   const row = typeof id === "number" || /^T\d+$/.test(id)
     ? window.tables.task.first("WHERE number = ?", Number(String(id).replace(/^T/, "")))
@@ -137,8 +167,10 @@ function explain(window, id) {
   if (!row || row.era || row.held && !window.owner) return;
   const limits = row.spec?.limits ?? {}, rules = [];
   if (limits.when) rules.push({ key: "when", rule: compile(limits.when), from: row.kind });
+  const landing = row.state === "landing" && !row.waits ? landingWhy(window.tables, row) : null;
   return { state: row.state, type: row.kind, until: row.due, open: !["done", "dropped"].includes(row.state),
-    refs: [], rules, values: { ...row.spec?.data, now: window.now(), due: row.due }, for: row.lacks, say: row.waits };
+    refs: [], rules, values: { ...row.spec?.data, now: window.now(), due: row.due },
+    for: landing?.for ?? row.lacks, say: landing?.say ?? row.waits };
 }
 
 export function types(hub) {

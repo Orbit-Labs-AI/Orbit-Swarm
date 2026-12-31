@@ -1,4 +1,5 @@
 // End-to-end S1-05 (#36551): fresh board with zero zones -> unzoned order -> play planner opens zone -> build -> verify -> acceptance.
+import "../home.mjs";
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";

@@ -98,7 +98,7 @@ export function listHeld(hub, filters = {}, caller) {
 
 export function heldWords(rows, lang) {
   const zh = lang === "zh";
-  if (!rows.length) return zh ? "当前没有被扣留的来源。" : "No sources are held.";
+  if (!rows.length) return zh ? "当前没有被扣留的发送者或来源。查看被拦案件（G…）请运行：swarm guard list" : "No held senders/sources. For held review cases (G…), run: swarm guard list";
   return rows.map(r => {
     const why = zh && r.kind === "rate"
       ? `自动限流扣留：过去一小时内已有 ${r.count ?? RATE_LIMIT} 段文字被扣留（可用 swarm guard list 审核）`

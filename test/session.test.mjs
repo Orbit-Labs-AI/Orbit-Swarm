@@ -531,7 +531,7 @@ test("S120 unconfirmed successor session prepares task briefing before confirm t
   assert.match(text, /Check handover/);
   assert.match(text, /verify T1/);
   assert.match(text, /Contact: @user\./);
-  assert.match(text, /--file verification-report.md/);
+  assert.match(text, /--file \.\.(?:\/|\\)verification-report\.md/);
   assert.match(text, /swarm check judge/);
 });
 
@@ -801,4 +801,50 @@ test("Safety-7: swarm note accepts --zone and infers zone for work members while
   const agent = { name: "core-agent", person: "user", role: "build", zone: "core", trust: "own" };
   await hub.do("note", { words: ["parsing", "headers"] }, agent);
   assert.equal(hub.tables.session.get("core-agent").note, "parsing headers");
+});
+
+test("Obs 5: enter --role bogus gives usage error (no defect/repair task), repeat enter warns on changed role/name, and SWARM_DOOR enter says already in session", async t => {
+  const hub = kernel(t);
+  await hub.do("zone.open", { words: ["core", "Core"] });
+  hub.live.play = true;
+  const pid = process.pid;
+  const { identity } = await import("../host/identity.mjs");
+  const { born } = identity(pid);
+
+  const { local } = await import("../core/rights.mjs");
+  const { guide } = await import("../surface/guides.mjs");
+  assert.match(guide(), /Role guides:.*verify/);
+
+  // 1. Unknown role fails with 400 usage naming swarm type list --board role, ZERO troubles / repair tasks
+  await assert.rejects(
+    hub.do("enter", { options: { role: "bogus", zone: "core", harness: "play", pid, born } }, local),
+    err => err.code === "usage" && /unknown role; run swarm type list --board role/.test(err.say)
+  );
+  assert.equal(hub.tables.trouble.count(), 0, "bogus role must not open a hub trouble");
+  assert.equal(hub.tables.task.count(), 0, "bogus role must not spawn a repair task");
+
+  // 2. Valid enter succeeds, then repeat enter with different --role/--name warns instead of silent no-op
+  const entered = await hub.do("enter", { options: { role: "build", zone: "core", name: "ka", harness: "play", pid, born } }, local);
+  assert.equal(entered.name, "ka");
+  const again = await hub.do("enter", { options: { role: "plan", zone: "core", name: "kp", harness: "play", pid, born } }, local);
+  assert.deepEqual(again, entered);
+  const words = hub.verbs.get("enter").words(again, "en");
+  assert.match(words, /Already entered.*ka.*build.*--role plan.*--name kp.*swarm leave/);
+
+  // 3. enter from an agent session over HTTP (SWARM_DOOR) says already inside swarm session (not working directory error)
+  const { routes } = await import("../core/requests.mjs");
+  const route = routes(hub, {});
+  const http = await import("node:http");
+  const server = http.createServer((req, res) => route(req, res, { name: "ka", person: "user", role: "build", zone: "core", trust: "swarm", session: "ka" }));
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const port = server.address().port;
+  const res = await fetch(`http://127.0.0.1:${port}/do/enter`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ key: "k1", args: { role: "build", zone: "core" }, cwd: process.cwd() }),
+  });
+  const body = await res.json();
+  assert.equal(res.status, 409);
+  assert.match(body.say, /already inside swarm session ka; use swarm me or swarm next/);
 });

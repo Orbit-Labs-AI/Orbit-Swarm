@@ -298,3 +298,43 @@ test("S117 approval survives trunk merge, second unprotected commit, batch inten
     assert.equal(await reconcile(store, landedRow, rec, exp, { ...transport(hub, config, undefined, { reviewed: built.groups.flat() }), ...baseIo }), true);
   }
 });
+
+test("Obs 2: out-of-area refusal names Changes/areas (not policy change), leaves no guard case, and supersedes stale policy holds", async t => {
+  const hub = kernel(t);
+  openZone(hub, "core");
+  const { user, base } = await fixture(t);
+  const config = { id: "core/default", zone: "core", trunk_tip: base, base: "main" };
+  const task = addTask(hub, { zone: "core", title: "Convert", owner: "ka", state: "doing", branch: "core/T1", spec: { areas: ["src/convert.mjs"] } }, "user");
+  hub.tables.task.set(task.id, { given: { work: [1, 1] }, round: 1 });
+  const row = hub.tables.task.get(task.id);
+
+  // 1. Out-of-area report.md: says Changes/areas (NOT policy change) and leaves 0 guard holds
+  const c1 = add(user, "report.md", "summary\n");
+  await assert.rejects(
+    scan({ dir: user }, { base, commit: c1 }, transport(hub, config, row).policy),
+    e => e.code === "content" && /outside task Changes\/areas/i.test(e.message) && !/policy change/i.test(e.message)
+  );
+  assert.equal(hub.tables.hold.count("kind='act'"), 0, "out-of-area refusal must leave no guard hold case");
+
+  // 2. Preview on sensitive file leaves 0 guard holds
+  git(user, "reset", "--hard", base);
+  mkdirSync(join(user, ".github/workflows"), { recursive: true });
+  const c2 = add(user, ".github/workflows/ci.yml", "name: CI\n");
+  await assert.rejects(
+    scan({ dir: user }, { base, commit: c2 }, transport(hub, config, row, { preview: true }).policy),
+    e => e.code === "content" && /policy change requires approval/i.test(e.message)
+  );
+  assert.equal(hub.tables.hold.count("kind='act'"), 0, "preview must leave no guard hold case");
+
+  // 3. Real policy file creates 1 guard hold; mode and SHA are separated by a space; retrying with a new policy diff supersedes prior hold
+  await assert.rejects(scan({ dir: user }, { base, commit: c2 }, transport(hub, config, row).policy), /policy change requires approval/);
+  assert.equal(hub.tables.hold.count("kind='act' AND state='held'"), 1);
+  const firstHold = hub.tables.hold.first("WHERE kind='act' AND state='held'");
+  const firstArgs = JSON.parse(firstHold.words).args;
+  assert.match(firstArgs.entries[0][2], /^100644 [0-9a-f]{40}$/, "entry mode and blob SHA must be separated by a space");
+
+  const c3 = add(user, ".github/workflows/ci.yml", "name: CI v2\n");
+  await assert.rejects(scan({ dir: user }, { base, commit: c3 }, transport(hub, config, row).policy), /policy change requires approval/);
+  assert.equal(hub.tables.hold.count("kind='act' AND state='held'"), 1, "newer policy hold must supersede previous held case");
+  assert.equal(hub.tables.hold.get(firstHold.id).state, "expired");
+});

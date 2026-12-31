@@ -1,4 +1,5 @@
 // Two hundred cold starts need more than a normal unit-test turn.
+import "../home.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";

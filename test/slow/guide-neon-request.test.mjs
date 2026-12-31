@@ -1,5 +1,6 @@
 // End-to-end tutorial journey test for docs/guide/request.md & docs/wiki/02-requests-and-tasks.md
 // Runs the documented request commands word by word on a fresh isolated board with play.
+import "../home.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";

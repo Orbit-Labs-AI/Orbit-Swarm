@@ -6,7 +6,7 @@ Your task runs in an isolated checkout (`place`) on its own branch. Commit there
 
 **Hand in and handle conflicts**
 ```sh
-git add -A && git commit -m "Build the search index"
+git add src/index.mjs && git commit -m "Build the search index"   # stage only files in this task's Changes/areas; never git add -A with reports or scratch files
 swarm task hand T12 "Indexed log blocks; passes unit tests."
 ```
 If `task hand` reports a conflict with trunk immediately, or returns from landing after a pairwise failure:

@@ -1,5 +1,6 @@
 /* Every page of a swarm in which a lot has happened, drawn once without a browser: each task, session, message, file, run, trouble and question in the state in which it is, and each place in each of its views. What
    breaks there shows people "This part can't be shown", mostly in a state that nobody opens while he builds. */
+import "./home.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";

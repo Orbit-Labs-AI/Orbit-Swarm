@@ -22,7 +22,7 @@ swarm check judge P8 clear fail "A wrong date only says invalid" --show "node bi
 swarm check judge P8 printed unknown "I could not try this without a printer"
 ```
 
-Use the proof ID from your invitation. On a graded condition include the grade with `--value`. A pass needs evidence that the hub can look up. Fail a broken condition, lost data or a hidden fault. A new wish belongs in a separate task.
+Use `<proof ID> <condition key>` from `swarm proof show T12` (`P8 clear` or `P1 errors.clear`). Include `--value` when graded. Cite `--saw R31` (hub run), `--saw path:line` (verified copy/artifact), or `--file ../verification-report.md`. With no proof sheet on a `verify` task, use `swarm task pass T12 "Verified"` or `swarm task fail T12 "Expected X"`. Fail broken conditions, lost data or hidden faults; file new wishes separately.
 
 ## Example swarm: one writer and one tester
 

@@ -11,10 +11,10 @@ swarm connect --no-try
 ```
 
 ```text
-  claude (2.1.358 (Claude Code)) — not signed in: Run 'claude login' to sign in.
-  codex (codex-cli 0.180.0) — signed in
-  pi (1.12.0) — signed in
-  agy (1.6.7) — signed in
+  claude（2.1.358 (Claude Code)）—— 未登录：Run 'claude login' to sign in.
+  codex（codex-cli 0.180.0）—— 已登录
+  pi（1.12.0）—— 已登录
+  agy（1.6.7）—— 已登录
 ```
 
 这一步只是查看，不调用模型，也不改这些程序的设置。哪个没有登录，就照平时的方法登录，再执行一遍。
@@ -30,7 +30,7 @@ swarm harness list
 Codex · 0.180.0 · good · 7/7 steps passed
 ```
 
-试用共七步：Agent 要启动，收到消息，使用工具，在一轮中间被叫停，结束，之后接着做，还要记得先前说过的话。这会用到你的账户，所以要写明用哪个模型，并加上 `--spend`；有哪些模型，用 `swarm model list` 查看（尚未通过试用的程序会标为 `未试用`，通过后才会派发任务）。2026 年 12 月 31 日试用一次，Codex 用了 21 秒、0.7 美分，Pi 用了 8 秒、0.06 美分。通过试用的程序才会得到任务。网页上在**运行**里可以看到：
+试用共七步：Agent 要启动，收到消息，使用工具，在一轮中间被叫停，结束，之后接着做，还要记得先前说过的话。这会用到你的账户，所以要写明用哪个模型，并加上 `--spend`；有哪些模型，用 `swarm model list` 查看（尚未通过试用的程序会标为 `未试用`，通过后才会派发任务）。2026 年 12 月 31 日试用一次，Codex 用了 21 秒、0.7 美分，Pi 用了 8 秒、0.06 美分。通过试用的程序才会得到任务。网页上在**运行**的**工具接入**里可以看到：
 
 <p align="center">
   <picture>
@@ -68,7 +68,7 @@ swarm set dayBudget '$20'
 swarm harness set codex --most 2
 ```
 
-`swarm set dayBudget` 是管理员调整整块看板每日预算的设置；当天的钱用完以后，任务会等到第二天并写明原因。加入别人看板的同事可以用 `swarm member budget '$20'` 设置自己的每日消费上限（用 `swarm member budget --off` 清除），也可以用 `--most` 控制自己这台电脑上该程序同时最多运行几个 Agent。每个账户的额度用了多少、什么时候重新计算，在**运行**里看；工作花了多少钱，在**统计**里看。
+`swarm set dayBudget` 是管理员调整整块看板每日预算的设置；当天的钱用完以后，任务会等到第二天并写明原因。加入别人看板的同事可以用 `swarm member budget '$20'` 设置自己的每日消费上限（用 `swarm member budget --off` 清除），也可以用 `--most` 控制自己这台电脑上该程序同时最多运行几个 Agent。每个账户的额度用了多少、什么时候重新计算，在**运行**的**额度**里看；工作花了多少钱，在**统计**里看。
 
 <p align="center">
   <picture>

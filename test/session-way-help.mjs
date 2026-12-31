@@ -5,6 +5,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { CODE } from "../core/paths.mjs";
+import { testOwnerEnv, trackFolder } from "./cleanup.mjs";
 
 export const SWARM_BIN = path.join(CODE, "bin", "swarm");
 const BASE_PATH = [path.join(CODE, "bin"), path.dirname(process.execPath), "/opt/homebrew/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(":");
@@ -24,7 +25,7 @@ export function freePort() {
 export function makeTemp(t, prefix = "sw-way-") {
   const base = process.platform === "darwin" ? "/private/tmp" : os.tmpdir();
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(base, prefix)));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  trackFolder(dir, t);
   return dir;
 }
 
@@ -32,6 +33,7 @@ export function envOf(root, port, extra = {}) {
   const pathExtra = extra.PATH_EXTRA ? extra.PATH_EXTRA + ":" : "";
   const { PATH_EXTRA: _, ...rest } = extra;
   return {
+    ...testOwnerEnv(),
     PATH: pathExtra + BASE_PATH,
     HOME: root,
     SWARM_HOME: root,

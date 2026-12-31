@@ -12,8 +12,15 @@ const invalid = () => Object.assign(Error("the position is not available"), { st
 function selection(view, who, { zone, kind, mine, of }) {
   const { where: terms, values: args } = eventScope();
   const self = selfPerson(who);
-  if (self) { terms.push("(kind != 'away.seen' OR [by] = ?)"); args.push(self); }
-  else terms.push("kind != 'away.seen'");
+  if (self) {
+    terms.push("(kind != 'away.seen' OR [by] = ?)");
+    args.push(self);
+    terms.push("(kind NOT LIKE 'notice.%' OR coalesce(json_extract(data,'$.type'),'') != 'access-reply' OR EXISTS (SELECT 1 FROM json_each(data,'$.to') WHERE value=?))");
+    args.push(self);
+  } else {
+    terms.push("kind != 'away.seen'");
+    terms.push("(kind NOT LIKE 'notice.%' OR coalesce(json_extract(data,'$.type'),'') != 'access-reply')");
+  }
   for (const [name, field] of [["zone", zone], ["ref", of], ["kind", kind]]) {
     const items = list(field);
     if (!items.length) continue;

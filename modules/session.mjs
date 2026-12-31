@@ -35,8 +35,8 @@ export { STATES };
 
 
 const SAY = {
-  unfinished: list => `Your turn ended, and ${list} is not handed in. Wait for nobody: go on with what is open and write down what you assume. When it is done: swarm task hand T… "what you did and how you know it" --file report.md`,
-  untested: list => `Your turn ended without a verdict on ${list}: swarm task pass T… "what you ran" or swarm task fail T… "what is wrong", with --file verification-report.md for your own report.`,
+  unfinished: list => `Your turn ended, and ${list} is not handed in. Wait for nobody: go on with what is open and write down what you assume. When it is done: swarm task hand T… "what you did and how you know it" --file ../report.md`,
+  untested: list => `Your turn ended without a verdict on ${list}: swarm task pass T… "what you ran" or swarm task fail T… "what is wrong", with --file ../verification-report.md for your own report.`,
   handover: (share, file) => `Your context is ${Math.round(share)}% full. Nothing here is summarized: commit what you have, write ${file} (state, proof, decisions with reasons, what is open, the next step, files) and end your turn. Your successor opens with it by itself.`
 };
 
@@ -753,7 +753,7 @@ const rowOf = (s, { owner }, posts) => {
 export const session = {
   ...sessionStore,
   audits: { stopped },
-  needs: ["zone", "guard", "post", "env", "check", "task", "message", "context", "usage", "resource", "human", "allowance"],
+  needs: ["type", "zone", "guard", "post", "env", "check", "task", "message", "context", "usage", "resource", "human", "allowance"],
   open, close, change, configure, sleep, hold, go, continuation, spoken, recover, renew, succeed, handoff, confirm, quiesce, visit, register, back, care, putKit, resting, restore, jobs, localAsk,
   verbs: {
     ...controls,

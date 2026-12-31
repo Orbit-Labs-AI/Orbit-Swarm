@@ -200,7 +200,7 @@ Choose this answer yourself. |  | 请你本人选择答复。
 there is no task {id} (swarm task list) | There is no such task. | 没有这个任务。
 there is no task {id} | There is no such task. | 没有这个任务。
 this task is already open |  | 任务已经打开。
-{id} is {state}, not in verification | This task is not being tested. | 任务不在测试阶段。
+{id} is {state}, not in verify (task pass/fail applies only while state is verify) | This task is not being tested. | 任务不在测试阶段。
 only the assigned tester can give a verdict on {id} | Only its tester can give a verdict. | 只有指定的测试者可以给出结论。
 cannot accept this state | This can't be accepted as it stands. | 当前状态下不能接受。
 security conditions need independent review |  | 涉及安全的条件需要独立验证。
@@ -306,6 +306,8 @@ the fixed model cannot be replaced | 任务已指定模型，不能自动更换
 The paused verification needs a new assignment. | 暂停的测试需要重新分派。
 The review time ended. | 复核时限已到。
 Automatic clearance. | 已自动放行。
+Superseded by a newer hand-in. | 已被更新的提交取代。
+Handed in cleanly. | 已干净提交。
 The reviewer corrected the approval. | 审核者更正了先前的批准。
 Reviewed in a notice. | 已在“待你处理”中审核。
 The time or original text is gone. | 时限已过，或原文已不存在。

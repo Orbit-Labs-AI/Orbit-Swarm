@@ -1,3 +1,4 @@
+import "./home.mjs";
 import assert from "node:assert/strict";
 import { format } from "../core/answer.mjs";
 import { test } from "node:test";

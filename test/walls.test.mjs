@@ -1,3 +1,4 @@
+import "./home.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { once } from "node:events";
@@ -74,7 +75,8 @@ for (const mode of ["none", "local", "all"]) test("C10 only granted files, socke
   assert.equal(fs.readFileSync(place + "/mine", "utf8"), "works");
   fs.mkdirSync(place + "/test");
   fs.mkdirSync(place + "/modules/task", { recursive: true });
-  for (const file of ["test/graph.test.mjs", "modules/task/graph.mjs"]) fs.copyFileSync(file, place + "/" + file);
+  fs.copyFileSync("modules/task/graph.mjs", place + "/modules/task/graph.mjs");
+  fs.writeFileSync(place + "/test/graph.test.mjs", fs.readFileSync("test/graph.test.mjs", "utf8").replace(/^import "\.\/home\.mjs";\n/, ""));
   assert.match((await run(["--test", "--test-reporter=tap", "test/graph.test.mjs"])).stdout, /# pass 3/);
   assert.equal(boundary.holds.left, mac ? "watched" : "kept");
   assert.equal(boundary.holds.inbound, mode === "all" || mac && mode !== "none" ? "open" : "kept");
@@ -205,4 +207,59 @@ test("C10 Linux wall unsets desktop/session variables, omits resolv.conf when of
   assert.equal(forwarded.SECRET, undefined);
   assert.equal(baseEnv.XDG_RUNTIME_DIR, undefined, "wallEnv must not mutate caller env");
   assert.equal(wallEnv(["/usr/bin/sandbox-exec", "true"], baseEnv, src), baseEnv);
+});
+
+test("C10 sandbox never mounts agent-planted symlinks or macOS Keychain / gh config (#36804, #36818)", async t => {
+  const { installation } = await import("../modules/session/runtime.mjs");
+  const baseParent = process.platform === "darwin" ? "/private/tmp" : os.tmpdir();
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(baseParent, ".swarm-sym-wall-")));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const fakeHome = path.join(base, "home");
+  const sshDir = path.join(fakeHome, ".ssh");
+  const secretFile = path.join(sshDir, "authorized_keys");
+  const outsideSecret = path.join(fakeHome, "secret.txt");
+  const claudeCustom = path.join(fakeHome, ".claude-account2");
+  const piDir = path.join(fakeHome, ".pi", "agent");
+  const ghDir = path.join(fakeHome, ".config", "gh");
+  for (const d of [sshDir, claudeCustom, piDir, ghDir, path.join(fakeHome, ".copilot")]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(secretFile, "ssh-ed25519 ORIGINAL\n");
+  fs.writeFileSync(outsideSecret, "TOP-SECRET");
+  // Simulate Shift 1 planting symlinks inside writable harness dirs
+  fs.symlinkSync(sshDir, path.join(claudeCustom, "cache"));
+  fs.symlinkSync(outsideSecret, path.join(claudeCustom, "leak"));
+  fs.symlinkSync(outsideSecret, path.join(piDir, "leak"));
+
+  const claudeApp = installation("claude", null, true, claudeCustom, { homeDir: fakeHome, hostHome: fakeHome, oauthEnv: () => ({}) });
+  assert.ok(!claudeApp.read.includes(outsideSecret) && !claudeApp.write.includes(outsideSecret));
+  assert.ok(!claudeApp.read.includes(sshDir) && !claudeApp.write.includes(sshDir));
+  assert.equal(claudeApp.options.keychain, undefined);
+
+  const piApp = installation("pi", null, true, piDir, { homeDir: fakeHome, hostHome: fakeHome });
+  assert.ok(!piApp.read.includes(outsideSecret) && !piApp.write.includes(outsideSecret));
+
+  const copilotApp = installation("copilot", null, true, null, { homeDir: fakeHome, hostHome: fakeHome });
+  assert.equal(copilotApp.options.keychain, undefined);
+  assert.ok(!copilotApp.read.includes(ghDir) && !copilotApp.write.includes(ghDir));
+
+  if (process.platform === "darwin") {
+    const place = path.join(base, "work"), tmp = path.join(base, "tmp");
+    fs.mkdirSync(place); fs.mkdirSync(tmp);
+    const boundary = await wall({ place, home: tmp, temp: tmp, agent: true, read: claudeApp.read, write: claudeApp.write, keychain: true, net: "none", ...limits });
+    const wrapped = boundary.wrap(["/usr/bin/security", "list-keychains"]);
+    const profile = wrapped[wrapped.indexOf("-p") + 1];
+    assert.ok(!profile.includes("com.apple.SecurityServer"), "Seatbelt must never grant SecurityServer");
+    assert.ok(!profile.includes("Library/Keychains"), "Seatbelt must never grant Library/Keychains");
+    await assert.rejects(promisify(execFile)(wrapped[0], wrapped.slice(1), { cwd: place, timeout: 5000 }));
+    const [exe, ...args] = boundary.wrap([process.execPath, "-e", `
+      const fs = require("fs");
+      const blocked = fn => { try { fn(); return false; } catch (e) { return ["EPERM","EACCES","ENOENT"].includes(e.code); } };
+      console.log(JSON.stringify({
+        readLeak: blocked(() => fs.readFileSync(process.argv[1], "utf8")),
+        writeSsh: blocked(() => fs.writeFileSync(process.argv[2], "pwned")),
+      }));
+    `, path.join(claudeCustom, "leak"), path.join(claudeCustom, "cache", "authorized_keys")]);
+    const { stdout } = await promisify(execFile)(exe, args, { cwd: place, timeout: 5000 });
+    assert.deepEqual(JSON.parse(stdout), { readLeak: true, writeSsh: true });
+    assert.equal(fs.readFileSync(secretFile, "utf8"), "ssh-ed25519 ORIGINAL\n");
+  }
 });

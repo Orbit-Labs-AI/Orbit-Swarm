@@ -1,3 +1,4 @@
+import "./home.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { complete, completion, help, overview } from "../surface/help.mjs";

@@ -1,4 +1,5 @@
 // End-to-end tutorial walk for docs/guide/answer.md §6 and answer.zh-CN.md §6 on a fresh board.
+import "../home.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import fs from "node:fs";
@@ -7,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
+import { testOwnerEnv, trackFolder } from "../cleanup.mjs";
 
 const exec = promisify(execFile);
 const SWARM = path.resolve(import.meta.dirname, "../../bin/swarm");
@@ -24,12 +26,14 @@ function freePort() {
 
 test("guide-halt: answer.md §6 and answer.zh-CN.md §6 halt/list/--off commands hold on a fresh board with zero troubles", { timeout: 35000 }, async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sw-guide-halt-"));
+  trackFolder(dir, t);
   const root = path.join(dir, "root");
   const home = path.join(dir, "home");
   fs.mkdirSync(root, { recursive: true });
   fs.mkdirSync(home, { recursive: true });
   const port = await freePort();
   const baseEnv = {
+    ...testOwnerEnv(),
     PATH: process.env.PATH,
     HOME: home,
     TMPDIR: dir,

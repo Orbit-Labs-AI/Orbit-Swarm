@@ -317,6 +317,7 @@ export const CMD_ZH = Object.freeze({
   "agent.start": {
     say: "启动一个 Agent 处理指定工作",
     about: {
+      role: "要使用的角色（plan、build、fix、verify、design、docs、research、reader、lead、coord；完整列表见 swarm type list --board role）",
       class: "用于评估推理强度的任务难度等级（plain、known、open、hard）",
       after: "要接棒的前任会话名称",
       wait: "等待该 Agent 完成第一轮回复",
@@ -446,6 +447,7 @@ export const CMD_ZH = Object.freeze({
   enter: {
     say: "将当前已打开的外部对话登记接入 Swarm",
     about: {
+      role: "要使用的角色（plan、build、fix、verify、design、docs、research、reader、lead、coord；完整列表见 swarm type list --board role）",
       talk: "本地对话标识",
       pid: "父级运行器进程 PID",
       born: "父进程启动标识",

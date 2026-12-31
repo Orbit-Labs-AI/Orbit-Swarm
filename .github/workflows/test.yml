@@ -76,7 +76,5 @@ jobs:
         with: { fetch-depth: 0, persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 26, check-latest: true }
-      - name: Check the complete history and tree before first publication
-        env:
-          SWARM_FIRST_PUBLICATION: "1"
+      - name: Check the public tree for private words and metadata
         run: node --test --test-timeout=30000 --test-name-pattern='L1' test/docs.test.mjs

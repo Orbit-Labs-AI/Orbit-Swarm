@@ -1,3 +1,4 @@
+import "./home.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { enqueue, acknowledge, receive } from "../modules/session/report.mjs";

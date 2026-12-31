@@ -601,3 +601,62 @@ test("upgrading a board with an older stored built-in base pins new built-in sub
   assert.deepEqual(unread(h), []);
   assert.equal(h.tables.trouble.all("WHERE code='type.unreadable'").length, 0);
 });
+
+test("#36829 upgrading stale 0.1.0 program types (access without place, signin without tasks) activates v2 idempotently while keeping v1 and 0.1.0 rollback compatibility", async t => {
+  const { build, get, ready, unread } = await import("../modules/type/registry.mjs");
+  const h = kernel(t);
+  await h.start();
+  await h.do("zone.open", { args: { id: "core", title: "Core" } }, local);
+
+  // Replace stored notice/access and notice/signin with their exact 0.1.0 shapes (no place / no tasks, 0.1.0 says, no S90 cases)
+  for (const [id, dropField, oldVar, baseId] of [["access", "place", "zone", "allow"], ["signin", "tasks", "weight", "act"]]) {
+    const baseType = get(h, "notice", baseId);
+    const curRow = h.store.get("SELECT * FROM type WHERE board='notice' AND scope='' AND id=? AND state='valid'", id);
+    const oldBody = JSON.parse(curRow.body);
+    delete oldBody.fields[dropField];
+    delete oldBody.cases;
+    for (const lang of ["en", "zh"]) for (const k of ["title", "why"]) {
+      oldBody.rules.says[lang][k] = oldBody.rules.says[lang][k].replaceAll("{" + dropField + "}", "{" + oldVar + "}");
+    }
+    const oldBuilt = build(h, oldBody, baseType, { program: true, v: curRow.version });
+    h.store.run("UPDATE type SET body=?, digest=?, starts=? WHERE board='notice' AND scope='' AND id=? AND version=?",
+      JSON.stringify(oldBody), oldBuilt.digest, oldBuilt.starts, id, curRow.version);
+  }
+
+  // Upgrade pass 1: must upgrade access and signin to v2, leaving v1 replaced and readable
+  ready(h);
+  const accessV2 = h.store.get("SELECT * FROM type WHERE board='notice' AND scope='' AND id='access' AND state='valid'");
+  const signinV2 = h.store.get("SELECT * FROM type WHERE board='notice' AND scope='' AND id='signin' AND state='valid'");
+  assert.equal(accessV2.version, 2);
+  assert.equal(signinV2.version, 2);
+  assert.equal(h.store.get("SELECT state FROM type WHERE board='notice' AND scope='' AND id='access' AND version=1").state, "replaced");
+  assert.equal(h.store.get("SELECT state FROM type WHERE board='notice' AND scope='' AND id='signin' AND version=1").state, "replaced");
+
+  // Stored v2 cases must remain 0.1.0-compatible (no then:'accepted' or take) so swarm update --back produces zero type.unreadable
+  for (const row of [accessV2, signinV2]) {
+    for (const c of JSON.parse(row.body).cases ?? []) {
+      assert.notEqual(c.then, "accepted");
+      assert.equal(c.take, undefined);
+    }
+  }
+
+  // Both v1 (historical) and v2 (current with new fields) resolve cleanly with zero unread types
+  assert.ok(get(h, "notice", "access", 1));
+  assert.ok(get(h, "notice", "signin", 1));
+  assert.deepEqual(unread(h), []);
+  assert.ok(get(h, "notice", "access").fill({ who: "alice", right: "work", level: 3, place: "core" }));
+  assert.ok(get(h, "notice", "signin").fill({ account: "codex", machine: "here", command: "codex login", tasks: 2 }));
+
+  // Live member.request succeeds on the upgraded board
+  h.tx(() => {
+    h.tables.person.put({ id: "alice", state: "open", salt: "s1", at: h.now(), by: "user" });
+    h.store.run("INSERT INTO granted(person,zone,level,by,at) VALUES('alice','core',1,'user',?)", h.now());
+  });
+  const req = await h.do("member.request", { args: { right: "work", zone: "core" } }, { name: "alice", person: "alice", trust: "member", proof: "device" });
+  assert.ok(req.notice);
+
+  // Upgrade pass 2 (restart): idempotent — must stay at v2 and NOT allocate v3
+  ready(h);
+  assert.equal(h.store.get("SELECT version FROM type WHERE board='notice' AND scope='' AND id='access' AND state='valid'").version, 2);
+  assert.equal(h.store.get("SELECT version FROM type WHERE board='notice' AND scope='' AND id='signin' AND state='valid'").version, 2);
+});

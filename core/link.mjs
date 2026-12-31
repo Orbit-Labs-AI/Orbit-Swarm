@@ -55,11 +55,18 @@ async function* streamChunks(stream) {
     signal();
   };
   if (stream.readableEnded) return;
-  if (stream.destroyed && !stream.readableLength) throw Object.assign(Error("premature close"), { code: "ERR_STREAM_PREMATURE_CLOSE" });
+  if (stream.destroyed || stream.readableAborted || stream.errored) {
+    throw stream.errored ?? Object.assign(Error("premature close"), { code: "ERR_STREAM_PREMATURE_CLOSE" });
+  }
   stream.on("data", onData);
   stream.once("end", onEnd);
   stream.once("error", onError);
   stream.once("close", onClose);
+  if (stream.readableEnded) ended = true;
+  else if (stream.destroyed || stream.readableAborted || stream.errored) {
+    failed ??= stream.errored ?? Object.assign(Error("premature close"), { code: "ERR_STREAM_PREMATURE_CLOSE" });
+    ended = true;
+  }
   try {
     while (true) {
       if (queue.length) {

@@ -652,8 +652,10 @@ export function routes(hub, security) {
       };
       if (fn.name === "leave" && who.session && !body.dry) {
         // No channel, sequence, unread count or other data may follow a session's own revocation.
-        who.acknowledgeLeave = () => {
-          if (!res.destroyed) json(res, 200, body.form?.as === "words" ? { text: "left" } : { name: who.name });
+        who.acknowledgeLeave = (released = []) => {
+          if (res.destroyed) return;
+          const note = released.length ? `left (released unfinished tasks back to the queue: ${released.join(", ")})` : "left";
+          json(res, 200, body.form?.as === "words" ? { text: note } : { name: who.name, ...(released.length && { released }) });
         };
       }
       if (fn.secret) {
@@ -673,6 +675,10 @@ export function routes(hub, security) {
           if (!res.write(JSON.stringify(row) + "\n")) return once(res, "drain", { signal: abort.signal });
         };
       } else if (fn.name === "enter" && caller === local) given.cwd = body.cwd;
+      else if (fn.name === "enter") {
+        if (who.session) fail("state", "already inside swarm session " + who.session + "; use swarm me or swarm next");
+        fail("person", "use the local terminal");
+      }
       else if (body.cwd !== undefined) fail("usage", "this command does not take a working directory");
       if (terminalOnly(fn) && caller !== local) fail("person", "use the local terminal");
       let result = await execute(hub, who, fn, given, body.form);

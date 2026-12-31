@@ -43,10 +43,24 @@ class MemberNode {
   }
 
   #save(who, { ref, row, isolated }) {
+    let merged = row;
+    if (isolated === false && row && ref.startsWith("artifact/") && !Object.hasOwn(row, "text") && !Object.hasOwn(row, "marked")) {
+      const prior = this.store.value("SELECT row FROM shelf WHERE who=? AND ref=?", who, ref);
+      if (prior) {
+        const old = JSON.parse(prior);
+        if (old.version === row.version) {
+          merged = {
+            ...row,
+            ...(Object.hasOwn(old, "text") && { text: old.text }),
+            ...(Object.hasOwn(old, "marked") && { marked: old.marked })
+          };
+        }
+      }
+    }
     this.store.run("DELETE FROM shelf WHERE who=? AND ref=?", who, ref);
-    if (isolated !== false || !row) return;
-    const text = JSON.stringify(row);
-    if (JSON.stringify(mask.deep(row)) !== text) return;
+    if (isolated !== false || !merged) return;
+    const text = JSON.stringify(merged);
+    if (JSON.stringify(mask.deep(merged)) !== text) return;
     const now = this.hub.now();
     this.store.run("INSERT INTO shelf VALUES(?,?,?,?,?,?)", who, ref, text, now, now, Buffer.byteLength(text));
   }

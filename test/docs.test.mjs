@@ -1,3 +1,4 @@
+import "./home.mjs";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -16,6 +17,7 @@ import { signRelease } from "../tools/sign.mjs";
 import { MODULES } from "../core/modules.mjs";
 import { local } from "../core/rights.mjs";
 import { kernel } from "./kernel.mjs";
+import { testOwnerEnv } from "./cleanup.mjs";
 
 /** The pages for people, by their English path; each has a Chinese one beside it. */
 const PAGES = ["README.md", "CONTRIBUTING.md", "SECURITY.md", ...["docs", "docs/guide", "docs/wiki", "docs/release"].flatMap(dir => fs.readdirSync(path.join(CODE, dir))
@@ -370,6 +372,7 @@ test("L2 stranger installs from a signed mirror in a clean temp HOME and runs RE
   const port = await freePort();
 
   const env = {
+    ...testOwnerEnv(),
     HOME: fakeHome,
     PATH: `${binDir}:/usr/bin:/bin:/opt/homebrew/bin:${path.dirname(process.execPath)}`,
     SWARM_HOME: swarmHome,
@@ -485,4 +488,124 @@ test("L2 every documented Wiki command family executes cleanly in a live kernel"
   const { archive } = await import("../surface/program.mjs");
   await archive({ do: (name, args, { key }) => call(name, { args, key }) }, { destination: exportDir, yes: true, state: tmp });
   assert.ok(fs.existsSync(exportDir));
+});
+
+const NON_UI_WEB = new Set(["xterm.js", "hub-words.js", "log-words.js"]);
+const EN_LABEL_CUE = /\b(?:open|under|in|beside|above|page|pages|tab|button|buttons|switch|bell|choose|click|press|stands|shows|lists|bar|menu|window|check|dialog|section|row|line)\b/i;
+const ZH_LABEL_CUE = /(?:打开|在|里|中|下方|上方|旁边|网页|页面|按钮|开关|标签|菜单|选中|点击|按|出现|显示|核对|查看|铃铛|框|页|栏|一行)/;
+
+function collectUiAndCommandLabels() {
+  const en = new Set(["Swarm", "Orbit Swarm"]), zh = new Set(["Swarm", "Orbit Swarm"]);
+  const enToZh = new Map([["Swarm", new Set(["Swarm"])], ["Orbit Swarm", new Set(["Orbit Swarm"])]]);
+  const add = (e, z) => {
+    if (e) en.add(e);
+    if (z) zh.add(z);
+    if (e && z) {
+      if (!enToZh.has(e)) enToZh.set(e, new Set());
+      enToZh.get(e).add(z);
+    }
+  };
+  for (const name of fs.readdirSync(path.join(CODE, "web"))) {
+    if (!name.endsWith(".js") || NON_UI_WEB.has(name)) continue;
+    const src = fs.readFileSync(path.join(CODE, "web", name), "utf8");
+    for (const m of src.matchAll(/\blearn\(\{([\s\S]*?)\}\)/g)) {
+      for (const kv of m[1].matchAll(/(?:"((?:[^"\\]|\\.)*)"|([A-Za-z_][A-Za-z0-9_]*))\s*:\s*"((?:[^"\\]|\\.)*)"/g)) {
+        const k = kv[1] ?? kv[2], v = kv[3];
+        if (!k || k.includes("{") || /[.。?!？！]$/.test(k)) continue;
+        add(k, v);
+      }
+    }
+  }
+  for (const entry of fs.readdirSync(path.join(CODE, "types"), { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    for (const file of fs.readdirSync(path.join(CODE, "types", entry.name))) {
+      if (!file.endsWith(".json")) continue;
+      const spec = JSON.parse(fs.readFileSync(path.join(CODE, "types", entry.name, file), "utf8"));
+      add(spec.title, spec.zh);
+    }
+  }
+  for (const mod of MODULES) {
+    for (const name of [...Object.keys(mod.verbs ?? {}), ...Object.values(mod.reads ?? {}).map(r => r.command).filter(Boolean)]) {
+      const spaced = name.replaceAll(".", " ");
+      for (const form of [name, spaced, "swarm " + spaced]) add(form, form);
+    }
+  }
+  for (const name of Object.keys(OFFLINE_COMMANDS)) {
+    for (const form of [name, "swarm " + name]) add(form, form);
+  }
+  return { en, zh, enToZh };
+}
+
+function extractPressOrOpenLabels(markdown, lang) {
+  const lines = markdown.replace(/\x60{3}[\s\S]*?\x60{3}/g, "").split("\n");
+  const found = [];
+  let inButtonTable = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^\|\s*(?:Button|按钮)\s*\|/.test(line)) { inButtonTable = true; continue; }
+    if (inButtonTable) {
+      if (/^\|\s*---/.test(line)) continue;
+      const cell = /^\|\s*([^|]+?)\s*\|/.exec(line);
+      if (cell) { found.push({ label: cell[1].trim(), line: i + 1, kind: "table" }); continue; }
+      inButtonTable = false;
+    }
+    if (/^#/.test(line.trim())) continue;
+    const plain = line.replace(/\x60[^\x60\n]+\x60/g, m => " ".repeat(m.length));
+    for (const m of plain.matchAll(/\*\*([^*\n]+)\*\*|「([^」\n]+)」/g)) {
+      const isBracket = m[2] !== undefined;
+      const label = (m[1] ?? m[2]).trim();
+      if (!label) continue;
+      if (isBracket) { found.push({ label, line: i + 1, kind: "bracket" }); continue; }
+      if (/[.。:：!?！？]$/.test(label)) continue;
+      const start = m.index, end = start + m[0].length;
+      const near = plain.slice(Math.max(0, start - 40), start) + " " + plain.slice(end, Math.min(plain.length, end + 40));
+      const isBreadcrumb = /→\s*$/.test(plain.slice(0, start)) || /^\s*→/.test(plain.slice(end));
+      if (!isBreadcrumb) {
+        if (lang === "en" && /^[a-z][a-z\s-]+$/.test(label)) continue;
+        if (!(lang === "en" ? EN_LABEL_CUE : ZH_LABEL_CUE).test(near)) continue;
+        const atStart = /^\s*(?:[-*+]\s+)?$/.test(plain.slice(0, start));
+        if (atStart && !/^(?:\*\*[^*]+\*\*\s*(?:,\s*\*\*[^*]+\*\*\s*)?(?:shows|lists|opens|把|的|里|中|上|下|旁边))/i.test(plain.slice(start))) continue;
+      }
+      found.push({ label, line: i + 1, kind: "bold" });
+    }
+  }
+  return found;
+}
+
+test("L2 every UI label in bold, 「」 or a button table in the README, guides and release notes exists on a page or command of that language", () => {
+  const { en, zh, enToZh } = collectUiAndCommandLabels();
+  const guidePages = PAGES.filter(rel => !rel.startsWith("docs/wiki/") && rel !== "SECURITY.md");
+  const errors = [];
+  let checked = 0;
+  for (const rel of guidePages) {
+    const zhRel = chinese(rel);
+    const enLabels = extractPressOrOpenLabels(page(rel), "en");
+    const zhLabels = extractPressOrOpenLabels(page(zhRel), "zh");
+    for (const { label, line } of enLabels) {
+      checked++;
+      if (!en.has(label)) errors.push(rel + ":" + line + " unknown EN label \"" + label + "\"");
+    }
+    for (const { label, line } of zhLabels) {
+      checked++;
+      if (!zh.has(label)) errors.push(zhRel + ":" + line + " unknown ZH label \"" + label + "\"");
+    }
+    if (enLabels.length !== zhLabels.length) {
+      errors.push(rel + " vs " + zhRel + ": UI label count differs (" + enLabels.length + " EN vs " + zhLabels.length + " ZH)");
+    } else {
+      for (let i = 0; i < enLabels.length; i++) {
+        const mapped = enToZh.get(enLabels[i].label);
+        if (mapped && !mapped.has(zhLabels[i].label)) {
+          errors.push(zhRel + ":" + zhLabels[i].line + " maps \"" + enLabels[i].label + "\" to \"" + zhLabels[i].label + "\", expected " + [...mapped].join(" / "));
+        }
+      }
+    }
+  }
+  assert.ok(checked >= 70, "expected at least 70 UI labels checked, got " + checked);
+  assert.deepEqual(errors, []);
+
+  // Negative checks: invented labels in bold or 「」 and mismatched EN/ZH labels must be caught
+  assert.equal(en.has(extractPressOrOpenLabels("Open **Operations**, **No Such Tab**.", "en")[1].label), false);
+  assert.equal(zh.has(extractPressOrOpenLabels("在「不存在的页面」里查看。", "zh")[0].label), false);
+  assert.equal(enToZh.get("For you")?.has("等你处理") ?? false, false);
+  assert.equal(enToZh.get("For you")?.has("待你处理"), true);
 });

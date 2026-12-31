@@ -1,3 +1,4 @@
+import "./home.mjs";
 import { attach } from "../core/guard.mjs";
 import { builtIn } from "../core/guard-rules.mjs";
 import { root, speaker, stop } from "./kernel.mjs";
@@ -862,7 +863,7 @@ test("a silent update cannot use the wrong home or an old term; a run and its ev
   const run = a.tables.run.add({ at: a.now(), command: "work", label: "shared check", state: "running", machine: "a", home: "a" });
   copy();
   assert.equal(b.tables.run.get(run).state, "running");
-  b.modules.run.start(b);
+  await b.modules.run.start(b);
   assert.equal(b.tables.run.get(run).state, "running");
   a.tables.run.set(run, { state: "passed", code: 0 });
   b.emit("local", { detail: "unrelated local evidence" });

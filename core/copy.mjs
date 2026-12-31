@@ -36,7 +36,7 @@ async function snapshot(hub, file, clone, signal) {
         if (process.platform === "darwin") {
           const dir = path.dirname(file), base = path.basename(src);
           try {
-            execFileSync("/bin/cp", ["-c", src, ...(hasWal ? [wal] : []), dir], { stdio: "ignore", timeout: 45 });
+            execFileSync("/bin/cp", ["-c", src, ...(hasWal ? [wal] : []), dir], { stdio: "ignore", timeout: 250 });
           } catch (cause) {
             throw Object.assign(Error("clone unsupported", { cause }), { code: "ENOTSUP" });
           }
@@ -47,7 +47,7 @@ async function snapshot(hub, file, clone, signal) {
           copyFileSync(src, file, flags);
           if (hasWal) copyFileSync(wal, file + "-wal", flags);
         }
-        if (performance.now() - started > 45) throw Object.assign(Error("slow clone"), { code: "SLOW_CLONE" });
+        if (performance.now() - started > 250) throw Object.assign(Error("slow clone"), { code: "SLOW_CLONE" });
       } catch (error) {
         rmSync(file, { force: true });
         rmSync(file + "-wal", { force: true });

@@ -36,11 +36,11 @@ swarm server show
 ```
 
 ```text
-machine      ok      648.5 GB of disk and 8.9 GB of memory are free
-service      ok      runs since 2026-12-31T04:31; keeper.lock held; hub.lock held
-crashes      ok      no crash files in the last day
-board        ok      whole, 0 MB, WAL 4 MB
-backup       ok      latest backup is 0 h old
+机器        正常    磁盘可用 648.5 GB，内存可用 8.9 GB
+服务        正常    自 2026-12-31 04:31 起运行；keeper.lock 已锁定，hub.lock 已锁定
+崩溃记录      正常    最近一天无崩溃记录
+看板数据库     正常    完整，0 MB，WAL 4 MB
+备份        正常    最近一次备份在 0 小时前
 ```
 
 主人可在本机运行 `swarm doctor --drill`。先在临时示例看板中演练十二类故障，以后每月一次。同一原因连续失败三次就暂停。用 `swarm doctor --no-drill` 关闭。
@@ -102,7 +102,7 @@ swarm up
 
 第二行会要你输入恢复密钥。核对设备、邀请和权限之前，其他设备暂时无法连接，`swarm state` 和 `swarm server show` 都会提醒你。核对备份之后的变更后，在本机终端运行 `swarm server access-review --approve` 重新开放入口。
 
-备份保留看板上的记录，不会带回正在运行的 Agent 和它们的工作目录。恢复时中断的任务会暂停，你可以在「待你处理」里看到提醒。用 `swarm task list --state held` 查看暂停的任务，逐项核对备份之后的工作和外部操作回执，避免重复执行。确认后，运行 `swarm task free T1` 重新分配任务，把 T1 换成实际任务号。其他暂停仍然有效。
+备份保留看板上的记录，不会带回正在运行的 Agent 和它们的工作目录。恢复时中断的任务会暂停，你可以在**待你处理**里看到提醒。用 `swarm task list --state held` 查看暂停的任务，逐项核对备份之后的工作和外部操作回执，避免重复执行。确认后，运行 `swarm task free T1` 重新分配任务，把 T1 换成实际任务号。其他暂停仍然有效。
 
 **从时间机器（Time Machine）或磁盘镜像恢复。** 为了避免两份看板同时写入，副本会暂停工作。`swarm up` 和被拒绝的命令会返回非零退出码。用 `swarm server show` 查看原因。停掉原看板，用 `state/backups` 或第二个备份位置中最新的已校验备份恢复。如果已连接的另一台电脑上有更新的记录，请从那台电脑恢复。
 
@@ -160,4 +160,4 @@ swarm public on wss://collector.example.org/line --port 4741 --from-header cf-co
 
 原主人在自己的终端运行 `swarm server handoff ./handover`，核对共享分区名、任务标题和全区公告。隔离分区、私人任务、私信、文件、账户、密钥和授权留在原处。以后的抹除传不到这份记录。核对后在原命令末尾加 `--confirm DIGEST`（把 DIGEST 换成校验值）。内容变了，就要重新核对。
 
-把目录交给继任者，另行核实校验值。继任者在全新安装上，邀请成员之前运行 `swarm server inherit ./handover DIGEST`。分区建好后不会自动派工。旧记录在 `state/previous-校验值.json`，其中的 `previous/user` 是原主人。旧任务不会重新执行。重新邀请成员，核对无误后再停用原来的服务。
+把目录交给继任者，另行核实校验值。继任者在全新安装上，邀请成员之前运行 `swarm server inherit ./handover DIGEST`。分区建好后不会自动派工。旧记录在 `state/previous-DIGEST.json`，其中的 `previous/user` 是原主人。旧任务不会重新执行。重新邀请成员，核对无误后再停用原来的服务。

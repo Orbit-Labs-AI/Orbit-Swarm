@@ -37,7 +37,7 @@ swarm server show
 
 ```text
 machine      ok      648.5 GB of disk and 8.9 GB of memory are free
-service      ok      runs since 2026-12-31T04:31; keeper.lock held; hub.lock held
+service      ok      runs since 2026-12-31 04:31; keeper.lock held; hub.lock held
 crashes      ok      no crash files in the last day
 board        ok      whole, 0 MB, WAL 4 MB
 backup       ok      latest backup is 0 h old

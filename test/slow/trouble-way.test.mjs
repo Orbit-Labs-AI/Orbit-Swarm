@@ -1,4 +1,5 @@
 /** Whole-way Ch.23 verification over real boards, CLI, play agents, SIGKILL, paired laptop, and swarm doctor. */
+import "../home.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -12,6 +13,8 @@ import { report as reportShift } from "../../modules/session/runtime.mjs";
 
 const SWARM_BIN = path.resolve(import.meta.dirname, "../../bin/swarm");
 
+import { testOwnerEnv, trackFolder } from "../cleanup.mjs";
+
 function shortTmp(prefix) {
   const base = os.tmpdir().length > 35 ? "/tmp" : os.tmpdir();
   return fs.mkdtempSync(path.join(base, prefix));
@@ -23,7 +26,7 @@ function cleanEnv(extra = {}) {
     "PI_CODING_AGENT", "PI_SESSION_ID", "PI_SESSION_FILE", "SWARM_SESSION", "SWARM_KEY",
     "ORBIT_SESSION", "ORBIT_ZONE", "SWARM_ZONE", "SWARM_DOOR", "REX_AGENT_DEPTH", "REX_BLOCK"
   ]) delete env[k];
-  return { ...env, TERM: "xterm", ...extra };
+  return { ...env, ...testOwnerEnv(), TERM: "xterm", ...extra };
 }
 
 function runSwarm(env, args, { allowFail = false, timeout = 25_000 } = {}) {
@@ -56,6 +59,7 @@ async function waitUntil(fn, { timeout = 12_000, interval = 100, label = "condit
 
 function startDemoBoard(t, prefix) {
   const root = shortTmp(prefix);
+  trackFolder(root, t);
   const env = cleanEnv({
     HOME: path.join(root, "h"),
     SWARM_HOME: path.join(root, "s"),

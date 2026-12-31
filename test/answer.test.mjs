@@ -1,3 +1,4 @@
+import "./home.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { errors, errorBody, fail, isProblem, problem, problemOf, remoteProblem, exitCode, statusCode, format, page, tokens , rowLimit } from "../core/answer.mjs";

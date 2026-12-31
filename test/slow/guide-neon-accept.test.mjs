@@ -1,5 +1,6 @@
 // End-to-end tutorial journey test for checks, --into main delivery, local permissions and inbox,
 // and terminal acceptance (docs/guide/request.md, docs/guide/answer.md, docs/wiki/03-checks-and-landing.md).
+import "../home.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";

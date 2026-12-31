@@ -12,9 +12,9 @@ swarm type show message/relay
 ```
 
 ```text
-message/relay@1  Relay
-Goes along a route. Each station reads everything before it and adds its part; the whole returns to the sender.
-A question reaches all readers at once. A relay builds one text, in order.
+message/relay@1  接力
+依次交给各站，每站先读前文再补充自己的内容，最后交还发件人。
+提问同时发给所有读者，接力则按顺序合写一份内容。
 ```
 
 自己的类型总是从已有的类型来，沿用它的规则，只能收紧，不能放宽。任务、资料和检查也有类型：`--board task`、`--board context`、`--board check`。在网页上，它们都在**资料库**的**类型与标签**里：

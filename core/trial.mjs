@@ -43,7 +43,7 @@ export async function bootTrial(dir, root, readinessMs = 20000, write = false) {
       }),
       exit.then(([code, signal]) => { throw broken(`trial exited before ready (${signal ?? code}): ${stderr}`); })
     ]);
-    const call = (route, body) => knock(route, body, { socket, signal: AbortSignal.timeout(3000) });
+    const call = (route, body) => knock(route, body, { socket, signal: AbortSignal.timeout(Math.max(10000, Math.min(readinessMs, 15000))) });
     if ((await call("/healthz"))?.status !== 200) throw broken("trial hub /healthz did not return 200");
     if (write) {
       const note = await call("/do/log.note", { key: "trial-" + crypto.randomUUID(), args: { text: "trial-write-check" } });
@@ -52,7 +52,7 @@ export async function bootTrial(dir, root, readinessMs = 20000, write = false) {
   } finally {
     clearTimeout(timer);
     if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
-    const kill = setTimeout(() => child.kill("SIGKILL"), 1500);
+    const kill = setTimeout(() => child.kill("SIGKILL"), 6000);
     try { await exit; } finally { clearTimeout(kill); }
   }
   if (child.exitCode !== 0) throw broken("trial did not shut down cleanly");

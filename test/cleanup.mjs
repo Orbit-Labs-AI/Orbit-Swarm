@@ -1,8 +1,27 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { alive as claimAlive, signal as signalClaim } from "../host/identity.mjs";
+import { alive as claimAlive, identity, signal as signalClaim } from "../host/identity.mjs";
 import { stop as stopHost } from "../host/process.mjs";
+import { sweepShiftFoldersSync } from "../host/shift-folder.mjs";
+
+let cachedOwnerPid = null;
+let cachedOwnerToken = null;
+
+export function testOwnerToken({ fresh = false } = {}) {
+  if (!fresh && process.env.SWARM_TEST_OWNER) return process.env.SWARM_TEST_OWNER;
+  if (cachedOwnerPid === process.pid && cachedOwnerToken) return cachedOwnerToken;
+  cachedOwnerPid = process.pid;
+  try {
+    const id = identity(process.pid);
+    if (id?.born && id?.boot) return (cachedOwnerToken = `${process.pid}:${id.born}:${id.boot}`);
+  } catch {}
+  return (cachedOwnerToken = String(process.pid));
+}
+
+export function testOwnerEnv(extra = {}) {
+  return { SWARM_TEST_OWNER: testOwnerToken(), ...extra };
+}
 
 function lockHeld(file) {
   if (!fs.existsSync(file)) return false;
@@ -55,7 +74,7 @@ function killProcessSync(target, group = true) {
   try { process.kill(pid, "SIGKILL"); } catch {}
 }
 
-function stopBoardHere(root) {
+export function stopBoardHere(root) {
   const state = path.join(root, "state");
   try {
     const info = JSON.parse(fs.readFileSync(path.join(state, "keeper.json"), "utf8"));
@@ -88,6 +107,39 @@ function stopBoardHere(root) {
       if (claimAlive(row)) try { signalClaim(row, "SIGKILL"); } catch {}
     }
   } catch {}
+  try {
+    sweepShiftFoldersSync({
+      root, includeOpen: true, includeUnspawned: true,
+      includeForeignDead: false, includeLegacy: false, graceMs: 0
+    });
+  } catch {}
+}
+
+export function stopBoardsUnder(dir, maxDepth = 4) {
+  if (!dir || !fs.existsSync(dir)) return;
+  const seen = new Set();
+  const walk = (current, depth) => {
+    if (depth > maxDepth) return;
+    let st;
+    try { st = fs.lstatSync(current); } catch { return; }
+    if (!st.isDirectory() || st.isSymbolicLink()) return;
+    const state = path.join(current, "state");
+    if (fs.existsSync(path.join(state, "keeper.json")) || fs.existsSync(path.join(state, "keeper.lock")) || fs.existsSync(path.join(state, "board.db"))) {
+      if (!seen.has(current)) {
+        seen.add(current);
+        stopBoardHere(current);
+      }
+      return;
+    }
+    let entries;
+    try { entries = fs.readdirSync(current, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
+      if (entry.name === ".git" || entry.name === "node_modules") continue;
+      walk(path.join(current, entry.name), depth + 1);
+    }
+  };
+  walk(dir, 0);
 }
 
 export function onCleanup(syncFn, t, asyncFn) {
@@ -118,7 +170,10 @@ export function onCleanup(syncFn, t, asyncFn) {
 }
 
 export function trackFolder(dir, t) {
-  return onCleanup(() => fs.rmSync(dir, { recursive: true, force: true }), t);
+  return onCleanup(() => {
+    stopBoardsUnder(dir);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }, t);
 }
 
 export function trackProcess(target, t, { folder, group = true } = {}) {

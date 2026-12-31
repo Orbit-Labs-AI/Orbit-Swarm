@@ -2,7 +2,7 @@ import { fail } from "../../core/answer.mjs";
 import { may as allowed } from "../../core/rights.mjs";
 import { isEmpty } from "../allowance.mjs";
 import { meets } from "../task/graph.mjs";
-import { taskType } from "../task/types.mjs";
+import { landingWhy, taskType } from "../task/types.mjs";
 import { room } from "../machine.mjs";
 import { isPlay } from "../session/runtime.mjs";
 import { ask, reason, sayReason } from "./who.mjs";
@@ -310,6 +310,11 @@ export function describe(hub, { id }, view) {
   }
   const task = hub.modules.task.resolve(hub, id);
   const summary = { id: task.id, number: task.number, title: task.title, state: task.state, person: task.person || "user", model: task.model };
+  if (["done", "dropped"].includes(task.state)) return { ...summary, waits: null, offers: [] };
+  if (task.state === "landing") {
+    const lw = landingWhy(hub.tables, task);
+    return { ...summary, waits: lw ? { for: lw.for, say: lw.say, lasting: false } : null, offers: [] };
+  }
   if (!owner) return { ...summary, waits: task.waits, lacks: task.lacks, offers: [] };
   const est = history(hub);
   const { request, options, levels, failure } = assessTask(hub, task, { estimates: est });

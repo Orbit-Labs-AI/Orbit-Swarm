@@ -69,9 +69,9 @@ swarm task list --all --chain T36
 
 ```text
 T2   done  core   Double the map scale.
-T36  done  atlas  Make a pocket index    sounder
-T35  done  atlas  Check the route        atlas-t35-play
 T34  done  atlas  Explain the legend     atlas-t34-play
+T35  done  atlas  Check the route        atlas-t35-play
+T36  done  atlas  Make a pocket index    atlas-t36-play
 ```
 
 The commands above read the example request in `swarm demo`, where the planner puts its book under `core` and adds legend tasks in `atlas`. On the `harbour` board from step 1, your first request is `T1` and its book lives at `harbour:/plans/T1.md`. The first draft in the demo had no task for the third point, and the server refused it: “no task covers point 3”. You can also write a book yourself, check it with `swarm plan check book.md --request T2` (which exits 2 if a point is missing or a line is invalid), and load it with `swarm plan load book.md --request T2`. Work begins as soon as the plan is accepted. You don't have to approve it, but you can read along and object. On the page, **Tasks** shows a request as chains, so that you see what is done, who is at work and what waits for what:

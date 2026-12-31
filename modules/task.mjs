@@ -55,7 +55,13 @@ export function briefing(hub, work, session) {
       subject = prior;
   }
   const caller = principal(hub, subject);
-  return work.map(t => hub.reads.get("task").words(hub.read("task", { id: t.id }, caller))).join("\n\n---\n\n");
+  return work.map(t => {
+    const rendered = hub.reads.get("task").words(hub.read("task", { id: t.id }, caller));
+    if (t.kind !== "request" && !t.spec?.sheet?.conditions?.length && !t.spec?.done?.length) {
+      return rendered + `\nNo explicit Done when conditions; hand in with swarm task hand T${t.number} "..." once ready.`;
+    }
+    return rendered;
+  }).join("\n\n---\n\n");
 }
 
 export function taskOf(hub, name) {
@@ -860,7 +866,7 @@ function delivery(hub, task, spec) {
 
 export function judge(hub, id, passed, by, text) {
   const task = hub.tables.task.get(id);
-  if (task.state !== "verify") fail("state", `T${task.number} is ${task.state}, not in verification`);
+  if (task.state !== "verify") fail("state", `T${task.number} is ${task.state}, not in verify (task pass/fail applies only while state is verify)`);
   checkIndependent(hub, task, by.name);
   if (task.spec?.proof) return answer(hub, task, by, passed, text);
   if (!leads(by) && task.verifier !== by.name) fail("right", `only the assigned tester can give a verdict on T${task.number}`);
@@ -1126,7 +1132,8 @@ export const task = {
           const zoneNote = openedZones.length ? "\nOpened zones: " + openedZones.map(z => z.id).join(", ") + "."
             : pendingZones.length ? "\nZones to open on approval: " + pendingZones.map(z => z.id).join(", ") + "." : "";
           const warn = impossible.length ? "\n" + impossible.map(x => `T${x.n}: ${x.waits}`).join("\n") : "";
-          const say = `T${request.number} ${request.title}\n${report(found)}${zoneNote}${warn}`;
+          const planNote = version?.version ? `\nPlan saved: ${version.path}@${version.version} (reload with --base ${version.version}; history: swarm file log ${version.path})` : "";
+          const say = `T${request.number} ${request.title}\n${report(found)}${zoneNote}${planNote}${warn}`;
           return caller.json ? { id: request.id, version: version?.version, diff: found.diff,
             ...(openedZones.length && { openedZones: openedZones.map(z => z.id) }),
             ...(pendingZones.length && { pendingZones: pendingZones.map(z => z.id) }),

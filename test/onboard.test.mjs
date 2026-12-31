@@ -1,3 +1,4 @@
+import "./home.mjs";
 import "./key.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
@@ -7,6 +8,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { testOwnerEnv, trackFolder } from "./cleanup.mjs";
 import { CODE } from "../core/paths.mjs";
 import { currentTarget, generateKeyPair } from "../core/release.mjs";
 import { connectHarnesses, firstRunGuidance } from "../surface/connect.mjs";
@@ -391,7 +393,7 @@ test("L4, J8.4 swarm demo starts isolated hub on a free port even when 4724 is o
 test("J8.4 the CLI finishes cleanup through a second interrupt after its first line", { timeout: 25000 }, async t => {
   const busEnv = Object.fromEntries(["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"].filter(k => process.env[k]).map(k => [k, process.env[k]]));
   const child = spawn(process.execPath, [path.join(CODE, "bin/swarm"), "demo", "--no-open", "--json"], {
-    env: { PATH: process.env.PATH, HOME: os.tmpdir(), SWARM_NO_OPEN: "1", ...busEnv },
+    env: { ...testOwnerEnv(), PATH: process.env.PATH, HOME: os.tmpdir(), SWARM_NO_OPEN: "1", ...busEnv },
     stdio: ["ignore", "pipe", "pipe"]
   });
   let out = "", reason = "";
@@ -431,10 +433,10 @@ test("J8.4 the CLI finishes cleanup through a second interrupt after its first l
 
 test("S1-04 demo respects TMPDIR, emits immediate startup feedback, and allows swarm attach ada without --now or raw brief dump", { timeout: 30000 }, async t => {
   const customTmp = fs.mkdtempSync("/tmp/sw-s104-");
-  t.after(() => fs.rmSync(customTmp, { recursive: true, force: true }));
+  trackFolder(customTmp, t);
   const busEnv = Object.fromEntries(["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"].filter(k => process.env[k]).map(k => [k, process.env[k]]));
   const child = spawn(process.execPath, [path.join(CODE, "bin/swarm"), "demo", "--no-open"], {
-    env: { PATH: process.env.PATH, HOME: customTmp, TMPDIR: customTmp, SWARM_LANG: "zh-CN", SWARM_NO_OPEN: "1", ...busEnv },
+    env: { ...testOwnerEnv(), PATH: process.env.PATH, HOME: customTmp, TMPDIR: customTmp, SWARM_LANG: "zh-CN", SWARM_NO_OPEN: "1", ...busEnv },
     stdio: ["ignore", "pipe", "pipe"]
   });
   let out = "", err = "", errAt = null, outAt = null;

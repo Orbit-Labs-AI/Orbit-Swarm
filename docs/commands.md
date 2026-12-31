@@ -343,7 +343,7 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
     swarm agent start [text:text...] --role --zone:zone --task:task --model --harness --class --trust --name --title:text --after:agent --wait?
     ask an agent to work on a task
     Right: work
-      --role  Which role to use
+      --role  Role to use (plan, build, fix, verify, design, docs, research, reader, lead, coord; see swarm type list --board role)
       --zone  Which zone this belongs to
       --task  The related task
       --model  Which model to use
@@ -855,7 +855,7 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
     swarm enter --role=build --zone:zone --name --title:text --harness --talk --pid:int --born:int
     register this existing conversation
     Right: work
-      --role  Which role to use
+      --role  Role to use (plan, build, fix, verify, design, docs, research, reader, lead, coord; see swarm type list --board role)
       --zone  Which zone this belongs to
       --name  What to call it
       --title  Short title for this session

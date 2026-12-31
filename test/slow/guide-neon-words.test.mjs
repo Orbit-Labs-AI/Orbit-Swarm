@@ -1,5 +1,6 @@
 // End-to-end tutorial & language journey test for docs/guide/connect.md, docs/guide/request.md,
 // Chinese terminal localization (S4-05/S1-09), and permission notice show (S5-05).
+import "../home.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -9,6 +10,8 @@ import path from "node:path";
 import { test } from "node:test";
 import { CODE } from "../../core/paths.mjs";
 
+import { testOwnerEnv, trackFolder } from "../cleanup.mjs";
+
 const BIN = path.join(CODE, "bin", "swarm");
 const INSTALL_SH = path.join(CODE, "install.sh");
 
@@ -17,7 +20,7 @@ function baseEnv(extra = {}) {
   for (const key of Object.keys(env)) {
     if (/^(?:PI_|SWARM_|ORBIT_|REX_)/.test(key)) delete env[key];
   }
-  return { ...env, SWARM_DEMO: "1", ...extra };
+  return { ...env, ...testOwnerEnv(), SWARM_DEMO: "1", ...extra };
 }
 
 async function freePort() {
@@ -74,6 +77,7 @@ test("S4-05 & S1-09 install.sh and CLI terminal commands follow LANG=zh_CN.UTF-8
 
 test("connect.md & request.md commands walk word by word on a fresh board with play and ZH hints", { timeout: 55000 }, async t => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "swarm-gwords-"));
+  trackFolder(base, t);
   const rootDir = path.join(base, "board"), home = path.join(base, "home"), repo = path.join(base, "harbour");
   fs.mkdirSync(home, { recursive: true });
   fs.mkdirSync(repo, { recursive: true });

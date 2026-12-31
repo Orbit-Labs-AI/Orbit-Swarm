@@ -1,4 +1,5 @@
 // End-to-end tutorial walk for README + docs/guide/start.{md,zh-CN.md} & answer.{md,zh-CN.md} §§1-3 on a fresh swarm demo board.
+import "../home.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -6,6 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { startDemo } from "../../surface/demo.mjs";
+import { testOwnerEnv } from "../cleanup.mjs";
 
 const exec = promisify(execFile);
 const SWARM = path.resolve(import.meta.dirname, "../../bin/swarm");
@@ -23,6 +25,7 @@ test("guide-demo: demo tutorial commands hold word by word and every S1-06/07/08
   assert.match(demo.say, /No keys or accounts\. Press Ctrl-C/);
 
   const env = {
+    ...testOwnerEnv(),
     PATH: process.env.PATH,
     HOME: path.join(demo.dir, "home"),
     TMPDIR: demo.dir,

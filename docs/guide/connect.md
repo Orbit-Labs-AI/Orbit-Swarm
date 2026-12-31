@@ -30,7 +30,7 @@ swarm harness list
 Codex · 0.180.0 · good · 7/7 steps passed
 ```
 
-The trial has seven steps: the agent starts, gets a message, uses a tool, is stopped in the middle of a turn, ends, goes on later, and has to remember what was said before. This uses your account, which is why you name the model and say `--spend`; `swarm model list` shows what there is (models on harnesses that have not been tried yet are marked `not tried` until the trial passes). On 31 December 2026 it took 21 seconds and 0.7 cents with Codex, 8 seconds and 0.06 cents with Pi. Only a program that has passed gets work. The page shows it under **Operations**:
+The trial has seven steps: the agent starts, gets a message, uses a tool, is stopped in the middle of a turn, ends, goes on later, and has to remember what was said before. This uses your account, which is why you name the model and say `--spend`; `swarm model list` shows what there is (models on harnesses that have not been tried yet are marked `not tried` until the trial passes). On 31 December 2026 it took 21 seconds and 0.7 cents with Codex, 8 seconds and 0.06 cents with Pi. Only a program that has passed gets work. The page shows it under **Operations**, **Connections**:
 
 <p align="center">
   <picture>
@@ -68,7 +68,7 @@ swarm set dayBudget '$20'
 swarm harness set codex --most 2
 ```
 
-`swarm set dayBudget` is a board-wide setting for administrators; when the day's money is used up, work waits until the next day and says so. On a joined colleague board, set your own daily spending limit with `swarm member budget '$20'` (clear it with `swarm member budget --off`), and control your computer's concurrency with `--most`, which sets how many agents of this program may work at once. **Operations** shows how much of the allowance of each account is used, and when it begins anew; what the work has cost stands under **Statistics**.
+`swarm set dayBudget` is a board-wide setting for administrators; when the day's money is used up, work waits until the next day and says so. On a joined colleague board, set your own daily spending limit with `swarm member budget '$20'` (clear it with `swarm member budget --off`), and control your computer's concurrency with `--most`, which sets how many agents of this program may work at once. **Operations**, **Allowances** shows how much of the allowance of each account is used, and when it begins anew; what the work has cost stands under **Statistics**.
 
 <p align="center">
   <picture>

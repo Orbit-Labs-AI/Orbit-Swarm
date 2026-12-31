@@ -1,4 +1,5 @@
 import { kernel, root } from "./kernel.mjs";
+import { stopBoardsUnder, testOwnerToken, trackFolder } from "./cleanup.mjs";
 import * as host from "../host/process.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
@@ -837,5 +838,142 @@ describe("K1 locks, crash collection, modes, fallback page and doctor", () => {
     assert.equal(lives(copyKeeper.pid), false, "copy keeper must stop");
     assert.equal(lives(origKeeper.pid), true, "original keeper must still be alive");
     assert.equal((await fetch(`http://127.0.0.1:${origPort}/healthz`)).status, 200);
+  });
+
+  test("#36715 test keeper watchdog ends detached keeper, hub, managed agent, and shift folder on owner SIGKILL while production up survives caller exit", { timeout: 35000 }, async t => {
+    const { down } = await import("../core/keep.mjs");
+    const { writeShiftOwner } = await import("../host/shift-folder.mjs");
+    const waitDead = async (pids, timeoutMs = 8000) => {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        if (pids.every(pid => !lives(pid))) return true;
+        await new Promise(r => setTimeout(r, 100));
+      }
+      return pids.every(pid => !lives(pid));
+    };
+    const readFirstLine = (child, timeoutMs = 15000) => new Promise((resolve, reject) => {
+      let out = "", err = "";
+      child.stderr.setEncoding("utf8").on("data", c => { err = (err + c).slice(-1000); });
+      const timer = setTimeout(() => { try { child.kill("SIGKILL"); } catch {} reject(new Error("child timed out: " + err)); }, timeoutMs);
+      child.stdout.setEncoding("utf8").on("data", chunk => {
+        out += chunk;
+        const nl = out.indexOf("\n");
+        if (nl >= 0) { clearTimeout(timer); resolve(JSON.parse(out.slice(0, nl))); }
+      });
+      child.once("exit", (code, sig) => { clearTimeout(timer); reject(new Error(`child exited early (${sig ?? code}): ${err}`)); });
+    });
+
+    // 1. playground() under NODE_TEST_CONTEXT binds keeper to the test process; SIGKILL ends keeper, hub, managed agent, and shift folder.
+    const pgChildScript = `
+      import fs from "node:fs";
+      import path from "node:path";
+      import { DatabaseSync } from "node:sqlite";
+      import { playground } from "./surface/harbour.mjs";
+      import { kept } from "./core/keep.mjs";
+      import * as host from "./host/process.mjs";
+      import { writeShiftOwner } from "./host/shift-folder.mjs";
+      const world = await playground({ keep: true });
+      const k = kept(path.join(world.root, "state", "keeper.json"));
+      const liveDir = path.join(world.root, "state", "live", "sleeper", "1");
+      const claim = await host.start({
+        folder: liveDir, key: "k1", register: () => true,
+        argv: [process.execPath, "-e", "setInterval(() => {}, 1000)"],
+        cwd: world.root, env: { PATH: process.env.PATH }
+      });
+      {
+        using db = new DatabaseSync(path.join(world.root, "state", "board.db"));
+        const bidRow = db.prepare("SELECT value FROM setting WHERE name='board.id'").get();
+        const bid = bidRow ? JSON.parse(bidRow.value) : "test-b";
+        db.prepare('INSERT INTO shift(session,n,kind,state,key,harness,writer,pid,born,boot,"group",lease,began,ended,released) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+          .run("sleeper", 1, "program", "running", "k1", "play", "w1", claim.pid, claim.born, claim.boot, claim.group, "here:1", Date.now(), null, null);
+        const shiftDir = path.join(world.root, "tmp", "swarm-shift-" + "a".repeat(32));
+        fs.mkdirSync(path.join(shiftDir, "home"), { recursive: true, mode: 0o700 });
+        writeShiftOwner(shiftDir, { board: bid, root: world.root, state: path.join(world.root, "state"), session: "sleeper", n: 1, pid: k.hub, boot: claim.boot });
+        console.log(JSON.stringify({ dir: world.dir, root: world.root, keeperPid: k.pid, hubPid: k.hub, agentPid: claim.pid, shiftDir }));
+      }
+      setInterval(() => {}, 1000);
+    `;
+    const pgEnv = { ...process.env, NODE_TEST_CONTEXT: "child-v8" };
+    delete pgEnv.SWARM_TEST_OWNER;
+    const pgChild = spawn(process.execPath, ["--input-type=module", "-e", pgChildScript], {
+      cwd: process.cwd(), env: pgEnv, stdio: ["ignore", "pipe", "pipe"]
+    });
+    const pgInfo = await readFirstLine(pgChild);
+    trackFolder(pgInfo.dir, t);
+    assert.ok(lives(pgInfo.keeperPid), "playground keeper must be alive before SIGKILL");
+    assert.ok(lives(pgInfo.hubPid), "playground hub must be alive before SIGKILL");
+    assert.ok(lives(pgInfo.agentPid), "managed agent must be alive before SIGKILL");
+    assert.ok(fs.existsSync(pgInfo.shiftDir), "shift folder must exist before SIGKILL");
+
+    pgChild.kill("SIGKILL");
+    await once(pgChild, "exit");
+    assert.equal(await waitDead([pgInfo.keeperPid, pgInfo.hubPid, pgInfo.agentPid], 8000), true,
+      "keeper, hub, and managed agent must all end automatically after test process SIGKILL");
+    assert.equal(fs.existsSync(pgInfo.shiftDir), false, "shift folder must be cleaned when keeper stops after owner SIGKILL");
+
+    // 2. Direct bin/swarm up with explicit SWARM_TEST_OWNER ends when owner is SIGKILLed.
+    const directDir = fs.mkdtempSync(path.join(root, "watchdog-direct-"));
+    trackFolder(directDir, t);
+    const directRoot = path.join(directDir, "board");
+    const directHome = path.join(directDir, "home");
+    const directScript = `
+      import { execFileSync } from "node:child_process";
+      import path from "node:path";
+      import { kept } from "./core/keep.mjs";
+      import { testOwnerToken } from "./test/cleanup.mjs";
+      const env = { ...process.env, HOME: ${JSON.stringify(directHome)}, SWARM_HOME: ${JSON.stringify(directHome)},
+        SWARM_ROOT: ${JSON.stringify(directRoot)}, SWARM_PORT: "0", SWARM_DEMO: "1",
+        SWARM_TEST_OWNER: testOwnerToken({ fresh: true }) };
+      execFileSync(process.execPath, ["bin/swarm", "up"], { env, stdio: "pipe", timeout: 15000 });
+      const k = kept(path.join(${JSON.stringify(directRoot)}, "state", "keeper.json"));
+      console.log(JSON.stringify({ keeperPid: k.pid, hubPid: k.hub }));
+      setInterval(() => {}, 1000);
+    `;
+    const directEnv = { ...process.env };
+    delete directEnv.SWARM_TEST_OWNER;
+    const directChild = spawn(process.execPath, ["--input-type=module", "-e", directScript], {
+      cwd: process.cwd(), env: directEnv, stdio: ["ignore", "pipe", "pipe"]
+    });
+    const directInfo = await readFirstLine(directChild);
+    assert.ok(lives(directInfo.keeperPid) && lives(directInfo.hubPid));
+    directChild.kill("SIGKILL");
+    await once(directChild, "exit");
+    assert.equal(await waitDead([directInfo.keeperPid, directInfo.hubPid], 8000), true,
+      "direct swarm up keeper and hub must end when SWARM_TEST_OWNER dies");
+
+    // 3. Production swarm up WITHOUT SWARM_TEST_OWNER still detaches and survives caller exit.
+    const prodDir = fs.mkdtempSync(path.join(root, "watchdog-prod-"));
+    const prodRoot = path.join(prodDir, "board");
+    const prodHome = path.join(prodDir, "home");
+    t.after(async () => {
+      try { await down({ root: prodRoot, agents: true }); } catch {}
+      fs.rmSync(prodDir, { recursive: true, force: true });
+    });
+    const prodEnv = {
+      PATH: process.env.PATH, HOME: prodHome, SWARM_HOME: prodHome,
+      SWARM_ROOT: prodRoot, SWARM_PORT: "0", SWARM_DEMO: "1", TMPDIR: "/tmp", DO_NOT_TRACK: "1", NO_COLOR: "1"
+    };
+    const prodScript = `
+      import { execFileSync } from "node:child_process";
+      import path from "node:path";
+      import { kept } from "./core/keep.mjs";
+      execFileSync(process.execPath, ["bin/swarm", "up"], { env: process.env, stdio: "pipe", timeout: 15000 });
+      const k = kept(path.join(process.env.SWARM_ROOT, "state", "keeper.json"));
+      console.log(JSON.stringify({ keeperPid: k.pid, hubPid: k.hub }));
+    `;
+    const prodOut = JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", prodScript], {
+      cwd: process.cwd(), env: prodEnv, encoding: "utf8", timeout: 15000
+    }).trim());
+    await new Promise(r => setTimeout(r, 1200));
+    assert.equal(lives(prodOut.keeperPid), true, "production keeper without SWARM_TEST_OWNER must survive caller exit");
+    assert.equal(lives(prodOut.hubPid), true, "production hub without SWARM_TEST_OWNER must survive caller exit");
+
+    // 4. stopBoardsUnder synchronously stops nested boards and removes their shift folders.
+    const nestedShift = path.join(prodRoot, "tmp", "swarm-shift-" + "b".repeat(32));
+    fs.mkdirSync(path.join(nestedShift, "home"), { recursive: true, mode: 0o700 });
+    writeShiftOwner(nestedShift, { board: "prod-b", root: prodRoot, state: path.join(prodRoot, "state"), session: "s1", n: 1 });
+    stopBoardsUnder(prodDir);
+    assert.equal(await waitDead([prodOut.keeperPid, prodOut.hubPid], 4000), true, "stopBoardsUnder must stop nested keeper and hub");
+    assert.equal(fs.existsSync(nestedShift), false, "stopBoardsUnder must remove nested board shift folders");
   });
 });

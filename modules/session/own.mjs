@@ -85,12 +85,24 @@ export async function enter(hub, { role = "build", name, title, zone, harness, t
   const sealed = hub.store.get("SELECT boundary FROM talk_boundary WHERE harness=? AND talk=?", harness, talk);
   if (sealed && sealed.boundary !== targetBoundary)
     fail("clash", "cannot enter a conversation across an isolation boundary");
-  const active = hub.store.get(`SELECT e.session, s.ended, s.boundary FROM external e
+  const active = hub.store.get(`SELECT e.session, s.ended, s.boundary, s.role, s.zone FROM external e
     LEFT JOIN session s ON s.name=e.session WHERE e.harness=? AND e.talk=?`, harness, talk);
   if (active) {
     if ((active.boundary || null) !== targetBoundary)
       fail("clash", "cannot enter a conversation across an isolation boundary");
-    if (active.ended == null) return { name: active.session, door: await doorFor(hub, active.session) };
+    if (active.ended == null) {
+      const diff = [];
+      if (role && active.role && role !== active.role) diff.push(`--role ${role} (active: ${active.role})`);
+      if (name && name !== active.session) diff.push(`--name ${name} (active: ${active.session})`);
+      if (zone && active.zone && zone !== active.zone) diff.push(`--zone ${zone} (active: ${active.zone})`);
+      const door = await doorFor(hub, active.session);
+      const out = { name: active.session, door };
+      if (diff.length) {
+        const note = `Already entered this conversation as ${active.session} (${active.role}${active.zone ? " · " + active.zone : ""}); ignored ${diff.join(", ")}. Run swarm leave first to re-enter with a different role or name.`;
+        Object.defineProperty(out, "alreadyNote", { value: note, enumerable: false });
+      }
+      return out;
+    }
     hub.store.run("DELETE FROM external WHERE session=?", active.session);
   }
   const priorShift = hub.store.get(`SELECT s.boundary FROM shift sh
@@ -100,7 +112,7 @@ export async function enter(hub, { role = "build", name, title, zone, harness, t
       fail("clash", "cannot enter a conversation across an isolation boundary");
     fail("state", "this conversation belongs to a managed session");
   }
-  if (!hub.modules.post.baseRole(hub, role)) fail("usage", "unknown role");
+  if (!hub.modules.post.baseRole(hub, role)) fail("usage", "unknown role; run swarm type list --board role");
   hub.modules.post.checkZoneCapacity(hub, zone, { caller });
   if (name) {
     const verdict = guardCheck(hub, { text: name, from: caller, where: "name", zone: zone ?? null, place: name });
@@ -133,15 +145,21 @@ export async function enter(hub, { role = "build", name, title, zone, harness, t
 export function leave(hub, { text }, caller) {
   const s = hub.tables.session.get(caller.name);
   if (!s || s.ended || s.origin !== "own") fail("state", "there is no own session here");
+  const released = hub.tables.task.all(
+    "WHERE era IS NULL AND ((owner=? AND state='doing') OR (verifier=? AND state='verify')) ORDER BY number",
+    s.name, s.name
+  ).map(t => "T" + t.number);
   const host = runtime(hub);
   const key = hub.store.value("SELECT writer FROM external WHERE session=?", s.name);
   hub.modules.session.close(hub, s.name, text ?? "left", s.name);
   hub.store.run("DELETE FROM external WHERE session=?", s.name);
   hub.after(async () => {
-    caller.acknowledgeLeave?.();
+    caller.acknowledgeLeave?.(released);
     relinquish(host.home, key, host.owner({ session: s.name, n: 1 }));
     await hub.live.agentDoors?.get(s.name)?.();
     hub.live.agentDoors?.delete(s.name);
   });
-  return { name: s.name };
+  return released.length
+    ? { name: s.name, released, say: `left (released unfinished tasks back to the queue: ${released.join(", ")})` }
+    : { name: s.name };
 }

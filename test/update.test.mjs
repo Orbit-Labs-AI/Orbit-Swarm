@@ -1,9 +1,11 @@
+import "./home.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { testOwnerEnv, trackFolder } from "./cleanup.mjs";
 import { CODE, pathsFor } from "../core/paths.mjs";
 import {
   atomicSwapSymlink, buildManifest, currentTarget, effectiveTrustedKeys, generateKeyPair, readJsonSafe, sha256, signBytes, writeJsonAtomic
@@ -18,7 +20,7 @@ import { signRelease } from "../tools/sign.mjs";
 
 function makeTemp(t, prefix = "swarm-up-") {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  trackFolder(dir, t);
   return dir;
 }
 
@@ -796,6 +798,7 @@ test("foreground bin/swarm keep runs keeper+hub and stops cleanly on SIGTERM wit
 
   const child = spawn(process.execPath, [path.join(CODE, "bin/swarm"), "keep"], {
     env: {
+      ...testOwnerEnv(),
       PATH: process.env.PATH,
       HOME: tmp,
       SWARM_HOME: swarmHome,
@@ -940,7 +943,7 @@ test("J7.4 inspect borrowed places before confirmation and after shutdown", asyn
 test("J7.4 CLI uninstall stops the registered board, not the board of the invoking shell", t => {
   const tmp = makeTemp(t, "ui-");
   const home = path.join(tmp, "h"), root = path.join(tmp, "b");
-  const env = { HOME: tmp, SWARM_HOME: home, SWARM_PORT: "0", PATH: process.env.PATH };
+  const env = { ...testOwnerEnv(), HOME: tmp, SWARM_HOME: home, SWARM_PORT: "0", PATH: process.env.PATH };
   const run = (board, ...args) => execFileSync(process.execPath, [path.join(CODE, "bin/swarm"), ...args], {
     env: { ...env, SWARM_ROOT: board }, stdio: "pipe", timeout: 9000, encoding: "utf8"
   });

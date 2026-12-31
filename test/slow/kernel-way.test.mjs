@@ -1,4 +1,5 @@
 /** Whole-way Ch.06 verification over real boards, CLI, stream, object store, thinning, and schema checks. */
+import "../home.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -14,6 +15,8 @@ import { use, start, stop } from "../../core/frame.mjs";
 
 const SWARM_BIN = path.resolve(import.meta.dirname, "../../bin/swarm");
 
+import { testOwnerEnv, trackFolder } from "../cleanup.mjs";
+
 function shortTmp(prefix) {
   const base = os.tmpdir().length > 35 ? "/tmp" : os.tmpdir();
   return fs.mkdtempSync(path.join(base, prefix));
@@ -25,7 +28,7 @@ function cleanEnv(extra = {}) {
     "PI_CODING_AGENT", "PI_SESSION_ID", "PI_SESSION_FILE", "SWARM_SESSION", "SWARM_KEY",
     "ORBIT_SESSION", "ORBIT_ZONE", "SWARM_ZONE", "SWARM_DOOR", "REX_AGENT_DEPTH", "REX_BLOCK"
   ]) delete env[k];
-  return { ...env, TERM: "xterm", ...extra };
+  return { ...env, ...testOwnerEnv(), TERM: "xterm", ...extra };
 }
 
 function runSwarm(env, args, { allowFail = false, timeout = 20_000 } = {}) {
@@ -48,6 +51,7 @@ function runSwarm(env, args, { allowFail = false, timeout = 20_000 } = {}) {
 
 test("Ch06 whole-way: P1 after-replay, P9 resting error, E7 tamper & full check, S83 open/closed thinning, backwards clock, missing-digest maybe", { timeout: 18_000 }, async t => {
   const base = shortTmp("sw-k6-");
+  trackFolder(base, t);
   const root = path.join(base, "r"), home = path.join(base, "h");
   fs.mkdirSync(root, { recursive: true });
   fs.mkdirSync(home, { recursive: true });

@@ -1,4 +1,5 @@
 // These commands cross the real CLI socket and exercise the keeper's run deadlines and retention limit.
+import "../home.mjs";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";

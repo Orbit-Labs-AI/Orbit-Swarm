@@ -42,7 +42,7 @@ swarm agent start "Check the error cases of the parser" --task T12
 **Finish**, then end your turn; the server wakes you when there is something new.
 
 ```sh
-swarm task hand T12 "Reads all five kinds; tested with five files" --file report.md
+swarm task hand T12 "Reads all five kinds; tested with five files" --file ../report.md   # keep reports outside the git checkout
 ```
 
 If you are stuck, say so (`swarm ask "@lead Which task should go first?"`) and go on with what is possible.

@@ -613,6 +613,19 @@ test("S6-02 access-request answers reach only the requester under For you, hide 
   assert.ok(zhReply);
   assert.match(zhReply.title, /你在docs申请的lead权限未获批准/);
   assert.equal(zhReply.fixed.act, "权限申请答复");
+
+  // #36781: raw SSE channel(h, local) must also exclude other people's private access-reply events, while mara's channel receives hers
+  const { channel } = await import("../core/stream.mjs");
+  const ownerCh = channel(h, local, {});
+  const ownerStream = ownerCh.page(0, null, e => e).rows;
+  assert.equal(ownerStream.some(e => e.data?.type === "access-reply"), false);
+  const maraCh = channel(h, mara, {});
+  const maraStream = maraCh.page(maraCh.before(0), null, e => e).rows;
+  assert.equal(maraStream.some(e => e.data?.type === "access-reply"), true);
+  // #36795: server.show in a denied colleague's local table must not mask noBoardRights
+  const { missingCommand } = await import("../surface/local.mjs");
+  assert.throws(() => missingCommand({ functions: [{ name: "server.show", right: "see" }, { name: "member.budget", right: "own" }] }),
+    err => err.error === "right" && /You have no right on this board any more/.test(err.say));
 });
 
 test("S6-04 cutting a member closes their open access and device notices, and granting/denying closes fulfilled or unseeable access notices", async t => {

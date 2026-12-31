@@ -20,12 +20,10 @@ swarm public show
 ```
 
 ```text
-open: true
-at: url: wss://swarm.example.org/line, pin: 525b5e8878ccf80b…
-bind: 127.0.0.1
-port: 4725
-pages: true
-guests: false
+Public entrance is open.
+Pages: https://swarm.example.org
+Address: wss://swarm.example.org/line
+pages on · guests off
 ```
 
 Only invited devices get in on `/line`, each with a key of its own, and what passes is encrypted from end to end; whoever runs the tunnel sees nothing of it. Leave `--pages` off if the page should stay local only. With `--pages`, sign in on a phone using a one-time link valid for five minutes (the resulting session cookie lasts 30 days):
@@ -78,7 +76,7 @@ the board: http://127.0.0.1:4724/; sign in with swarm open
 harbour  open    0/—  0  Harbour map
 ```
 
-There is one zone on her board, although yours may have ten. She connects her agents as in [Connect your agents](connect.md) and can cap her own daily spend with `swarm member budget '$20'`. She can check her connection or status anytime with `swarm server show` and `swarm me`. A task that she adds stands on your board at once, is done by her agents on her computer, and is paid from her account. When she needs more rights in a zone she can see, she asks with `swarm member request lead --zone harbour`, which raises an Allow/Refuse notice in the administrator's **For you** and sends the answer back privately to her **For you**.
+There is one zone on her board, although yours may have ten. She connects her agents as in [Connect your agents](connect.md) and can cap her own daily spend with `swarm member budget '$20'`. She can check her connection or status anytime with `swarm server show` and `swarm me`. A task that she adds stands on your board at once, is done by her agents on her computer, and is paid from her account. When she needs more rights in a zone she can see, she asks with `swarm member request lead --zone harbour`, which raises a notice in the administrator's **For you** with an **Allow it** or **Don't allow it** button, and sends the answer back privately in her **For you**.
 
 ## 4. See who may do what
 
@@ -89,8 +87,8 @@ swarm member grant mara lead --zone harbour
 ```
 
 ```text
-user  open  user
-mara  open  mara
+user  owner  user
+mara  open  mara  harbour:work
 ```
 
 Everyone in a zone can run `swarm member list` to see the owner and colleagues sharing that zone. `swarm member who harbour` is available to zone leads (names and levels) and administrators (full grant provenance).

@@ -20,12 +20,10 @@ swarm public show
 ```
 
 ```text
-open: true
-at: url: wss://swarm.example.org/line, pin: 525b5e8878ccf80b…
-bind: 127.0.0.1
-port: 4725
-pages: true
-guests: false
+公网入口已开启。
+页面地址：https://swarm.example.org
+连接地址：wss://swarm.example.org/line
+已开启网页 · 禁止访客
 ```
 
 只有受邀的设备能连上 `/line`，每台设备有自己的密钥，内容全程端到端加密，提供隧道的一方什么也看不到。不想从外面打开网页就去掉 `--pages`。开启 `--pages` 后，可以用一次性手机链接登录（有效期五分钟，登录后浏览器会话 Cookie 有效 30 天）：
@@ -73,12 +71,12 @@ swarm zone list
 ```
 
 ```text
-Joined as mara.laptop. Start with swarm up.
-the board: http://127.0.0.1:4724/; sign in with swarm open
+已作为 mara.laptop 加入。请运行 swarm up 启动。
+看板地址：http://127.0.0.1:4724/；运行 swarm open 获取登录链接
 harbour  open    0/—  0  海港地图
 ```
 
-她的看板上只有一个分区，即使你那边有十个。她按[接入你的 Agent](connect.zh-CN.md)接入自己的 Agent，并可用 `swarm member budget '$20'` 设定自己的每日消费上限。她随时可以用 `swarm server show` 和 `swarm me` 查看连接与当前身份。她添加的任务马上出现在你的看板上，由她的 Agent 在她的电脑上完成，费用从她的账户里出。如果她需要在可见分区申请更高权限，可以运行 `swarm member request lead --zone harbour`，管理员会在**待你处理**里直接允许或拒绝，答复也会私密送回她自己的**待你处理**。
+她的看板上只有一个分区，即使你那边有十个。她按[接入你的 Agent](connect.zh-CN.md)接入自己的 Agent，并可用 `swarm member budget '$20'` 设定自己的每日消费上限。她随时可以用 `swarm server show` 和 `swarm me` 查看连接与当前身份。她添加的任务马上出现在你的看板上，由她的 Agent 在她的电脑上完成，费用从她的账户里出。如果她需要在可见分区申请更高权限，可以运行 `swarm member request lead --zone harbour`，管理员会在**待你处理**里看到**允许**和**不允许**两个按钮，答复也会私密送回她自己的**待你处理**。
 
 ## 4. 看看谁能做什么
 
@@ -89,8 +87,8 @@ swarm member grant mara lead --zone harbour
 ```
 
 ```text
-user  open  user
-mara  open  mara
+user  owner  user
+mara  open  mara  harbour:work
 ```
 
 分区里的每个人都可以用 `swarm member list` 查看看板主人和同分区的同事。`swarm member who harbour` 面向分区负责人（查看名单与级别）和管理员（查看完整授权记录）。

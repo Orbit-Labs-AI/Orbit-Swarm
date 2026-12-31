@@ -38,6 +38,6 @@ node --test --test-timeout=60000 --test-force-exit test/slow/*.test.mjs
 - 每次只改一件事，并用一句话说明对使用者有什么不同。
 - 不增加依赖。已经有办法做到的事，不再添第二种办法。
 - 给人看的内容，中英文都要有。每个术语用哪个中文词，以[术语表](docs/glossary.md)为准。
-- 命令有变化时，执行 `node tools/docs.mjs --installed`。图片里的页面有变化时，重新拍摄图片，方法见[图片的统一规范](docs/assets/STYLE.zh-CN.md)。
+- 命令或模块有变化时，执行 `node tools/docs.mjs --installed`（会更新 `docs/commands.md`、`docs/http.md`、`docs/errors.md` 和 `docs/modules.md`）。图片里的页面有变化时，重新拍摄图片，方法见[图片的统一规范](docs/assets/STYLE.zh-CN.md)。
 
 较大的改动请先开一个 [Issue](https://github.com/Orbit-Labs-AI/Orbit-Swarm/issues) 商量，免得白做。安全漏洞请看[安全说明](SECURITY.zh-CN.md)。

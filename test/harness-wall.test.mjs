@@ -7,7 +7,7 @@ import { after, test } from "node:test";
 import { once } from "node:events";
 import { createServer } from "node:https";
 
-const home = fs.realpathSync(fs.mkdtempSync(path.join(process.platform === "darwin" ? "/private/tmp" : process.platform === "linux" ? os.homedir() : os.tmpdir(), ".wall-user-")));
+const home = fs.realpathSync(fs.mkdtempSync(path.join(process.platform === "darwin" ? "/private/tmp" : process.platform === "linux" ? "/var/tmp" : os.tmpdir(), ".wall-user-")));
 after(() => fs.rmSync(home, { recursive: true, force: true }));
 Object.assign(process.env, { HOME: home, SWARM_ROOT: home, SWARM_HOME: path.join(home, "private") });
 const { kernel, next, root } = await import("./kernel.mjs");

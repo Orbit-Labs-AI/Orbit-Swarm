@@ -22,11 +22,14 @@ export function zhOption(fn, key, enDesc) {
   return WORDS_ZH[key] ?? enDesc;
 }
 
+const ZH_BOARD = Object.freeze({ task: "任务", notice: "通知", message: "消息", context: "资料", role: "角色", check: "检查", figure: "指标" });
+
 const ZH_PATTERNS = Object.freeze({
   "there is no task {id}": "没有任务 {id}",
   "there is no zone {id}": "没有分区 {id}",
   "there is no session {who}": "没有会话 {who}",
   "there is no notice {n}": "没有通知 {n}",
+  "there is no halt #{n}": "没有编号为 #{n} 的暂停。",
   "there is no message #{n}": "没有 #{n} 这条消息",
   "there is no point {n} on {id}": "{id} 中没有第 {n} 条需求",
   "no guide named {role}; try swarm guide": "没有名为 {role} 的指南，请运行 swarm guide 查看",
@@ -79,7 +82,9 @@ const ZH_EXACT_ERRORS = Object.freeze({
   "service file changed; check the service before uninstalling": "服务配置已变化，请检查服务后再卸载。",
   "worktrees changed during shutdown; aborting uninstall so you can review the new inventory": "停止期间工作树有变动，已中止卸载以便复核清单。",
   "only the local owner may do this": "只有本机主人可以执行此操作。",
-  "only the local owner may answer": "只有本机主人可以答复。"
+  "only the local owner may answer": "只有本机主人可以答复。",
+  "Allowing a secret requires interactive terminal confirmation; run swarm secret allow from an interactive terminal.": "授权密钥需要交互式终端确认；请在交互式终端中运行 swarm secret allow。",
+  "Secret authorization cancelled.": "已取消密钥授权。"
 });
 
 function fillPattern(template, values = {}) {
@@ -102,9 +107,12 @@ export function zhError(details) {
     [/^No command (.+); try swarm help$/, (_, cmd) => `没有命令 ${cmd}；请运行 swarm help 查看帮助。`],
     [/^there is no setting (.+)$/, (_, name) => `没有设置项 ${name}。`],
     [/^there is no zone (.+)$/, (_, name) => `没有分区 ${name}。`],
-    [/^there is no task (.+?)(?: \(swarm task list\))?$/, (_, id) => `没有任务 ${id}（运行 swarm task list 查看）。`],
+    [/^there is no halt #(\S+)$/, (_, n) => `没有编号为 #${n} 的暂停。`],
+    [/^there is no (\S+) type (.+?) \(swarm type list --board (\S+)\)$/, (_, board, name, kind) => `没有${ZH_BOARD[board] ?? board}类型 ${name}（运行 swarm type list --board ${kind} 查看）。`],
+    [/^there is no (\S+) type (.+)$/, (_, board, name) => `没有${ZH_BOARD[board] ?? board}类型 ${name}。`],
+    [/^there is no task (?!type )(.+?)(?: \(swarm task list\))?$/, (_, id) => `没有任务 ${id}（运行 swarm task list 查看）。`],
     [/^there is no session (.+?)(?: \(swarm agent list --all\))?$/, (_, who) => `没有会话 ${who}（运行 swarm agent list --all 查看）。`],
-    [/^there is no notice (.+)$/, (_, id) => `没有通知 ${id}。`],
+    [/^there is no notice (?!type )(.+)$/, (_, id) => `没有通知 ${id}。`],
     [/^only the hub may raise (.+) notices; use swarm need decide, act or read$/, (_, type) => `只有调度服务可以发起 ${type} 通知；请改用 swarm need decide、act 或 read。`],
     [/^(.+) asks to (decide|act|read): swarm need (decide|act|read)$/, (_, type, form) => `${type} 属于 ${form} 类型，请改用：swarm need ${form}。`],
     [/^there is no person (.+)$/, (_, name) => `没有成员 ${name}。`],
@@ -113,6 +121,7 @@ export function zhError(details) {
     [/^--(.+) takes no value$/, (_, opt) => `选项 --${opt} 不接受参数值。`],
     [/^--(.+) can stand there once$/, (_, opt) => `选项 --${opt} 只能指定一次。`],
     [/^missing (.+)$/, (_, what) => `缺少必需参数：${what}。`],
+    [/^approve check (C\d+) first \((swarm check allow C\d+)\) before allowing a secret for it$/, (_, id, cmd) => `请先批准检查 ${id}（运行 ${cmd}），再授权该检查使用密钥。`],
     [/^this is a defect of ours, kept as trouble (\d+)$/, (_, id) => `这是程序内部缺陷，已记录为故障 #${id}。`],
     [/^unknown service action: (.+) \(use show, on, or off\)$/, (_, act) => `未知的服务操作：${act}（可用 show、on 或 off）。`],
     [/^point ([^ ]+) of (T\d+) was already accepted; send it back for changes with (swarm point reopen .+?), or add a new point with (swarm order .+)$/, (_, n, ref, reopenCmd, orderCmd) => `${ref} 的第 ${n} 条要求已验收，不能静默改写；请用 ${reopenCmd} 退回修改，或用 ${orderCmd} 新增一条要求。`],

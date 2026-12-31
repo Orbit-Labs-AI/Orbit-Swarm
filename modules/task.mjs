@@ -3,7 +3,7 @@ import { record } from "../core/guard.mjs";
 import "./task/keeper.mjs";
 import { nextFromFloor } from "../core/numbers.mjs";
 /** Tasks own dependencies, state transitions, assignments and verdicts. A pack moves through review together. */
-import { access, allows, local, may } from "../core/rights.mjs";
+import { access, allows, local, may, stagedBriefCaller } from "../core/rights.mjs";
 import { contextOf, explicit, graphOf, lookup, OVER, row, taskReads } from "./task/reads.mjs";
 import { chief, leads, machineOf } from "../core/hub.mjs";
 import { halt, lift } from "./human/halt.mjs";
@@ -47,14 +47,10 @@ function principal(hub, caller) {
 
 export function briefing(hub, work, session) {
   if (!work.length) return "";
-  let subject = session;
-  if (session.before && !hub.store.value("SELECT 1 FROM post WHERE session=? AND state='held' LIMIT 1", session.name)) {
-    const prior = hub.tables.session.get(session.before);
-    if (prior && prior.ended == null && prior.noted?.target === session.name &&
-        (prior.person || "user") === (session.person || "user") && prior.boundary === session.boundary)
-      subject = prior;
-  }
-  const caller = principal(hub, subject);
+  const staged = session.before && !hub.store.value("SELECT 1 FROM post WHERE session=? AND state='held' LIMIT 1", session.name)
+    ? stagedBriefCaller(hub, session)
+    : null;
+  const caller = staged ?? principal(hub, session);
   return work.map(t => {
     const rendered = hub.reads.get("task").words(hub.read("task", { id: t.id }, caller));
     if (t.kind !== "request" && !t.spec?.sheet?.conditions?.length && !t.spec?.done?.length) {
@@ -730,10 +726,20 @@ export function go(hub, id, by) {
   if (state === "waiting" || reassign) change.owner = null;
   if (state === "waiting" || state === "verify") change.verifier = null;
   move(hub, t.id, state, by, change);
-  if (state === "verify" && t.verifier && t.spec.proof) {
+  if (state === "verify" && t.spec?.proof) {
     const proof = hub.tables.proof.get(t.spec.proof);
-    for (const request of proof.asked) if (!request.void && request.agent === t.verifier && request.how === "agent")
-      hub.modules.check.cancel(hub, proof.id, request.invite, "The paused verification needs a new assignment.");
+    if (proof && proof.ended == null) {
+      let cancelled = false;
+      for (const request of proof.asked) {
+        if (request.void || request.how === "person") continue;
+        const closed = hub.tables.session.get(request.agent)?.ended != null;
+        if (request.agent === t.verifier || closed) {
+          hub.modules.check.cancel(hub, proof.id, request.invite, "The paused verification needs a new assignment.");
+          cancelled = true;
+        }
+      }
+      if (!cancelled && proof.state === "asking") hub.modules.check.decide(hub, proof.id);
+    }
   }
   if (again && t.kind === "module") repeatParts(hub, t.id);
   else weighTree(hub, t.id);
@@ -837,6 +843,10 @@ function repeatParts(hub, parent) {
     repeatParts(hub, t.id);
   }
   weighTree(hub, parent);
+}
+
+function staleReadings(hub, caller) {
+  return hub.modules.context?.stale?.(hub, caller) ?? [];
 }
 
 export function handIn(hub, id, by, { note, commit, learned, used, wrong, receipt, files } = {}) {
@@ -1251,7 +1261,11 @@ export const task = {
           if (latest.owner !== t.owner || latest.round !== t.round || latest.spec?.sheet?.digest !== t.spec?.sheet?.digest)
             fail("state", "the task changed during hand-in");
           const after = handIn(hub, t.id, caller.name, { note, commit: receipt?.hand.commit ?? args.commit, learned, used, wrong: args.wrong, receipt, files });
-          return `T${t.number} is ${after.state === "verify" ? "handed in; somebody else tests it now, and you hear of the result" : after.state}`;
+          const stale = staleReadings(hub, caller);
+          const say = `T${t.number} is ${after.state === "verify" ? "handed in; somebody else tests it now, and you hear of the result" : after.state}`;
+          if (!stale.length) return say;
+          const changed = stale.map(s => `A${s.id} (${s.path}: read @${s.read}, now @${s.version})`).join(", ");
+          return { say: `${say}\nChanged since you read them: ${changed}`, stale };
         });
       }
     },

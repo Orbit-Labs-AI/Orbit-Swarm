@@ -1,7 +1,7 @@
 import { hash, randomBytes, randomInt } from "node:crypto";
 import { taken } from "../../core/address.mjs";
 import { invitation } from "./line.mjs";
-import { access, fail, levels, may, need, through } from "../../core/rights.mjs";
+import { access, allows, fail, levels, may, need, through } from "../../core/rights.mjs";
 
 const day = 86_400_000;
 const digest = word => hash("sha256", word, "hex");
@@ -62,7 +62,15 @@ export function change(hub, args, caller) {
   const { person, ends } = args, zones = places(hub, args, caller), level = args.right ? levelOf(args.right) : 0;
   if (!["guest", "lead"].includes(person) && hub.tables.person.get(person)?.state !== "open") throw unavailable();
   if (person === "user" || ends != null && ends <= hub.now()) throw fail(400, "choose an active grant with a future deadline");
-  for (const zone of zones) {
+  let targets = zones;
+  if (!level && args.all) {
+    const callerScope = access(hub, caller);
+    const held = hub.store.all("SELECT zone FROM granted WHERE person=? ORDER BY zone", person)
+      .map(row => row.zone)
+      .filter(zone => zone === "*" || allows(callerScope, "admin", zone));
+    targets = held.length ? held : ["*"];
+  }
+  for (const zone of targets) {
     if (person === "guest" && level && (level !== 1 || zone !== "*" && privatePlace(hub, zone)))
       throw fail(403, "a guest can see only ordinary zones");
     if (person === "lead" && level && (level !== 4 || !hub.tables.zone.get(zone)?.isolated))
@@ -70,7 +78,7 @@ export function change(hub, args, caller) {
     setGrant(hub, person, zone, level, ends, caller.person);
   }
   const sources = new Map(), scope = person !== "lead" && access(hub, who(person), sources);
-  return { person, rows: zones.map(zone => {
+  return { person, rows: targets.map(zone => {
     const effective = scope ? (zone === "*" ? scope.global : scope.reach.get(zone) ?? 0) : level;
     const via = sources.get(zone);
     return { zone, explicit: levels[level], right: levels[effective], inherited: effective > level,

@@ -17,7 +17,7 @@ test("S87 a copied board explains both recovery choices at startup and on refuse
   await rename(db, db + ".original");
   await copyFile(db + ".original", db);
   const guidance = /copy of studio.*swarm link rename NAME.*switch that one off.*SWARM_ROOT=FOLDER swarm server restore BACKUP/;
-  assert.match(await swarm("up"), guidance);
+  await assert.rejects(swarm("up"), error => error.code === 5 && guidance.test(error.stderr));
   assert.match(await swarm("server", "show"), guidance);
   for (const args of [["state"], ["task", "add", "Not here", "--zone", "core"]]) {
     await assert.rejects(swarm(...args), error => guidance.test(error.stderr));

@@ -207,7 +207,7 @@ export function help(hub, row, work, sourceEvent = null) {
   }
   const assigned = row.helper && hub.tables.task.get(row.helper);
   if (assigned?.spec?.trouble === row.id && !["done", "dropped"].includes(assigned.state)) {
-    const next = zh ? "负责修复的智能体会查看复发情况。" : "The repair agent will review the recurrence.";
+    const next = zh ? "负责修复的 Agent 会查看复发情况。" : "The repair agent will review the recurrence.";
     step(hub, row, { state: "helped", due: null, next },
       "The assigned repair agent will review the recurrence of “{title}”.");
     return;
@@ -246,7 +246,7 @@ export function help(hub, row, work, sourceEvent = null) {
     why: row.what,
     spec: { trouble: row.id, done: [doneLine] }
   }, "hub");
-  const next = zh ? "将指派智能体排查并验证修复结果。" : "A repair agent will investigate and verify the remedy.";
+  const next = zh ? "将指派 Agent 排查并验证修复结果。" : "A repair agent will investigate and verify the remedy.";
   step(hub, row, { state: "helped", helper: helper.id, due: null, next }, "The hub assigned an urgent repair for “{title}”.");
   if (chief) tellChief(hub, row, "A repair agent will investigate and verify the remedy.", { zone: targetZone, task: helper.id });
 }
@@ -271,7 +271,7 @@ const requests = {
   payment: ["Check the payment for the model service", "The service has suspended work until payment is settled.",
     "请检查模型服务的付款状态", "服务因付款问题暂停，处理后才能继续。"],
   permission: ["Review the request for permission", "The agent must wait for your permission before continuing.",
-    "请查看授权请求", "智能体需要你的许可才能继续。"]
+    "请查看授权请求", "Agent 需要你的许可才能继续。"]
 };
 
 export function humanAction(e) {
@@ -296,10 +296,10 @@ function personNotice(hub, row, action, zh) {
   const raw = row.what && row.what !== row.title && row.what !== label ? row.what.replace(/[.。]+$/, "") : "";
   if (action === "noAgent") {
     const why = zh
-      ? (raw ? `${label}（${raw}），当前未登录智能体程序无法自动修复，请自行排查或运行 swarm connect 登录智能体。` : `${label}，当前未登录智能体程序无法自动修复，请自行排查或运行 swarm connect 登录智能体。`)
+      ? (raw ? `${label}（${raw}），当前未登录任何 Agent 程序，无法自动修复，请自行排查或运行 swarm connect 接入。` : `${label}，当前未登录任何 Agent 程序，无法自动修复，请自行排查或运行 swarm connect 接入。`)
       : (raw ? `${label} (${raw}); no agent program is signed in to repair it automatically, so check it yourself or run swarm connect.` : `${label}; no agent program is signed in to repair it automatically, so check it yourself or run swarm connect.`);
-    const stepText = zh ? "处理完成后点击完成，或运行 swarm connect 接入智能体后重试。" : "Confirm Done once resolved, or run swarm connect to sign in an agent program.";
-    const nextStep = zh ? "未登录智能体程序，等待人工处理。" : "No agent program is signed in; waiting for a person.";
+    const stepText = zh ? "处理完成后点击完成，或运行 swarm connect 接入 Agent 后重试。" : "Confirm Done once resolved, or run swarm connect to sign in an agent program.";
+    const nextStep = zh ? "未登录 Agent 程序，等待人工处理。" : "No agent program is signed in; waiting for a person.";
     return { title: label, why, step: stepText, nextStep };
   }
   if (row.code === "front.cert") {

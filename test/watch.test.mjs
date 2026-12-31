@@ -1015,3 +1015,24 @@ test("Day-7: demo clock refuses non-demo boards, keeps process uptime real, and 
   assert.equal(hub.events.count("kind='hub.clock'"), 1);
   assert.ok(hub.read("health").up < 60);
 });
+
+test("S108: failed nightly backup past backupMaxAge emits hub.overdue and data/backup.old immediately after demo clock advance", async t => {
+  const { makeBackup } = await import("../modules/watch/maintenance.mjs");
+  const prevDemo = process.env.SWARM_DEMO;
+  process.env.SWARM_DEMO = "1";
+  t.after(() => { if (prevDemo === undefined) delete process.env.SWARM_DEMO; else process.env.SWARM_DEMO = prevDemo; });
+
+  const dir = fs.mkdtempSync(path.join(root, "sw-s108-"));
+  const stateDir = path.join(dir, "state");
+  fs.mkdirSync(stateDir, { recursive: true });
+  const hub = kernel(t, path.join(stateDir, DB_NAME));
+  await hub.start();
+  fs.rmSync(path.join(stateDir, "backups"), { recursive: true, force: true });
+  fs.writeFileSync(path.join(stateDir, "backups"), "not-a-dir");
+
+  await hub.do("demo.clock", { words: ["+27h"] }, { ...local, proof: "terminal" });
+  const res = await makeBackup(hub, "night");
+  assert.equal(res.ok, false);
+  assert.ok(hub.events.count("kind='hub.overdue'") >= 1, "overdue event emitted immediately on failed overdue backup");
+  assert.ok(hub.tables.trouble.count("class='data' AND code='backup.old' AND solved IS NULL") >= 1, "data/backup.old trouble opened");
+});

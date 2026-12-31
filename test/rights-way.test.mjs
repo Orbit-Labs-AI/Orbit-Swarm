@@ -1,3 +1,4 @@
+import "./home.mjs";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
@@ -340,4 +341,37 @@ test("S41 S127 hub-relative --ends across clock shift and --once, plus member la
   const rotated = await alice.client.do("program.set", { name: "at", token: true });
   assert.equal((await httpReq(alice.web.url + "/api/zones", { headers: { authorization: "Bearer " + aTok.token } })).status, 401);
   assert.equal((await httpReq(alice.web.url + "/api/zones", { headers: { authorization: "Bearer " + rotated.token } })).status, 200);
+});
+
+test("#36861 member deny --all revokes named-zone grants over member line and preserves noBoardRights CLI error", async t => {
+  const { command } = await import("../surface/command.mjs");
+  const { hub, client } = await startBoard(t, { zones: ["core", "docs"] });
+  const reader = await joinMember(t, hub, "reader", { zone: ["core"], right: "work" });
+
+  // Reader can add a task in core initially
+  const first = await reader.client.do("task.add", { title: "before deny all", zone: "core" });
+  assert.ok(first.id);
+
+  // Admin runs CLI: swarm member deny reader --all --json
+  const out = JSON.parse(await command(client, ["member", "deny", "reader", "--all", "--json"]));
+  assert.deepEqual(out.rows.map(r => ({ zone: r.zone, right: r.right })), [{ zone: "core", right: "none" }]);
+
+  // member show reader has no grants left
+  const shown = await client.read("person", { id: "reader" });
+  assert.deepEqual(shown.grants, []);
+
+  // Reader's direct write in core fails immediately
+  await assert.rejects(
+    reader.client.do("task.add", { title: "after deny all", zone: "core" }),
+    err => err.status === 403 || err.status === 404
+  );
+
+  // After refreshing local table, member CLI reports noBoardRights (0d2a7beb intact, exit 4 / 403)
+  await reader.client.refresh();
+  for (const argv of [["task", "add", "blocked", "--zone", "core"], ["zone", "list"]]) {
+    await assert.rejects(
+      command(reader.client, argv),
+      err => err.error === "right" && err.status === 403 && /You have no right on this board any more/.test(err.say)
+    );
+  }
 });

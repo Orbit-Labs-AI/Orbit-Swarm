@@ -338,7 +338,7 @@ export function acceptMember(hub, details) {
         try { return await speak(kind, body, response, source); }
         catch (error) {
           const answer = errorBody(error);
-          if (answer.status === 500 && !isProblem(error)) hub.fault("member line", error);
+          if (answer.status === 500 && !isProblem(error) && !hub.closing) hub.fault("member line", error);
           throw Object.assign(Error(answer.say), answer);
         }
       },

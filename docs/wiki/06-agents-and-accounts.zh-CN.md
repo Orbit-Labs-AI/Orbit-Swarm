@@ -44,7 +44,7 @@ swarm price list
 swarm stats show usage --by zone
 ```
 
-一天、一个任务、一组任务，以及一个 Agent 连同它的全部帮手，都可以有上限。每个新启动的 Agent 会话默认受 `ceiling` 设置限制——`$20`、`300` 轮、`8` 小时实际工作时间（空闲等待和电脑休眠不计入；可用 `swarm setting list ceiling` 查看）。用到八成时通知负责人；达到上限时会话与正在处理的任务一起暂停，并在**等你处理**里发出通知。用 `swarm agent go NAME --more 2` 可将上限翻倍并继续，或用 `swarm agent close NAME` 结束会话。价格来自各服务商的价目表；缺少价格时，统计里写“未知”，不会去猜。使用订阅账户时，金额表示同样的工作通过 API 要花多少钱。
+一天、一个任务、一组任务，以及一个 Agent 连同它的全部帮手，都可以有上限。每个新启动的 Agent 会话默认受 `ceiling` 设置限制——`$20`、`300` 轮、`8` 小时实际工作时间（空闲等待和电脑休眠不计入；可用 `swarm setting list ceiling` 查看）。用到八成时通知负责人；达到上限时会话与正在处理的任务一起暂停，并在**待你处理**里发出通知。用 `swarm agent go NAME --more 2` 可将上限翻倍并继续，或用 `swarm agent close NAME` 结束会话。价格来自各服务商的价目表；缺少价格时，统计里写“未知”，不会去猜。使用订阅账户时，金额表示同样的工作通过 API 要花多少钱。
 
 ## Agent 可以做什么
 

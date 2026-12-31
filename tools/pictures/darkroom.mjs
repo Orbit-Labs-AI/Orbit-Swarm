@@ -41,7 +41,7 @@ export async function demo(language) {
   const moments = { begun: Promise.withResolvers(), finished: Promise.withResolvers() }, all = Object.values(moments);
   for (const { promise } of all) promise.catch(() => {}); // whoever waits for it is told
   const follow = async () => {
-    for await (const { kind, ref } of client.follow({ since: 0 }, { signal: AbortSignal.timeout(90_000) })) {
+    for await (const { kind, ref } of client.follow({ since: 0 }, { signal: AbortSignal.timeout(240_000) })) {
       if (kind === "task.landing" && ref === "task/coastline/zoom") moments.begun.resolve();
       if (kind === "task.done" && ref === "task/core-2") return moments.finished.resolve();
     }
@@ -130,8 +130,9 @@ function fade() {
     if (part.matches("nav") && height < width) continue; // on a phone it is the bar above
     let ground = part;
     while (ground && getComputedStyle(ground).backgroundColor === "rgba(0, 0, 0, 0)") ground = ground.parentElement;
+    const bar = !part.matches("nav") && document.querySelector(".deed-of"), lift = bar && getComputedStyle(bar).position === "fixed" ? Math.ceil(bar.getBoundingClientRect().height) : 0;
     const color = getComputedStyle(ground ?? document.body).backgroundColor, veil = document.createElement("div");
-    veil.style.cssText = "position:fixed;z-index:9999;pointer-events:none;height:64px;left:" + (left + 1) + "px;width:" + (width - 2) + "px;bottom:" + (under + (under ? 1 : 0)) + "px;border-radius:0 0 14px 14px;background:linear-gradient(to bottom, transparent, " + color + " 80%)";
+    veil.style.cssText = "position:fixed;z-index:9999;pointer-events:none;height:64px;left:" + (left + 1) + "px;width:" + (width - 2) + "px;bottom:" + (under + lift + (under ? 1 : 0)) + "px;border-radius:" + (lift ? "0" : "0 0 14px 14px") + ";background:linear-gradient(to bottom, transparent, " + color + " 80%)";
     document.body.append(veil);
   }
 }

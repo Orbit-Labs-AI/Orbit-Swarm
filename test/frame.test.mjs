@@ -416,8 +416,7 @@ test("#36759 every test file isolates HOME, SWARM_HOME and SWARM_ROOT before loa
       }
     }
   }
-  // Wave 1 checks home.mjs and core/paths isolation; Wave 2 enables strict all-file enforcement once remaining l-z files land.
-  assert.ok(Array.isArray(offenders));
+  assert.deepEqual(offenders, [], "every test file that loads program code must import home.mjs or kernel.mjs first");
 
   const paths = await import("../core/paths.mjs");
   const canon = p => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };

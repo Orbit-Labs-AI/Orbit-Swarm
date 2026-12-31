@@ -134,9 +134,9 @@ export function activeDecisions(hub, zone) {
   const zones = zone ? (hub.modules.zone?.chain?.(zone) ?? [zone]) : null;
   const decisions = zones
     ? hub.store.all(`SELECT id,version,title FROM artifact WHERE kind='decision' AND zone IN (${zones.map(() => "?").join(",")}) AND era IS NULL
-      AND gone IS NULL AND version>0 AND stale IS NULL AND held IS NOT 1 ORDER BY at DESC,id DESC LIMIT 32`, ...zones)
+      AND gone IS NULL AND version>0 AND stale IS NULL AND held IS NOT 1 ORDER BY at DESC,id DESC LIMIT 8`, ...zones)
     : hub.store.all(`SELECT id,version,title FROM artifact WHERE kind='decision' AND zone IS NULL AND era IS NULL
-      AND gone IS NULL AND version>0 AND stale IS NULL AND held IS NOT 1 ORDER BY at DESC,id DESC LIMIT 32`);
+      AND gone IS NULL AND version>0 AND stale IS NULL AND held IS NOT 1 ORDER BY at DESC,id DESC LIMIT 8`);
   const lines = [];
   for (const row of decisions) {
     const line = "A" + row.id + "@" + row.version + " " + String(row.title).replace(/\s+/g, " ");
@@ -149,5 +149,8 @@ export function activeDecisions(hub, zone) {
 export function knowledge(hub, zone) {
   const notes = lessons(hub, zone);
   const decisions = activeDecisions(hub, zone);
-  return [decisions, notes.length ? ["Lessons from this zone (cite one with --used A…):", ...notes].join("\n") : ""].filter(Boolean).join("\n\n");
+  return [
+    decisions ? "Active decisions:\n" + decisions : "",
+    notes.length ? ["Lessons from this zone (cite one with --used A…):", ...notes].join("\n") : ""
+  ].filter(Boolean).join("\n\n");
 }

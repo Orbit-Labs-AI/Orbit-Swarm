@@ -1,3 +1,4 @@
+import "./home.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { redact, secretsFor } from "../modules/env/secret.mjs";
@@ -129,4 +130,46 @@ test("W1.1 S54 allow secrets for approved pending-edit trials on on/new checks a
     await assert.rejects(secretsFor(hub, spec, env), /secret/);
     assert.equal(seen, 1);
   }
+});
+
+test("S113 secretsFor verifies canonical definition approval on active checks and rejects tampered allowed digest", async () => {
+  let seen = 0;
+  const row = { id: 4, zone: "work", name: "deploy", version: 1, command: "run tests", read: "check/:exit@1",
+    digest: "check-digest", state: "on", env: "env/:check@1", times: 1, needs: {}, turn: "land" };
+  row.allowed = { digest: hashOf(definition(row)) };
+  const hub = { person: "local", tables: {
+    repo: { get: () => ({ zone: "work", trunk_state: "green", trunk_tip: "commit1" }) },
+    checks: { get: id => id === 4 ? row : null },
+    proof: { get: () => ({ id: 30, kind: "look", zone: "work", about: "check/4", ended: null }) }
+  }, modules: {
+    check: { approved },
+    member: { getSecret: async () => { seen++; return "secret-val"; } }
+  } };
+  const spec = { person: "local", zone: "work", check: 4, version: 1, proof: 30,
+    command: "run tests", digest: "check-digest", repo: "project", commit: "commit1", origin: null };
+  const env = { id: "env/:check@1", secrets: ["API_TOKEN"], net: "none" };
+  assert.deepEqual(await secretsFor(hub, spec, env), { API_TOKEN: "secret-val" });
+  assert.equal(seen, 1);
+  row.allowed = { digest: "sha256:tampered" };
+  await assert.rejects(secretsFor(hub, spec, env), /secret requires the approved command and exact trusted commit/);
+  assert.equal(seen, 1);
+  row.allowed = { digest: hashOf(definition(row)) };
+  row.covers = ["evil/"];
+  await assert.rejects(secretsFor(hub, spec, env), /secret requires the approved command and exact trusted commit/);
+  assert.equal(seen, 1);
+});
+
+test("S113 redact masks RFC 3986 URL punctuation and keeps stdout/stderr chunk tails independent", () => {
+  const value = "sk-live-S113-Secret!/=";
+  const rfc = encodeURIComponent(value).replace(/!/g, "%21");
+  const rfcLower = rfc.replace(/%[A-F0-9]{2}/g, p => p.toLowerCase());
+  const outMask = redact({ API_TOKEN: value });
+  const errMask = redact({ API_TOKEN: value });
+  const out1 = outMask.push(Buffer.from("SPLIT=" + value.slice(0, 10)));
+  const err1 = errMask.push(Buffer.from("ERR=" + value + " " + rfc + " " + rfcLower));
+  const out2 = outMask.push(Buffer.from(value.slice(10) + "\n"));
+  const outAll = Buffer.concat([out1, out2, outMask.end()]).toString();
+  const errAll = Buffer.concat([err1, errMask.end()]).toString();
+  assert.equal(outAll, "SPLIT=«API_TOKEN»\n");
+  assert.equal(errAll, "ERR=«API_TOKEN» «API_TOKEN» «API_TOKEN»");
 });

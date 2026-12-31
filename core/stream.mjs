@@ -112,6 +112,9 @@ export function channel(hub, who, filters = {}) {
 export const SOON = "event: soon\ndata: {}\n\n";
 export function stream(c, response, { since, send, rows = true, translations = false, once = false, line, hello = {}, stop, packet, seen = new Set() } = {}) {
   const { view, hub, who, valid, filters = { zone: [], kind: [], of: [], mine: false } } = c;
+  const self = selfPerson(who);
+  const hiddenReply = e => e.kind?.startsWith("notice.") && e.data?.type === "access-reply" &&
+    !(self && Array.isArray(e.data.to) && e.data.to.includes(self));
   const touched = new Set(seen), translated = new Set(), snapshotRows = new Map();
   const restricted = filters.mine || filters.kind.length > 0 || filters.of.length > 0;
   if (rows && !translations && !restricted && view.rows?.has?.("queue")) {
@@ -238,7 +241,8 @@ export function stream(c, response, { since, send, rows = true, translations = f
             filters.mine && (ref.startsWith("message/") || ref.startsWith("queue/")))) continue;
         const value = view.row(ref, { ...who, owner: c.owner });
         if (!fromEvent && !allowTouched(ref, value)) continue;
-        if (value == null && !seen.has(ref) && (!c.owner || value === undefined)) continue;
+        if (value == null && !seen.has(ref) && (!c.owner || value === undefined ||
+            ref.startsWith("notice/") && hub.tables.notice?.get(Number(ref.slice(7)))?.type === "access-reply")) continue;
         if (value == null && !seen.has(ref)) return reset({ kinds: [ref.split("/")[0]] });
         if (!fromEvent && value != null) {
           const serialized = JSON.stringify(value);
@@ -276,7 +280,9 @@ export function stream(c, response, { since, send, rows = true, translations = f
       seen.delete(e.ref);
       output({ erase: e.ref, seq: c.position() }, "erase");
     }
+    const hiddenRefs = rows && events?.length ? new Set(events.filter(hiddenReply).map(e => e.ref).filter(Boolean)) : null;
     if (rows) for (const ref of refs) {
+      if (hiddenRefs?.has(ref)) continue;
       if (ref.startsWith("translation/")) translated.add(ref);
       else if (!translations) touched.add(ref);
     }

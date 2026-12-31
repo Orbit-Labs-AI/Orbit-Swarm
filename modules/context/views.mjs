@@ -294,15 +294,32 @@ export const reads = {
       const id = "A" + a.id + (key.n ? "@" + key.n : "") + (key.part ? "#" + key.part : "");
       return { kind: "file", id, place: placeOf(a), row: { ...a, word: id } };
     },
-    words: rows => rows.map(v => ["@" + v.n, v.erased ? "erased" : v.cause === "guard" ? v.state + " (guard)" : v.state, v.by, v.why].filter(Boolean).join("  ")).join("\n") || "No versions match.",
+    words: rows => rows.flatMap(v => [
+      ...(v.checks ?? []).map(c => ["@" + v.n, "checked", c.by, c.why].filter(Boolean).join("  ")),
+      ["@" + v.n, v.erased ? "erased" : v.cause === "guard" ? v.state + " (guard)" : v.state, v.by, v.why].filter(Boolean).join("  ")
+    ]).join("\n") || "No versions match.",
     say: "show the versions of an entry", eg: ["swarm file log A12"], right: "see", args: "<what:file>", run(hub, { what, period }, caller) {
     if (isGuest(hub.access?.caller ?? caller)) absent();
     const a = resolve(hub, caller, address(what, caller.zone), { guard: true, period }) ?? absent();
-    if (may(hub, caller, "lead", a.zone))
-      return hub.store.all(`SELECT n,state,cause,base,other,went,kind,v,"by",why,judge,said,at,ended,thin,erased
-        FROM version WHERE entry=? ORDER BY n DESC`, a.id);
-    return hub.store.all(`SELECT n,state,cause,base,other,went,kind,v,"by",why,judge,said,at,ended,thin,erased
-      FROM version WHERE entry=? AND (cause IS NOT 'guard' OR "by"=?) ORDER BY n DESC`, a.id, caller.name);
+    const rows = may(hub, caller, "lead", a.zone)
+      ? hub.store.all(`SELECT n,state,cause,base,other,went,kind,v,"by",why,judge,said,at,ended,thin,erased
+          FROM version WHERE entry=? ORDER BY n DESC`, a.id)
+      : hub.store.all(`SELECT n,state,cause,base,other,went,kind,v,"by",why,judge,said,at,ended,thin,erased
+          FROM version WHERE entry=? AND (cause IS NOT 'guard' OR "by"=?) ORDER BY n DESC`, a.id, caller.name);
+    const checks = hub.store.all(`SELECT actor AS "by", why, at, after FROM file_action
+      WHERE entry=? AND kind='checked' AND why IS NOT NULL ORDER BY at DESC, id DESC`, a.id);
+    if (checks.length && rows.length) {
+      const byNum = new Map(rows.map(v => [v.n, v]));
+      for (const c of checks) {
+        const pinned = /@(\d+)$/.exec(c.after ?? "");
+        const target = (pinned && byNum.get(Number(pinned[1])))
+          ?? rows.find(v => v.state === "head" && v.at <= c.at)
+          ?? rows.find(v => v.state === "head")
+          ?? rows[0];
+        if (target) (target.checks ??= []).push({ by: c.by, why: c.why, at: c.at });
+      }
+    }
+    return rows;
   } },
   shelves: { command: "vault.list",
     words: rows => rows.map(r => r.kind + "  " + r.n + " entries  " + r.bytes + " bytes").join("\n") || "No entries in this vault.",

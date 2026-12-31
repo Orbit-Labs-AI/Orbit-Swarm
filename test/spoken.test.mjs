@@ -1,3 +1,4 @@
+import "./home.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -55,6 +56,12 @@ test("every kind of event says something, in both languages, and what is missing
   assert.equal(said("context.changed", { by: "ada", data: { title: "Plan", version: 1, new: true } }), "ada added “Plan” to the library.");
   assert.equal(said("context.changed", { by: "ada" }), "ada updated a file in the library.");
   assert.equal(said("halt.on", { by: "user", data: { scope: "*", why: "too expensive" } }), "user stopped the whole swarm: too expensive.");
+  assert.equal(said("session.ceiling", { ref: "session/ada", data: { who: "ada", share: 0.85 } }), "ada has used 85% of its budget ceiling.");
+  assert.equal(said("session.ceiling", { ref: "session/ada", data: { who: "ada" } }), "ada has nearly reached its budget ceiling.");
+  assert.equal(said("session.ceiling", { ref: "session/ada", data: { who: "ada", share: 1.06, held: true } }), "ada has reached its budget ceiling.");
+  assert.equal(t("{who} has used {percent}% of its budget ceiling.", { who: "ada", percent: 85 }), "ada 的会话预算已用 85%。");
+  assert.equal(t("{who} has nearly reached its budget ceiling.", { who: "ada" }), "ada 的会话预算快用完了。");
+  assert.equal(t("{who} has reached its budget ceiling.", { who: "ada" }), "ada 已达到会话预算上限。");
   assert.equal(said("hub.unknown"), undefined);
   assert.equal(filled("{who} sent a message to {other}: {what}.", { who: "ada", other: "ben", what: "" }), "{who} sent a message to {other}.");
   assert.equal(filled("Half within {time}, the slowest after {most}.", { time: "" }), undefined);

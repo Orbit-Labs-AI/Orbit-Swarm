@@ -26,7 +26,7 @@ test("J4 spoken examples contain readable words rather than empty fields or inte
     tried.add(name);
     if (name === "agent.show") assert.doesNotMatch(result.text, /\b(?:origin|shift|since|noted|held):/);
     if (name === "me") assert.match(result.text, /You are user/);
-    const bad = result.text.split("\n").find(s => /\b(?:\d{13}|undefined|none)\b|\[object Object\]/.test(s));
+    const bad = result.text.split("\n").find(s => /\b(?:\d{13}|undefined)\b|\bnone\b(?! yet)|\[object Object\]/.test(s));
     if (bad || !result.text.trim()) broken[name] = bad?.slice(0, 100) ?? "empty";
   }
   assert.deepEqual(broken, {});

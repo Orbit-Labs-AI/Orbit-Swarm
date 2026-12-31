@@ -223,6 +223,9 @@ test("S1-09(1) help and nativeHelp render localized Chinese when lang=zh while p
   assert.throws(() => help(table, ["nonexistent"], { lang: "zh" }), /没有命令 nonexistent/);
   assert.match(nativeHelp("codex", "zh"), /原生交互界面/);
   assert.match(zhError({ pattern: "there is no task {id}", values: { id: "T99" }, say: "there is no task T99" }), /没有任务 T99/);
+  assert.equal(zhError({ pattern: "there is no halt #{n}", values: { n: 999999 }, say: "there is no halt #999999" }), "没有编号为 #999999 的暂停。");
+  assert.equal(zhError({ say: "there is no task type task/no-such-type-zzz (swarm type list --board task)" }), "没有任务类型 task/no-such-type-zzz（运行 swarm type list --board task 查看）。");
+  assert.equal(zhError({ say: "there is no notice type notice/bogus-type-xyz (swarm type list --board notice)" }), "没有通知类型 notice/bogus-type-xyz（运行 swarm type list --board notice 查看）。");
   assert.match(zhError({ say: "unknown command: swarm help" }), /未知命令/);
   assert.match(zhError({ say: "The hub was stopped. Start it with swarm up." }), /调度服务已停止/);
 

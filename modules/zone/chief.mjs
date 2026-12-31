@@ -57,9 +57,6 @@ export function escalateLeaderless(hub, zone, { kind = "leaderless", title, why 
   const boundary = limits(hub, zone).isolatedBy, id = (boundary ?? "*") + ":" + kind;
   const hadLead = everHadLead(hub, null);
   const chiefEvent = kind.startsWith("chief-");
-  if (!boundary && !chiefEvent && !hadLead) {
-    return { id, coalesced: false, count: 0, boundary, skipped: true };
-  }
   const zh = hub.setting("userLanguage") === "zh";
   const zTitle = (zone && hub.tables.zone.get(zone)?.title) || zone || "";
   if (!title) {
@@ -67,6 +64,10 @@ export function escalateLeaderless(hub, zone, { kind = "leaderless", title, why 
       title = zh ? `隔离分区 ${boundary} 当前没有活跃协调员` : `Isolated zone ${boundary} has no active coordinator`;
     } else if (chiefEvent && !hadLead && zTitle) {
       title = zh ? `分区“${zTitle}”的协调员已不在岗` : `Coordinator for ${zTitle} is no longer active`;
+    } else if (!hadLead) {
+      title = zh
+        ? (zTitle ? `分区“${zTitle}”当前没有活跃协调员或总管` : "当前没有活跃总管")
+        : (zTitle ? `Zone ${zTitle} has no active coordinator or lead` : "Swarm has no active lead");
     } else {
       title = zh ? "总管已不在岗" : "The lead is no longer active";
     }
@@ -79,9 +80,13 @@ export function escalateLeaderless(hub, zone, { kind = "leaderless", title, why 
       ? (zh
         ? `其余工作会照常推进。你可以执行 swarm agent start --zone ${zone} --role coord 启动新的协调员，也可以不处理，让它继续运行。`
         : `Work continues on its own. Start a coordinator with swarm agent start --zone ${zone} --role coord, or let it be.`)
-      : (zh
-        ? "其余工作会照常推进。你可以执行 swarm agent start --role lead 启动新的总管，也可以不处理，让它继续运行。"
-        : "Work continues on its own. Start a new lead with swarm agent start --role lead, or let it be.");
+      : !hadLead
+        ? (zh
+          ? "其余工作会照常推进。你可以执行 swarm agent start --role lead 启动总管，也可以不处理，让它继续运行。"
+          : "Work continues on its own. Start a lead with swarm agent start --role lead, or let it be.")
+        : (zh
+          ? "其余工作会照常推进。你可以执行 swarm agent start --role lead 启动新的总管，也可以不处理，让它继续运行。"
+          : "Work continues on its own. Start a new lead with swarm agent start --role lead, or let it be.");
   const target = boundary || zone || null;
   const notice = hub.modules.human.raise(hub, { type: "news", form: "read", source: "leaderless/" + (boundary ?? "*"),
     zone: target, cause: id, title, why: guidance, ...(why && { detail: why }) });

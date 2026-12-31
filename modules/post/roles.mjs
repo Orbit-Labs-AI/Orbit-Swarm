@@ -90,9 +90,9 @@ export function rightFromPosts(rows, zone, { tree = new Map(), roleLevel = role 
   return levelAt(reach(rows, tree, roleLevel, now, boundary), zone, tree);
 }
 
-export function postReach(hub, who, { now = hub.now(), tree = hub } = {}) {
+export function postReach(hub, who, { now = hub.now(), tree = hub, allowEnded = false } = {}) {
   const name = who.name ?? who, session = hub.tables.session.get(name);
-  const rows = !session || session.ended != null ? [] :
+  const rows = !session || (!allowEnded && session.ended != null) ? [] :
     hub.store.all("SELECT zone,role,state,chiefRole,until FROM post WHERE session=? AND state='held'", name);
   const req = session ? activeRootPlan(hub, session) : null;
   return reach(rows, tree, role => roleLevel(hub, role), now, session?.boundary || undefined, {

@@ -347,13 +347,24 @@ function mergeChecks(base, extra) {
 }
 
 function readOnlySetting(options, defaults) {
-  let db = null, opened = false;
+  let db = null, opened = false, tmp = null;
   const openDb = () => {
     if (opened) return db;
     opened = true;
     const file = options.dbFile ?? path.join(options.stateDir ?? STATE, "board.db");
     if (!fs.existsSync(file)) return null;
-    try { db = new DatabaseSync(file, { readOnly: true }); } catch { db = null; }
+    try {
+      const wal = file + "-wal";
+      const walSize = fs.statSync(wal, { throwIfNoEntry: false })?.size ?? 0;
+      let target = pathToFileURL(file).href + "?mode=ro&immutable=1";
+      if (walSize > 0) {
+        tmp = fs.mkdtempSync(path.join(os.tmpdir(), "swarm-doc-"));
+        target = path.join(tmp, path.basename(file));
+        fs.copyFileSync(file, target);
+        fs.copyFileSync(wal, target + "-wal");
+      }
+      db = new DatabaseSync(target, { readOnly: true, timeout: 0 });
+    } catch { db = null; }
     return db;
   };
   const setting = name => {
@@ -373,7 +384,7 @@ function readOnlySetting(options, defaults) {
     }
     return defaults.get(name);
   };
-  const close = () => { try { db?.close(); } catch { /* ignore */ } db = null; };
+  const close = () => { try { db?.close(); } catch { /* ignore */ } db = null; if (tmp) { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} tmp = null; } };
   return { setting, close };
 }
 

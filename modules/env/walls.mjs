@@ -122,8 +122,8 @@ export async function probeLinuxWall({ bwrap = "bwrap", systemdRun = "systemd-ru
     await exec(bwrap, ["--version"], { timeout: 2000, env: probeEnv });
   } catch (err) {
     result = err.code === "ENOENT"
-      ? { ok: false, why: "no bubblewrap (bwrap) on this machine; install bubblewrap or use a container environment" }
-      : { ok: false, why: "bubblewrap (bwrap) failed: " + (err.stderr?.trim().split("\n")[0] || err.message) };
+      ? { ok: false, code: "bwrap", why: "no bubblewrap (bwrap) on this machine; install bubblewrap or use a container environment" }
+      : { ok: false, code: "bwrap", why: "bubblewrap (bwrap) failed: " + (err.stderr?.trim().split("\n")[0] || err.message) };
     linuxProbeCache.set(key, result);
     return result;
   }
@@ -142,17 +142,48 @@ export async function probeLinuxWall({ bwrap = "bwrap", systemdRun = "systemd-ru
     await exec(systemdRun, probeArgs, { timeout: 3000, env: probeEnv });
     result = { ok: true };
   } catch (err) {
-    const detail = (err.stderr || err.message || "").trim().split("\n")[0];
+    const lines = (err.stderr || err.message || "").trim().split("\n").map(l => l.trim()).filter(Boolean);
+    const bwrapLine = lines.find(l => /RTM_NEWADDR|uid map|unshare|Operation not permitted|Permission denied|userns|bwrap:/i.test(l));
+    const detail = bwrapLine ?? lines[0] ?? "";
     if (err.code === "ENOENT") {
-      result = { ok: false, why: "systemd-run is unavailable on this machine; Linux isolation requires systemd user scopes or a container environment" };
-    } else if (/RTM_NEWADDR|uid map|unshare|Operation not permitted|Permission denied|userns|bwrap:/i.test(detail)) {
-      result = { ok: false, why: "bubblewrap cannot create an isolated namespace (" + detail + "); allow /usr/bin/bwrap userns (e.g. AppArmor profile on Ubuntu 24.04+) or use a container environment" };
+      result = { ok: false, code: "systemd", why: "systemd-run is unavailable on this machine; Linux isolation requires systemd user scopes or a container environment" };
+    } else if (bwrapLine) {
+      result = { ok: false, code: "apparmor", why: "bubblewrap cannot create an isolated namespace (" + detail + "); allow /usr/bin/bwrap userns (e.g. AppArmor profile on Ubuntu 24.04+) or use a container environment" };
     } else {
-      result = { ok: false, why: "systemd user scope with cgroup v2 delegation (cpu, memory, pids) is unavailable" + (detail ? ": " + detail : "") };
+      result = { ok: false, code: "systemd", why: "systemd user scope with cgroup v2 delegation (cpu, memory, pids) is unavailable" + (detail ? ": " + detail : "") };
     }
   }
   linuxProbeCache.set(key, result);
   return result;
+}
+
+const APPARMOR_BWRAP_PROFILE = [
+  "  sudo tee /etc/apparmor.d/bwrap > /dev/null <<'END'",
+  "  abi <abi/4.0>,",
+  "  include <tunables/global>",
+  "  profile bwrap /usr/bin/bwrap flags=(unconfined) {",
+  "    userns,",
+  "    include if exists <local/bwrap>",
+  "  }",
+  "  END",
+  "  sudo systemctl reload apparmor"
+].join("\n");
+
+export function linuxWallHint(probe, lang = "en") {
+  const why = probe?.why ?? "Linux isolation is unavailable";
+  const zh = lang === "zh";
+  const apparmor = probe?.code === "apparmor" || /userns|apparmor|uid map|unshare|RTM_NEWADDR|Operation not permitted|Permission denied|bwrap:/i.test(why);
+  if (apparmor) {
+    return zh
+      ? "Linux 隔离不可用：" + why + "\n在 Ubuntu 24.04+ 上，请为 /usr/bin/bwrap 添加 AppArmor 配置以放行 userns：\n" + APPARMOR_BWRAP_PROFILE
+      : "Linux isolation unavailable: " + why + "\nOn Ubuntu 24.04+, allow /usr/bin/bwrap user namespaces in AppArmor:\n" + APPARMOR_BWRAP_PROFILE;
+  }
+  if (probe?.code === "bwrap" || /no bubblewrap/i.test(why)) {
+    return zh
+      ? "Linux 隔离不可用：" + why + "\n安装 bubblewrap：sudo apt install bubblewrap"
+      : "Linux isolation unavailable: " + why + "\nInstall bubblewrap: sudo apt install bubblewrap";
+  }
+  return zh ? "Linux 隔离不可用：" + why : "Linux isolation unavailable: " + why;
 }
 
 const LINUX_UNSET = ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY",

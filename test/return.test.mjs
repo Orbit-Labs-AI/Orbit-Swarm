@@ -1,3 +1,4 @@
+import "./home.mjs";
 import { attach } from "../core/guard.mjs";
 import { builtIn } from "../core/guard-rules.mjs";
 import { PassThrough } from "node:stream";

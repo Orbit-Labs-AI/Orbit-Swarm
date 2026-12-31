@@ -12,7 +12,10 @@ learn({
 const shapes = new Map();
 /** The values with which the sentence KNOWN and its {names} make TEXT, if they do. */
 export function valuesIn(known, text) {
-  if (!shapes.has(known)) shapes.set(known, new RegExp("^" + known.split(/\{(\w+)\}/).map((part, i) => i % 2 ? `(?<${part}>.+?)` : part.replace(/[.*+?^$()|[\]\\]/g, "\\$&")).join("") + "$", "s"));
+  if (!shapes.has(known)) {
+    const seen = new Set();
+    shapes.set(known, new RegExp("^" + known.split(/\{(\w+)\}/).map((part, i) => i % 2 ? (seen.has(part) ? `\\k<${part}>` : (seen.add(part), `(?<${part}>.+?)`)) : part.replace(/[.*+?^$()|[\]\\]/g, "\\$&")).join("") + "$", "s"));
+  }
   const { groups } = shapes.get(known).exec(text) ?? {};
   return groups && { ...groups };
 }

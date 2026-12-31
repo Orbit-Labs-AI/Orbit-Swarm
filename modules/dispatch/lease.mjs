@@ -58,13 +58,13 @@ function terms(node, raw) {
     private: !!r.private, session: r.session, parent: r.parent, trace: r.trace, epoch: r.epoch ?? [1, 1] };
 }
 
-function supply(hub) {
+function supply(hub, { waking = false } = {}) {
   const rows = hub.tables.resource.all("WHERE node = ?", local(hub)).map(r => hub.modules.resource.effective(hub, r));
   const available = {}, maximum = {};
   for (const row of rows) {
     const { most, free } = capacityOf(row);
     if (row.kind === "account") {
-      const cap = account(row, hub.now(), { what: "lead" });
+      const cap = account(row, hub.now(), { what: "lead", waking });
       free.jobs = Math.min(free.jobs, cap.places);
       if (row.same) available["pool/" + row.same] = { jobs: cap.places };
       if (row.providerGate) available[row.providerGate.pool] = { jobs: row.providerGate.jobs };
@@ -83,7 +83,7 @@ export function personUsingUntil(hub, row, now = hub.now(), excludeId = "") {
   return recent != null ? recent + minute : null;
 }
 
-function invalid(hub, lease, { rows, maximum }, now) {
+function invalid(hub, lease, { rows, maximum }, now, { waking = false } = {}) {
   const { request, node, person } = lease;
   if (request.on && ![request.on].flat().includes(node)) return "no such machine";
   if (lease.share && loan.ended(hub, lease)) return "share ended";
@@ -97,7 +97,7 @@ function invalid(hub, lease, { rows, maximum }, now) {
     if (row.state !== "ready") return id + " is " + row.state;
     if (row.kind === "account") {
       const allowance = account(row, now, { priority: request.priority, what: request.what,
-        headStart: hub.setting("headStart"), keepBack: hub.setting("keepBack") });
+        headStart: hub.setting("headStart"), keepBack: hub.setting("keepBack"), waking });
       if (allowance.places < lease.takes[id].jobs) return "the account is not available";
     }
     if (row.kind === "machine") {
@@ -139,12 +139,36 @@ function finish(hub, row, why, used) {
 }
 
 export function releaseClosed(hub, lease) {
-  if (!lease.session || lease.request.remote || lease.run != null || lease.state !== "held") return;
+  if (!lease.session || lease.request.remote || lease.run != null || !["held", "waits"].includes(lease.state)) return;
   const s = hub.tables.session.get(lease.session);
   if (s?.ended == null || s.origin !== "hub" || s.machine !== lease.node) return;
-  const shift = hub.store.get("SELECT ended,released FROM shift WHERE session=? AND lease=? ORDER BY n DESC LIMIT 1", s.name, lease.id);
-  if (shift ? shift.ended == null || shift.released == null : s.shift) return;
-  finish(hub, lease, "session closed", lease.used);
+  if (lease.state === "held") {
+    const shift = hub.store.get("SELECT ended,released FROM shift WHERE session=? AND lease=? ORDER BY n DESC LIMIT 1", s.name, lease.id);
+    if (shift ? shift.ended == null || shift.released == null : s.shift) return;
+  }
+  finish(hub, lease, "session closed", settle(hub, lease, lease.used));
+}
+
+export function cancelWaiting(hub, session, why = "session closed") {
+  return hub.tx(() => {
+    const rows = hub.tables.lease.all("WHERE node=? AND session=? AND state='waits' AND ended IS NULL AND run IS NULL", local(hub), session);
+    let ended = 0;
+    for (const row of rows) {
+      if (row.request?.remote) continue;
+      finish(hub, row, why, settle(hub, row));
+      ended++;
+    }
+    if (ended) reconsider(hub);
+    return ended;
+  });
+}
+
+export function dropLocalWait(hub, lease, why = "hub restarted") {
+  if (lease.state !== "waits" || lease.ended != null) return false;
+  if (lease.request?.remote || (lease.trace && lease.trace !== lease.node)) return false;
+  if (waiting(hub).has(lease.id)) return false;
+  finish(hub, lease, why, settle(hub, lease));
+  return true;
 }
 
 function slot(hub, row) {
@@ -266,7 +290,10 @@ export function reconsider(hub) {
         const next = now + 15_000;
         hub.tables.resource.set(id, { width: { ...entry.width, next } });
         room.capacity[id + ":jobs"] = 0;
-        hub.at("lease.reset/" + id, next, () => hub.tx(() => reconsider(hub)));
+        hub.at("lease.reset/" + id, next, () => hub.tx(() => {
+          reconsider(hub);
+          hub.emit("resource.free", { ref: "resource/" + entry.node, by: "hub" });
+        }));
       }
     }
     loan.update(hub, row, -1);
@@ -352,12 +379,12 @@ export function wake(hub, id) {
   return hub.tx(() => {
     const row = hub.tables.lease.get(id);
     if (row?.state !== "held" || row.why !== "rest") return false;
-    const room = supply(hub), now = hub.now();
+    const room = supply(hub, { waking: true }), now = hub.now();
     if (row.request.cores) row.takes[row.node].cores = row.request.cores;
     for (const [key, taken] of Object.entries(row.takes)) {
       if (room.rows.get(key)?.kind === "account") taken.jobs = row.request.jobs;
     }
-    if (invalid(hub, row, room, now)) return false;
+    if (invalid(hub, row, room, now, { waking: true })) return false;
     const others = active(hub).filter(r => r.id !== id);
     const waits = others.filter(r => r.state === "waits").map(r => slot(hub, r));
     const runs = others.filter(r => r.state !== "waits").map(r => slot(hub, r));

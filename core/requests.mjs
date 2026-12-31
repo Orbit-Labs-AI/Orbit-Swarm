@@ -209,7 +209,7 @@ function resultOf(hub, who, fn, args, body, result, notes, res, valid) {
       if (fn.kind === "verb" && !body.dry) value.after = c.receipt();
     }
   }
-  const lang = language(hub, form.lang), zh = form.lang === "zh";
+  const lang = language(hub, form.lang), zh = lang === "zh";
   if (body.dry) {
     if (who.unscreened) notes.push(zh ? "提交时将执行安全筛查" : "guard screening runs on submission");
     if (object(value)) {
@@ -293,11 +293,15 @@ export function delivery(hub, who, res, valid = reading(hub, who)) {
 
 async function execute(hub, who, fn, given, form) {
   const actor = form?.lang ? { ...who, lang: form.lang } : who;
-  if (fn.kind === "read") return withWords(form, () => read(hub, fn.read, given.args,
-    form?.doNotTrack ? { ...actor, doNotTrack: true } : actor));
-  if (given.dry && canTransact(hub.verbs.get(fn.name)))
-    return hub.dispatch(() => hub.commit(() => atomic(hub, fn.name, given, actor), { dry: true }));
-  return withWords(form, () => hub.do(fn.name, given, fn.secret ? local : { ...actor, json: form?.as !== "words" }));
+  try {
+    if (fn.kind === "read") return await withWords(form, () => read(hub, fn.read, given.args,
+      form?.doNotTrack ? { ...actor, doNotTrack: true } : actor));
+    if (given.dry && canTransact(hub.verbs.get(fn.name)))
+      return await hub.dispatch(() => hub.commit(() => atomic(hub, fn.name, given, actor), { dry: true }));
+    return await withWords(form, () => hub.do(fn.name, given, fn.secret ? local : { ...actor, json: form?.as !== "words" }));
+  } finally {
+    if (actor !== who && actor.unscreened) who.unscreened = true;
+  }
 }
 
 export async function onLine(hub, who, kind, descriptor, body, res, beforeDelivery, valid) {
@@ -704,14 +708,14 @@ export function routes(hub, security) {
       if (res.writableEnded && error.status === 403) return;
       if (res.headersSent || res.destroyed) return res.destroy();
       const answer = errorBody(error, requestLang);
-      if (answer.status === 500 && !isProblem(error)) hub.fault("serving a request", error);
+      if (answer.status === 500 && !isProblem(error) && !hub.closing) hub.fault("serving a request", error);
       if (observation && ["unknown", "usage", "content"].includes(answer.error)) {
         hub.modules.surface.observe(hub, who, { ...observation, code: answer.error });
       }
       if (answer.status === 404 && !commandRoute) return missing(res);
       if (answer.offset !== undefined) res.setHeader("Upload-Offset", answer.offset);
       if (answer.wait !== undefined) res.setHeader("Retry-After", Math.ceil(answer.wait / 1000));
-      if (!send || answer.status === 403) return json(res, answer.status, answer);
+      if (!send || answer.status === 403 || answer.status === 503) return json(res, answer.status, answer);
       try { await json(res, answer.status, answer, send); }
       catch { res.destroy(); }
     }

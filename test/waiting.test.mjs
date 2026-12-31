@@ -1,3 +1,4 @@
+import "./home.mjs";
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { speak, wordsIn } from "./browser.mjs";
@@ -43,6 +44,100 @@ test("S65 a new installation offers sign-in in the reader's language", () => {
   assert.doesNotMatch(waitsOf(TASK).says, /[.。]$/, "whoever shows it as a sentence sets the stop, once");
   state.queue = [{ task: TASK.id, why: "Earlier usage is unpriced. Set its rate with swarm price set example-new.", code: "price" }];
   assert.match(waitsOf(TASK).says, /补充单价/);
+  assert.match(waitsOf(TASK).help.props.href, /show=limits$/);
+});
+test("S65 budget/price/dayBudget=0/ceiling/machine waits localize cleanly in EN and ZH with matching help links", () => {
+  const check = (task, why, code, { en, zh, href }) => {
+    state.queue = why || code ? [{ task: task.id, why, code }] : [];
+    speak("en");
+    const e = waitsOf(task);
+    assert.ok(e, "expected wait in EN for " + (why || code));
+    assert.match(e.says, en);
+    if (href) assert.match(e.help.props.href, href);
+    speak("zh");
+    const z = waitsOf(task);
+    assert.ok(z, "expected wait in ZH for " + (why || code));
+    assert.match(z.says, zh);
+    if (href) assert.match(z.help.props.href, href);
+    return { e, z };
+  };
+
+  // for: "price" (both unpriced earlier usage and unpriced model)
+  check(TASK, "No price is recorded for claude-sonnet. Set its rate with swarm price set claude-sonnet.", "price", {
+    en: /^No price is recorded for claude-sonnet\. Set its rate with swarm price set claude-sonnet$/,
+    zh: /^未记录 claude-sonnet 的单价，请用 swarm price set claude-sonnet 补充单价$/,
+    href: /show=limits$/
+  });
+  check(TASK, "Earlier usage is unpriced. Set its rate with swarm price set.", "price", {
+    en: /^Earlier usage is unpriced\. Set its rate with swarm price set$/,
+    zh: /^先前的调用缺少价格，请用 swarm price set 补充单价$/,
+    href: /show=limits$/
+  });
+
+  // dayBudget = 0 (board & personal, dollars & tokens)
+  verbs.set("set", { name: "set", kind: "verb", right: "admin", args: [{ name: "name" }, { name: "value" }] });
+  for (const [why, zh] of [
+    ["the day's budget is $0; raise it with swarm set dayBudget '$20'", /每日预算为 \$0.*swarm set dayBudget '\$20'/],
+    ["the day's budget is 0 tokens; raise it with swarm set dayBudget '5M tokens'", /每日预算为 0 Token.*swarm set dayBudget '5M tokens'/],
+    ["the day's budget is $0; raise it with swarm member budget '$20'", /每日预算为 \$0.*swarm member budget '\$20'/],
+    ["the day's budget is 0 tokens; raise it with swarm member budget '5M tokens'", /每日预算为 0 Token.*swarm member budget '5M tokens'/],
+  ]) {
+    const { e, z } = check(TASK, why, "day", { en: /day's budget is (?:\$0|0 tokens)/, zh });
+    assert.match(wordsIn(e.help), /Raise the day's budget/);
+    assert.match(wordsIn(z.help), /提高每日预算/);
+  }
+  verbs.clear();
+
+  // lacks: "ceiling" on a held task (both with full waits string and fallback without waits)
+  const heldWithOwner = {
+    ...TASK, state: "held", owner: "worker-ceil", lacks: "ceiling",
+    waits: "worker-ceil reached its session ceiling ($20.00 / $20, 8.5 / 8 h, 300 / 300 turns); run swarm agent go worker-ceil --more 2 to continue"
+  };
+  const ceilFull = check(heldWithOwner, undefined, undefined, {
+    en: /worker-ceil reached its session ceiling \(\$20\.00 \/ \$20, 8\.5 \/ 8 h, 300 \/ 300 turns\)/i,
+    zh: /^会话 worker-ceil 已达上限（\$20\.00 \/ \$20、8\.5 \/ 8 小时、300 \/ 300 轮）；可运行 swarm agent go worker-ceil --more 2 提高上限并继续$/,
+    href: /open=session%2Fworker-ceil/
+  });
+  assert.match(wordsIn(ceilFull.e.help), /See the session/);
+  assert.match(wordsIn(ceilFull.z.help), /查看会话/);
+
+  const heldFallback = { ...TASK, state: "held", lacks: "ceiling", waits: null };
+  check(heldFallback, undefined, undefined, {
+    en: /^Its session reached its ceiling$/,
+    zh: /^所在会话已达上限$/,
+    href: /#\/team$/
+  });
+
+  // machine waits: "this machine takes no new work", "battery is low", "a person is using the machine", "only one core on battery"
+  check(TASK, "this machine takes no new work", undefined, {
+    en: /^This machine takes no new work$/,
+    zh: /^这台机器暂不承接新工作$/,
+    href: /show=machines$/
+  });
+  check(TASK, "this machine takes no new work", "place", {
+    en: /^This machine takes no new work$/,
+    zh: /^这台机器暂不承接新工作$/,
+    href: /show=machines$/
+  });
+  const batt = reason(claim({}), [{ ...OFFER, battery: true }]);
+  assert.equal(batt.for, "battery");
+  check(TASK, batt.say, batt.for, {
+    en: /^Battery is low$/,
+    zh: /^电量较低$/,
+    href: /show=machines$/
+  });
+  const busy = reason(claim({}), [{ ...OFFER, there: true }]);
+  assert.equal(busy.for, "there");
+  check(TASK, busy.say, busy.for, {
+    en: /^A person is using the machine$/,
+    zh: /^有人正在使用这台机器$/,
+    href: /show=machines$/
+  });
+  check(TASK, "only one core on battery", undefined, {
+    en: /^Only one core on battery$/,
+    zh: /^电池供电时仅分配 1 核$/,
+    href: /show=machines$/
+  });
 });
 test("S65 a machine that is away is called as everywhere; what the day allows is raised there, by whoever may change the settings", () => {
   const { say, for: code } = reason(claim({}), [{ ...OFFER, machine: "here", away: true }]), at = (language, why, code) => { speak(language); state.queue = [{ task: "core-1", why, code }]; return waitsOf(TASK); };

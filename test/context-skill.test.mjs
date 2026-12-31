@@ -51,7 +51,8 @@ test("E4 the person can review an agent's skill, not another agent of the same p
   const guide = name => "---\nname: " + name + "\ndescription: Try it\n---\n# Try";
   const skill = await write(h, { path: "core:/kit/skill/plain/SKILL.md", text: guide("plain") }, ada);
   const ref = "A" + skill.id + "@1";
-  for (const agent of [ada, cora]) await assert.rejects(accept(h, ref, "checked", agent), /no file/);
+  await assert.rejects(accept(h, ref, "checked", ada), err => err.code === "right" && err.status === 403 && /yourself/.test(err.message));
+  await assert.rejects(accept(h, ref, "checked", cora), err => err.code === "right" && err.status === 403 && /same person/.test(err.message));
   await accept(h, ref, "tried the example", local);
   assert.ok(of(h, ada).skills.some(s => s.slot === "skill/plain"));
 

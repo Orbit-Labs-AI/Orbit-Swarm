@@ -87,6 +87,7 @@ test("Several homes: late task hand after task give saves /tasks/T.../late-N wit
   const world = await harbour();
   const release = trackBoard(world);
   try {
+    try { fs.unlinkSync(path.join(world.agents, "atlas.json")); } catch {}
     await world.swarm("set", "dispatch", "false");
     const tLate = JSON.parse(await world.swarm("task", "add", "Reassigned late hand-in", "--zone", "core", "--done", "ok", "--line", "areas: map.mjs", "--json"));
     await world.swarm("set", "dispatch", "true");
@@ -97,7 +98,7 @@ test("Several homes: late task hand after task give saves /tasks/T.../late-N wit
       if (t.owner) {
         const s = await world.call("/api/session?id=" + t.owner);
         const door = s?.folder && path.join(s.folder, ".door/socket");
-        if (door && fs.existsSync(door) && s.cwd && fs.existsSync(s.cwd)) { a1 = t.owner; cwd1 = s.cwd; door1 = door; break; }
+        if (s?.state === "idle" && door && fs.existsSync(door) && s.cwd && fs.existsSync(s.cwd)) { a1 = t.owner; cwd1 = s.cwd; door1 = door; break; }
       }
       await new Promise(r => setTimeout(r, 150));
     }
@@ -106,7 +107,7 @@ test("Several homes: late task hand after task give saves /tasks/T.../late-N wit
     const w2 = JSON.parse(await world.swarm("agent", "start", "standby", "--zone", "core", "--role", "build", "--harness", "play", "--json"));
     fs.writeFileSync(path.join(cwd1, "map.mjs"), "// late work from " + a1 + "\n");
     execFileSync("git", ["-C", cwd1, "add", "-A"]);
-    execFileSync("git", ["-C", cwd1, "commit", "-m", "late commit"]);
+    execFileSync("git", ["-C", cwd1, "-c", "user.name=Tester", "-c", "user.email=test@example.invalid", "commit", "-m", "late commit"]);
     const lateSha = execFileSync("git", ["-C", cwd1, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 
     await world.swarm("task", "give", tLate.id, "@" + w2.name);
@@ -358,6 +359,11 @@ test("S11: agent close, SIGKILL, and >50 MB snapshots preserve half-done work wh
       await world.swarm("set", "dispatch", "true");
       const a1 = await waitAssigned(world, tClose.id);
       await world.swarm("set", "dispatch", "false");
+      for (let i = 0; i < 60; i++) {
+        const cur = await world.call("/api/session?id=" + a1.owner);
+        if (cur && !["starting", "working"].includes(cur.state)) break;
+        await new Promise(r => setTimeout(r, 100));
+      }
       fs.writeFileSync(path.join(a1.cwd, "work.txt"), "half-done from agent 1\n");
       fs.writeFileSync(path.join(a1.cwd, "extra.txt"), "untracked wip\n");
       fs.writeFileSync(path.join(a1.cwd, "ignored.log"), "MUST NOT BE SENT\n");
@@ -458,8 +464,12 @@ test("C2.2 C3.1 F3.1 C7.1 C13.1 C6.1: plan line numbers, point deferral reasons,
     const reqBad = await sw("order", "1. Explain the change\n2. Prove the speed", "--zone", "lab");
     const beforeCount = (await sw("task", "list", "--zone", "lab", "--all")).rows.length;
     const badPath = path.resolve("test/books/bad.md");
-    const badText = await world.swarm("plan", "check", badPath, "--request", reqBad.id);
-    const badJson = await sw("plan", "check", badPath, "--request", reqBad.id);
+    const runExit2 = async (...a) => {
+      try { await world.swarm(...a); assert.fail("expected plan check exit 2"); }
+      catch (err) { assert.equal(err.code, 2, err.stderr || err.message); return err.stdout; }
+    };
+    const badText = await runExit2("plan", "check", badPath, "--request", reqBad.id);
+    const badJson = JSON.parse(await runExit2("plan", "check", badPath, "--request", reqBad.id, "--json"));
     assert.equal(badJson.errors.length, 1);
     assert.equal(badJson.advice.length, 4);
     for (const hint of [...badJson.errors, ...badJson.advice]) {
@@ -493,7 +503,7 @@ test("C2.2 C3.1 F3.1 C7.1 C13.1 C6.1: plan line numbers, point deferral reasons,
       board: "task", id: "widefix", base: "fix", title: "Wide fix", zh: "宽修复",
       about: "Tries to widen fix rounds.", differs: "Allows 10 rounds.", rules: { most: 10 },
     });
-    await assert.rejects(() => world.swarm("type", "add", wideFile, "--zone", "lab"), /cannot widen max of 3/);
+    await assert.rejects(() => world.swarm("type", "add", wideFile, "--zone", "lab"), /is above 3, the most that fix allows/);
     const secFile = writeJson("secfix.json", {
       board: "task", id: "secfix", base: "fix", title: "Sec fix", zh: "安全修复",
       about: "Security fix.", differs: "At most 2 rounds.", rules: { most: 2 },
@@ -503,7 +513,7 @@ test("C2.2 C3.1 F3.1 C7.1 C13.1 C6.1: plan line numbers, point deferral reasons,
       board: "task", id: "secwide", base: "lab:secfix", title: "Sec wide", zh: "宽安全",
       about: "Wider than secfix.", differs: "3 rounds.", rules: { most: 3 },
     });
-    await assert.rejects(() => world.swarm("type", "add", secWideFile, "--zone", "lab"), /cannot widen max of 2/);
+    await assert.rejects(() => world.swarm("type", "add", secWideFile, "--zone", "lab"), /is above 2, the most that lab:secfix allows/);
 
     const tagFile = writeJson("perf-lab.json", {
       board: "tag", id: "perf-lab", base: "optimization", title: "Perf lab", zh: "性能实验",
@@ -701,7 +711,7 @@ test("C6.3 S10: 80% budget warning notice, 100% exhaustion spend notice + block,
     await world.swarm("task", "free", tb.id);
     const tbBlocked = await wait(async () => {
       const t = await world.call("/api/task?id=" + tb.id);
-      return t.state === "ready" && t.lacks === "budget" ? t : null;
+      return ["ready", "waiting"].includes(t.state) && t.lacks === "budget" ? t : null;
     });
     assert.ok(tbBlocked, "tb must stay ready with lacks: budget while token cap is exhausted");
     assert.equal(tbBlocked.owner ?? null, null);

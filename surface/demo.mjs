@@ -4,8 +4,10 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
+import { isProblem, problemOf } from "../core/answer.mjs";
 import { pathsFor } from "../core/paths.mjs";
 import { languageOf, say } from "../core/words.mjs";
+import { linuxWallHint, probeLinuxWall } from "../modules/env/walls.mjs";
 import { harbour } from "./harbour.mjs";
 import { openDesks } from "./desks.mjs";
 import { story } from "./story.mjs";
@@ -165,11 +167,15 @@ export async function waitForDemo({ root, finished, told }, interrupted) {
 }
 
 export async function startDemo({ port = 0, open = true, check = false, keep = false, pace = 1,
-  env = process.env, language = languageOf(env), platform = process.platform, openBrowser = launch } = {}) {
+  env = process.env, language = languageOf(env), platform = process.platform, openBrowser = launch, probeWall = probeLinuxWall } = {}) {
   const controller = new AbortController(), clock = stopwatch(), words = await story(language), { told } = words;
   const zh = language === "zh" ? null : await story("zh"); // beside the titles of another language, for whoever turns the page to Chinese
   let world;
   try {
+    if (platform === "linux") {
+      const wall = await probeWall({ env });
+      if (!wall?.ok) throw problemOf("state", linuxWallHint(wall, language));
+    }
     const interactive = check ? {} : {
       crew: true,
       cast: { ada: [{ ask: words.quay.may }] },
@@ -213,6 +219,7 @@ export async function startDemo({ port = 0, open = true, check = false, keep = f
     return { ok: true, dir, root, socket, client, url: origin + "/", loginUrl, port: chosen, headless, scopedCmds, say: printed, told, finished, stop: close };
   } catch (cause) {
     await world?.stop();
+    if (isProblem(cause)) throw cause;
     throw Object.assign(Error((phases[clock.steps.length] ?? "demo") + ": " + cause.message, { cause }), { dir: world?.dir ?? cause.dir });
   }
 }

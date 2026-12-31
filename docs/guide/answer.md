@@ -52,7 +52,7 @@ An agent that wants to run something beyond its rights stands still until you ha
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/steps/allowed-en-dark.webp">
-    <img src="../assets/steps/allowed-en-light.webp" alt="An agent asks whether it may run npm install pmtiles@4; the command and the folder are shown word for word, with the buttons Allow once, Allow for this session and Don't allow it." width="804">
+    <img src="../assets/steps/allowed-en-light.webp" alt="An agent asks whether it may run npm install pmtiles@4; the command, folder, effect and scope are shown word for word, with the buttons Allow once, Allow for this session and Don't allow it." width="804">
   </picture>
 </p>
 

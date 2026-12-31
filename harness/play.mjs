@@ -89,7 +89,7 @@ async function run(mode, name, scene, pace, role, zone, task, language) {
   if (atlas && !process.env.SWARM_DOOR) throw Error("The map requires an assigned agent door.");
   let timer;
   const swarm = (...args) => JSON.parse(execFileSync(process.execPath, [path.join(CODE, "bin/swarm"), ...args, "--json"],
-    { encoding: "utf8", timeout: 8000, stdio: "pipe" }));
+    { encoding: "utf8", timeout: 25_000, stdio: "pipe" }));
   const send = message => console.log(JSON.stringify({ jsonrpc: "2.0", ...message }));
   const reply = (id, result) => send({ id, result });
   const update = (sessionUpdate, data) => send({ method: "session/update",
@@ -104,7 +104,7 @@ async function run(mode, name, scene, pace, role, zone, task, language) {
       if (stopReason === "end_turn" && atlas) job.say = atlas.act(swarm, job.say, part, told, story[0]);
       if (stopReason === "end_turn") for (const args of job.commands ?? []) {
         if (!process.env.SWARM_DOOR) throw Error("play commands require an assigned door");
-        execFileSync(process.execPath, [path.join(CODE, "bin/swarm"), ...args], { timeout: 10_000, stdio: "pipe" });
+        execFileSync(process.execPath, [path.join(CODE, "bin/swarm"), ...args], { timeout: 25_000, stdio: "pipe" });
       }
       update("tool_call_update", { toolCallId: String(id), status: stopReason === "end_turn" ? "completed" : "failed",
         content: [{ type: "text", text: String(job.result ?? job.say ?? "") }] });

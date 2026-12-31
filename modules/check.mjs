@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import { fail } from "../core/answer.mjs";
 import { participants as participantsOf, taskOf } from "./task.mjs";
 import { facts as taskFacts } from "./task/sheet.mjs";
-import { familyOf } from "./session/models.mjs";
+import { sessionFamily } from "./session/models.mjs";
 import { compile } from "../core/rule.mjs";
-import { verbs, touched, checkOf, retire, awaiting, code, approved, zoneHome } from "./check/registry.mjs";
+import { verbs, touched, checkOf, retire, awaiting, code, approved, missingSecrets, zoneHome } from "./check/registry.mjs";
 import { planting, probe } from "./check/plant.mjs";
 import { inspect, inspection } from "./check/honest.mjs";
 import { actions, again, closed, measurements, moved, reads, taskFor, tick, trial } from "./check/turn.mjs";
@@ -43,8 +43,7 @@ function policy(hub, p) {
   }
   const authorFamilies = new Set(p.sheet.authorFamilies);
   for (const who of participants) {
-    const session = hub.tables.session?.get(who);
-    const family = session?.family ?? (session?.model && familyOf(session.model));
+    const family = sessionFamily(hub.tables.session?.get(who));
     if (family) authorFamilies.add(family);
   }
   return { participants: [...participants], authorFamilies: [...authorFamilies], level: task?.class ?? p.sheet.level,
@@ -179,7 +178,7 @@ export function decide(hub, id, missingJudge) {
 }
 
 function saveInvitations(hub, id, asked) {
-  const times = asked.filter(a => !a.void && a.due != null && a.names.some(n => !a.done.includes(n))).map(a => a.due);
+  const times = asked.filter(a => !a.void && a.due != null && a.names?.some(n => !a.done?.includes(n))).map(a => a.due);
   hub.tables.proof.set(id, { asked, due: times.length ? Math.min(...times) : null });
 }
 
@@ -209,8 +208,9 @@ export function invite(hub, id, assignment) {
   }
   const step = progress(hub, fetch(hub, id)), { agent, family, epoch, human } = assignment;
   const how = human ? "person" : "agent";
-  if (!eligible({ by: agent, family, how }, rule) || !human && step.state !== "asking" || human && step.state !== "person") unavailable();
   const tid = taskId(p.about), task = tid && taskOf(hub, tid), candidate = !human && hub.tables.session?.get(agent);
+  if (!human && !family && candidate?.origin !== "own") unavailable();
+  if (!eligible({ by: agent, family, how }, rule) || !human && step.state !== "asking" || human && step.state !== "person") unavailable();
   if (task && candidate && hub.modules.post?.independent) {
     const ind = hub.modules.post.independent(hub, task, candidate);
     const m = /^submission author @(\S+) has ambiguous lineage$/.exec(ind.why ?? "");
@@ -218,7 +218,8 @@ export function invite(hub, id, assignment) {
   }
   const conditions = leaves(p.sheet);
   const names = step.names.filter(name => (!assignment.names || assignment.names.includes(name)) &&
-    (!human || step.answers[name].person === agent) && !step.answers[name].apart?.includes(family) &&
+    (!human || step.answers[name].person === agent) &&
+    (!step.answers[name].apart?.length || Boolean(family) && !step.answers[name].apart.includes(family)) &&
     !p.asked.some(a => !a.void && a.agent === agent && a.names.includes(name) && (!human || !a.done.includes(name))));
   if (!names.length) unavailable();
   const digests = names.map(name => conditions.find(c => c.name === name).digest);
@@ -229,11 +230,11 @@ export function invite(hub, id, assignment) {
   return invitation;
 }
 
-export function cancel(hub, id, invite, why) {
+export function cancel(hub, id, invite, why, { quiet = false } = {}) {
   const p = fetch(hub, id);
   if (p.ended != null || !p.asked.some(a => a.invite === invite && !a.void)) return;
   saveInvitations(hub, p.id, p.asked.map(a => a.invite === invite ? { ...a, void: why } : a));
-  decide(hub, id);
+  if (!quiet) decide(hub, id);
 }
 
 export function bind(hub, verb, { what, name }, caller) {
@@ -344,8 +345,21 @@ export const check = {
     "repo.landed": { run: moved }, "repo.moved": { run: moved },
     "check.allowed": { at: event => "zone/" + event.zone, run(hub, event) {
       const c = checkOf(hub, event.data.check);
-      if (c.state !== "ahead" && (c.state === "new" || c.pending?.allowed)) {
+      if (c.state !== "ahead" && (c.state === "new" || c.pending?.allowed) && !missingSecrets(hub, c).length) {
         try { trial(hub, c); }
+        catch (error) { if (error.error !== "state" || error.message !== "No repository for this check") throw error; }
+      }
+    } },
+    "secret.allowed": { run(hub, event) {
+      if (hub.live?.node) return;
+      for (const use of event.data?.uses ?? []) {
+        const m = /^check\/C?(\d+)$/.exec(use.for ?? "");
+        if (!m) continue;
+        const c = hub.tables.checks.get(Number(m[1]));
+        if (!c || c.zone !== use.zone || c.state === "ahead" || c.state === "off") continue;
+        if (c.state !== "new" && !c.pending?.allowed) continue;
+        if (missingSecrets(hub, c).length) continue;
+        try { trial(hub, c, undefined, "secret/" + (event.data?.at ?? hub.now())); }
         catch (error) { if (error.error !== "state" || error.message !== "No repository for this check") throw error; }
       }
     } }

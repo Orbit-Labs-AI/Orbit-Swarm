@@ -14,7 +14,7 @@ For whoever wants knowledge to outlast a conversation. Afterwards you can find w
 
 ## What lies in it
 
-Plans, reports, decisions, evidence, handovers, lessons, skills, pictures and links. Each thing has an address such as `quay:/tides.md`: the part before the colon is the zone, and who may see the zone may see it. `A12` is the same thing by its number.
+Task books, reports, decisions, evidence, handovers, lessons, skills, pictures and links. Each thing has an address such as `quay:/tides.md`: the part before the colon is the zone, and who may see the zone may see it. `A12` is the same thing by its number.
 
 ```sh
 swarm write quay:/tides.md --text "High tide at 16:40." "The ramp is steepest at low tide."

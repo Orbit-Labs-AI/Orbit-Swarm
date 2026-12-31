@@ -191,23 +191,16 @@ export function bindBoundedScope(caller, scope, actor = {}) {
   return Object.freeze(token);
 }
 
-export function access(hub, who, sources) {
-  if ("access" in hub) return hub.access;
-  if (who?.[BOUNDED]) return who[BOUNDED];
-  if (who.memberLease) return memberDoor(hub, who);
-  if (who.memberProgram) return memberProgram(hub, who);
-  if (who.as != null) return preview(hub, previewSource.get(who) ?? who);
-  const now = hub.now(), info = identity(hub, who, now);
+function buildScope(hub, info, { now, sources = new Map(), heldOwner = info.session?.name, allowEnded = false, extraNames = [] } = {}) {
   const { caller, session, guest, outside, human } = info;
-  const owner = caller.person === "user", reach = new Map(), names = new Set([caller.name]);
+  const owner = caller.person === "user", reach = new Map(), names = new Set([caller.name, ...extraNames]);
   const all = owner && human && !outside;
   if (all) return { caller, all, human, reach, names, global: 5 };
-  sources ??= new Map();
   const grants = new Map(owner ? [] : hub.store.all("SELECT zone,level FROM granted WHERE person=? AND (until IS NULL OR until>?)",
     caller.person, now).map(g => [g.zone, g.level]));
   const tree = new Map(hub.store.all("SELECT * FROM zone").map(z => [z.id, z]));
   const paths = new Map(["*", ...tree.keys()].map(id => [id, ancestors(tree, id === "*" ? null : id)]));
-  const held = session && session.origin !== "program" && hub.modules.post?.postReach(hub, session.name, { now, tree });
+  const held = session && session.origin !== "program" && hub.modules.post?.postReach(hub, heldOwner, { now, tree, allowEnded });
   const cap = session && roleCap(hub, session, held, now, tree);
   const limit = guest ? 1 : outside || session ? 4 : 5;
   const own = owner ? 5 : grants.get("*") ?? 0, global = session ? 0 : Math.min(limit, own);
@@ -257,6 +250,35 @@ export function access(hub, who, sources) {
     }
   } : null;
   return { caller, all, reach, names, global, shelf, human, sources, canFinish, rootPlan, rootLead: !!(held?.hasRootLead && !held.invalid && !outside) };
+}
+
+/** Internal read-only scope for rendering the initial task brief of an unconfirmed handover successor. */
+export function stagedBriefCaller(hub, session) {
+  if (!session || session.origin !== "hub" || session.ended != null || session.held || !session.before) return null;
+  const prior = hub.tables.session?.get(session.before);
+  if (!prior || prior.after || prior.held || prior.noted?.target !== session.name ||
+      (prior.person || "user") !== (session.person || "user") || prior.boundary !== session.boundary) return null;
+  const now = hub.now(), person = session.person || "user";
+  const who = {
+    name: session.name, session: session.name, person, role: session.role, zone: session.zone, task: session.task,
+    end: session.end ?? undefined, trust: person === "user" ? "swarm" : "member", proof: null
+  };
+  const info = identity(hub, who, now);
+  const scope = buildScope(hub, info, { now, heldOwner: prior.name, allowEnded: true, extraNames: [prior.name] });
+  if (!scope.reach.size && !scope.rootPlan) return null;
+  const token = { ...scope.caller };
+  Object.defineProperty(token, BOUNDED, { value: Object.freeze(scope), enumerable: true });
+  return Object.freeze(token);
+}
+
+export function access(hub, who, sources) {
+  if ("access" in hub) return hub.access;
+  if (who?.[BOUNDED]) return who[BOUNDED];
+  if (who.memberLease) return memberDoor(hub, who);
+  if (who.memberProgram) return memberProgram(hub, who);
+  if (who.as != null) return preview(hub, previewSource.get(who) ?? who);
+  const now = hub.now(), info = identity(hub, who, now);
+  return buildScope(hub, info, { now, sources });
 }
 
 /** Whether NOW still holds all that BEFORE did. A session that opened or a right that was added takes nothing away from anybody. */

@@ -1,4 +1,5 @@
 // The story of swarm demo: both languages tell the same one, and what one agent writes is what the next one looks for.
+import "./home.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { languageOf } from "../core/words.mjs";

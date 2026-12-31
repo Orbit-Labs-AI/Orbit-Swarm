@@ -54,14 +54,15 @@ export function width(old, now, { busy, empty, shut, recovering, probe, running 
   return w;
 }
 
-export function account(resource, now, { priority, what, headStart = .2, keepBack = .05 } = {}) {
+export function account(resource, now, { priority, what, headStart = .2, keepBack = .05, waking = false } = {}) {
   const { windows, width: w, slice, most = {} } = resource, urgent = priority === 0 || what === "lead";
   const reserve = urgent ? 0 : keepBack;
   let until = 0, scarcity = 0;
   let places = Math.min(w?.places ?? 4, resource.have?.jobs ?? Infinity, w?.ceiling ?? Infinity, most?.jobs ?? Infinity);
   if (resource.same || slice) places = Math.min(places, slice?.until > now ? slice.jobs ?? 0 : 0);
   if (resource.gate || resource.state && resource.state !== "ready") places = 0;
-  if (w?.until > now || w?.next > now) until = Math.max(w.until ?? 0, w.next ?? 0);
+  if (w?.until > now) until = Math.max(until, w.until);
+  if (!waking && w?.next > now) until = Math.max(until, w.next);
   for (const { name, span, used, resets } of windows ?? []) {
     if (resets != null && resets <= now) continue;
     const cap = most?.[name] ?? (span === 168 ? most?.week : span === 24 ? most?.day : undefined);

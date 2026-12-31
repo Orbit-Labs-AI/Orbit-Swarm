@@ -125,8 +125,9 @@ function rest(hub, { on, off }, caller) {
     });
     if (off) hub.modules.human?.settle?.(hub, "hub/rest", "recovered");
     hub.after(() => {
-      if (on) fs.writeFileSync(file, new Date(hub.now()).toISOString() + "\n", { mode: 0o600 });
-      else fs.rmSync(file, { force: true });
+      if (on) {
+        if (!hub.live.reviewHistory) fs.writeFileSync(file, new Date(hub.now()).toISOString() + "\n", { mode: 0o600 });
+      } else fs.rmSync(file, { force: true });
       hub.rest = Boolean(on);
       hub.mode = on ? "rest" : "normal";
       const next = hub.mode, reviewed = off && hub.live.reviewHistory;

@@ -30,10 +30,13 @@ export async function secretsFor(hub, spec, env) {
       row.pending.base === checkDigest(definition(row)) ? row.pending : null;
     const target = pending ? pending.definition : row;
     const grant = pending ? pending.allowed : row?.allowed;
+    const candidate = { check: row?.id ?? check, version: spec.version ?? target?.version, digest, command: spec.command };
     const trial = activeTrial && (pending || row?.state === "new") &&
-      hub.modules.check?.approved?.(hub, proof, { check: row.id ?? check, version: spec.version ?? target?.version, digest, command: spec.command });
+      hub.modules.check?.approved?.(hub, proof, candidate);
+    const verifiedOn = row?.state === "on" && !pending &&
+      (!hub.modules.check?.approved || typeof grant !== "object" || hub.modules.check.approved(hub, { zone, kind: "real" }, candidate));
     if (repo?.zone !== zone || repo.trunk_state !== "green" || repo.trunk_tip !== commit ||
-      row?.zone !== zone || (row.state !== "on" && !trial) || (pending && !trial) || !grant || target?.digest !== digest ||
+      row?.zone !== zone || (!verifiedOn && !trial) || (pending && !trial) || !grant || target?.digest !== digest ||
       target?.command !== spec.command || target?.env !== env.id) throw Error("secret requires the approved command and exact trusted commit");
   }
   const values = {};
@@ -48,8 +51,10 @@ export async function secretsFor(hub, spec, env) {
 
 function forms(value) {
   const bytes = Buffer.from(value), hex = bytes.toString("hex"), url = encodeURIComponent(value);
+  const rfc3986 = url.replace(/[!'()*]/g, ch => "%" + ch.charCodeAt(0).toString(16).toUpperCase());
   return new Set([value, bytes.toString("base64"), bytes.toString("base64url"), url, url.replaceAll("%20", "+"),
-    url.replace(/%[A-F0-9]{2}/g, part => part.toLowerCase()), hex, hex.toUpperCase()]);
+    url.replace(/%[A-F0-9]{2}/g, part => part.toLowerCase()), rfc3986, rfc3986.replace(/%[A-F0-9]{2}/g, part => part.toLowerCase()),
+    hex, hex.toUpperCase()]);
 }
 
 export function redact(values) {

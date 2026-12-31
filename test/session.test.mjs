@@ -848,3 +848,63 @@ test("Obs 5: enter --role bogus gives usage error (no defect/repair task), repea
   assert.equal(res.status, 409);
   assert.match(body.say, /already inside swarm session ka; use swarm me or swarm next/);
 });
+
+test("upgraded 0.1.0 board with retired gemini harness row does not break offers, dispatch, resources, set --use no, or drop", async t => {
+  const { offers } = await import("../harness/index.mjs");
+  const { dispatch } = await import("../modules/dispatch.mjs");
+  const { local } = await import("../core/rights.mjs");
+  const hub = kernel(t);
+  await hub.start();
+  hub.tables.harness.put({
+    id: "gemini", path: "/usr/bin/gemini", version: "0.2.0", state: "good",
+    accounts: [{ id: "gemini-main" }], models: [{ id: "gemini-2.5-pro" }],
+    good: { version: "0.2.0", path: "/usr/bin/gemini" }, use: 1, checked: hub.now()
+  });
+  assert.deepEqual(offers(hub, { person: "user" }), []);
+  assert.doesNotThrow(() => dispatch(hub));
+  assert.deepEqual(hub.read("offers", {}, { owner: true, caller: local }), []);
+  const accs = hub.modules.allowance.accounts(hub, { owner: true });
+  assert.ok(!accs.some(a => a.account === "gemini-main"));
+  hub.modules.resource.syncSupplies(hub);
+  const resRead = hub.read("resources", {}, { owner: true, caller: local });
+  assert.ok(!(Array.isArray(resRead) ? resRead : resRead.rows).some(r => r.id?.includes("gemini")));
+  await hub.do("harness.set", { words: ["gemini"], options: { use: "no" } }, local);
+  assert.equal(hub.tables.harness.get("gemini").use, 0);
+  assert.equal(hub.tables.harness.get("gemini").state, "bad");
+  await assert.rejects(() => hub.do("harness.set", { words: ["gemini"], options: { use: "yes" } }, local), /no longer supported/);
+  await hub.do("harness.drop", { words: ["gemini"] }, local);
+  assert.equal(hub.tables.harness.get("gemini"), undefined);
+});
+
+test("Ch22: role lead with --zone, coord without --zone, duplicate chief, and immediate start+close race raise zero hub.fault", { timeout: 6000 }, async t => {
+  const { local } = await import("../core/rights.mjs");
+  const hub = await live(t);
+  await hub.do("zone.open", { words: ["core", "Core"] }, local);
+  const faultsBefore = hub.events.count("kind='hub.fault'");
+
+  // 1. Invalid role/zone combinations are refused synchronously before opening a doomed session
+  await assert.rejects(
+    hub.do("agent.start", { args: { text: "bad lead", role: "lead", zone: "core", harness: "play", model: "play" } }, local),
+    err => err.status === 400 && err.code === "usage" && /omit --zone|coord/i.test(err.say)
+  );
+  await assert.rejects(
+    hub.do("agent.start", { args: { text: "bad coord", role: "coord", harness: "play", model: "play" } }, local),
+    err => err.status === 400 && err.code === "usage" && /--zone/i.test(err.say)
+  );
+  assert.equal(hub.tables.session.count(), 0);
+
+  // 2. Duplicate chief is refused cleanly with 409 state
+  const chief = await hub.do("agent.start", { args: { text: "root lead", role: "lead", harness: "play", model: "play" } }, local);
+  await assert.rejects(
+    hub.do("agent.start", { args: { text: "second lead", role: "lead", harness: "play", model: "play" } }, local),
+    err => err.status === 409 && err.code === "state" && /already has an active lead/i.test(err.say)
+  );
+  await hub.do("agent.close", { args: { names: [chief.name], why: "done" } }, local);
+
+  // 3. Starting a valid session and immediately closing it while session.launch is mid-flight never raises hub.fault
+  const worker = await hub.do("agent.start", { args: { text: "race close", role: "build", zone: "core", harness: "play", model: "play" } }, local);
+  await hub.do("agent.close", { args: { names: [worker.name], why: "cancelled" } }, local);
+  await new Promise(r => setTimeout(r, 250));
+  assert.equal(hub.events.count("kind='hub.fault'"), faultsBefore);
+  assert.equal(hub.tables.trouble.count("class='hub'"), 0);
+});

@@ -48,13 +48,7 @@ class MemberNode {
       const prior = this.store.value("SELECT row FROM shelf WHERE who=? AND ref=?", who, ref);
       if (prior) {
         const old = JSON.parse(prior);
-        if (old.version === row.version) {
-          merged = {
-            ...row,
-            ...(Object.hasOwn(old, "text") && { text: old.text }),
-            ...(Object.hasOwn(old, "marked") && { marked: old.marked })
-          };
-        }
+        if (old.version === row.version) merged = { ...old, ...row };
       }
     }
     this.store.run("DELETE FROM shelf WHERE who=? AND ref=?", who, ref);

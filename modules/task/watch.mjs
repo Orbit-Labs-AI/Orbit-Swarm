@@ -64,9 +64,21 @@ export function pauseRestored(hub) {
     const doing = t.state === "doing";
     if (!retired.has(doing ? t.owner : t.verifier) || !localZone(hub, t.zone)) continue;
     hub.modules.task.move(hub, t.id, "held", "hub", {
-      ...(doing && { owner: null, back: "ready" }), waits: null, lacks: null, text: zh ? "恢复备份后已暂停" : "Paused after restore"
+      ...(doing ? { owner: null, back: "ready" } : { verifier: null }),
+      waits: null, lacks: null, text: zh ? "恢复备份后已暂停" : "Paused after restore"
     });
     tasks.push(t.number);
+  }
+  if (hub.tables.proof && hub.modules.check?.cancel) {
+    for (const p of hub.tables.proof.all("WHERE ended IS NULL")) {
+      if (!localZone(hub, p.zone) || !Array.isArray(p.asked)) continue;
+      const stale = p.asked.filter(a => !a.void && a.how !== "person" && retired.has(a.agent));
+      if (!stale.length) continue;
+      const tid = p.kind === "real" && p.about?.startsWith("task/") ? p.about.slice(5) : null;
+      const bound = tid ? hub.handles.get("task").find(hub, tid) : null;
+      const quiet = Boolean(bound && bound.state === "held");
+      for (const a of stale) hub.modules.check.cancel(hub, p.id, a.invite, "restore", { quiet });
+    }
   }
   hub.store.run("DELETE FROM setting WHERE name='restore.paused'");
   if (!tasks.length) return;

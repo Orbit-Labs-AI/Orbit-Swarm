@@ -151,6 +151,78 @@ describe("K8 §4.9 operational failure drills (Drills 1–5)", { timeout: 25_000
     assert.equal(next.hub.read("health").blockedBy, undefined);
   });
 
+  test("Drill 2b (M7.1): power-cut gap while already resting preserves reviewHistory and keeper.json seq across restarts until rest --off", async t => {
+    const dir = fs.mkdtempSync(path.join(root, "drill2b-"));
+    const stateDir = path.join(dir, "state");
+    const dbFile = path.join(stateDir, DB_NAME);
+    const restFile = path.join(stateDir, "rest");
+    const keeperFile = path.join(stateDir, "keeper.json");
+    const sock = socketAt("hub", dir, root);
+
+    // Boot 0: create durable board and explicitly enter rest mode (writes timestamp into state/rest).
+    const run0 = await begin({ db: dbFile, socket: sock, port: null, mode: "normal" });
+    run0.hub.tx(() => run0.hub.emit("note", { by: "user", ref: "note/1", text: "before rest and cut" }));
+    const meta0 = run0.hub.boardMeta();
+    await run0.hub.do("server.rest", { options: { on: true } });
+    await run0.end();
+    assert.notEqual(fs.readFileSync(restFile, "utf8"), "history\n");
+
+    // Simulate power-cut gap (keeper.json.seq > durableSeq) while state/rest timestamp already exists.
+    fs.writeFileSync(keeperFile, JSON.stringify({
+      form: 1, pid: 0, hub: null, ready: false, mode: "rest",
+      board: meta0.board, life: meta0.life, seq: meta0.seq + 7
+    }));
+
+    // Boot 1 under real keeper: heartbeats must NOT overwrite keeper.json.seq, and state/rest must upgrade to "history\n".
+    const keepUrl = path.resolve("core/keep.mjs");
+    const runScript = `import { keep } from ${JSON.stringify(keepUrl)}; keep({ silence: 3000, pause: 50, grace: 400, output: "ignore" });`;
+    const env = { ...process.env, SWARM_ROOT: dir, SWARM_PORT: "0", SWARM_BEAT_MS: "100" };
+    const child = spawn(process.execPath, ["--input-type=module", "-e", runScript], { env, stdio: "ignore" });
+    t.after(() => {
+      fs.writeFileSync(path.join(stateDir, "hub.down"), "drill2b\n");
+      const k = kept(keeperFile);
+      for (const pid of [k.pid, k.hub, child.pid]) {
+        if (pid && lives(pid)) try { process.kill(pid, "SIGKILL"); } catch {}
+      }
+    });
+    const booted = await waitUntil(() => {
+      const k = kept(keeperFile);
+      return k.ready && lives(k.pid) && lives(k.hub) ? k : null;
+    }, 8000);
+    assert.ok(booted, "keeper must bring hub up in rest mode");
+    const firstAt = booted.at;
+    // Wait for at least one periodic hub.beat() while resting.
+    await waitUntil(() => {
+      const k = kept(keeperFile);
+      return k.at && k.at !== firstAt ? k : null;
+    }, 2000);
+    const afterBeat = kept(keeperFile);
+    assert.equal(afterBeat.seq, meta0.seq + 7, "resting heartbeat must not lower keeper.json.seq past an unreviewed gap");
+    assert.equal(fs.readFileSync(restFile, "utf8"), "history\n", "existing rest timestamp must upgrade to history marker on gap");
+    // Stop keeper cleanly before Boot 2.
+    fs.writeFileSync(path.join(stateDir, "hub.down"), "drill2b-stop\n");
+    await waitUntil(() => !lives(child.pid) && !lives(booted.hub), 5000);
+    fs.rmSync(path.join(stateDir, "hub.down"), { force: true });
+
+    // Boot 2 (even if keeper.json seq had been equalized): blockedBy must remain "history", not degrade to "rest".
+    fs.writeFileSync(keeperFile, JSON.stringify({
+      form: 1, pid: 0, hub: null, ready: false, mode: "rest",
+      board: meta0.board, life: meta0.life, seq: meta0.seq
+    }));
+    const run2 = await begin({ db: dbFile, socket: sock, port: null, mode: "rest" });
+    t.after(() => run2.end());
+    assert.equal(run2.hub.live.reviewHistory, true);
+    assert.equal(run2.hub.read("state").blockedBy, "history");
+    assert.equal(run2.hub.read("health").blockedBy, "history");
+    // Re-running server.rest --on must not downgrade state/rest back to a timestamp.
+    await run2.hub.do("server.rest", { options: { on: true } });
+    assert.equal(fs.readFileSync(restFile, "utf8"), "history\n");
+    // Explicit server.rest --off clears the history-review block.
+    await run2.hub.do("server.rest", { options: { off: true } });
+    assert.equal(fs.existsSync(restFile), false);
+    assert.equal(run2.hub.read("health").blockedBy, undefined);
+  });
+
   test("S44 a power cut during reserve creation resumes only an intact prefix of the board's spare", async () => {
     const state = fs.mkdtempSync(path.join(root, "reserve-"));
     const file = path.join(state, DB_NAME), spare = path.join(state, "spare");
@@ -175,6 +247,40 @@ describe("K8 §4.9 operational failure drills (Drills 1–5)", { timeout: 25_000
     const before = fs.readFileSync(spare);
     await assert.rejects(reserve(), /reserve path/);
     assert.ok(fs.readFileSync(spare).equals(before));
+
+    // Power cut right after open("wx+") leaving a 0-byte or <25-byte truncated prefix of our header resumes cleanly.
+    const sig = Buffer.from("Orbit Swarm disk reserve\n");
+    fs.truncateSync(spare, 0);
+    fs.linkSync(spare, second);
+    await assert.rejects(reserve(), /reserve path/, "0-byte hardlinked spare must still be rejected");
+    assert.equal(fs.statSync(second).size, 0);
+    fs.unlinkSync(second);
+    await reserve();
+    assert.equal(fs.statSync(spare).size, size);
+    const checkHeader = () => {
+      const fd = fs.openSync(spare, "r");
+      try {
+        const b0 = Buffer.alloc(64), b1 = Buffer.alloc(sig.length);
+        fs.readSync(fd, b0, 0, b0.length, 0);
+        fs.readSync(fd, b1, 0, b1.length, 1024 ** 2);
+        assert.ok(b0.subarray(0, sig.length).equals(sig));
+        assert.ok(b0.subarray(sig.length).every(byte => byte === 0));
+        assert.ok(b1.equals(sig));
+      } finally { fs.closeSync(fd); }
+    };
+    checkHeader();
+
+    fs.truncateSync(spare, 10);
+    await reserve();
+    assert.equal(fs.statSync(spare).size, size);
+    checkHeader();
+
+    // Non-empty short foreign files (<25 bytes) whose leading bytes do NOT match our signature must still fail closed.
+    for (const foreign of ["X", "hello"]) {
+      fs.writeFileSync(spare, foreign);
+      await assert.rejects(reserve(), /reserve path/);
+      assert.equal(fs.readFileSync(spare, "utf8"), foreign);
+    }
   });
 
   test("Drill 3 (S44): full disk triggers all three scaled thresholds, refuses false commit on SQLITE_FULL, releases and replenishes spare", async t => {

@@ -7,7 +7,7 @@ For whoever wants to know what runs on his computer and why it is built this way
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/layers-en-dark.svg">
-    <img src="../assets/diagrams/layers-en-light.svg" alt="The layers lie like the shells of a planet: entrances, work, shared ground, record. Blue: the command swarm send vote arrives, rights allow it to go to the app zone, guard finds no secret in it, messages keep it as number 33, delivery writes seven receipts, the page shows four votes for one file. Gold: three points are pasted into the page, tasks and plan make 34 tasks of them, dispatch chooses model, account and machine, the harness adapter starts Claude Code, checks test each condition, the repository joins the result to the main line." width="100%">
+    <img src="../assets/diagrams/layers-en-light.svg" alt="The layers lie like the shells of a planet: entrances, work, shared ground, record. Blue: the command swarm send vote arrives, rights allow it to go to the app zone, guard finds no secret in it, messages keep it as number 13, delivery writes seven receipts, the page shows four votes for one file. Gold: three points are pasted into the page, tasks and plan make 34 tasks of them, dispatch chooses model, account and machine, the harness adapter starts Claude Code, checks test each condition, the repository joins the result to the main line." width="100%">
   </picture><br>
   <em>Four layers, each resting on the one below: blue is the way of a vote, gold the way of a request to landed code.</em>
 </p>

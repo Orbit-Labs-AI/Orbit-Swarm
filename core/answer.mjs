@@ -69,6 +69,9 @@ export function remoteProblem(body, status) {
   return err;
 }
 
+const REFUSAL_TOKENS = new Set(["id", "n", "board", "kind"]);
+const REFUSAL_BOARDS_ZH = Object.freeze({ task: "任务", notice: "通知", message: "消息", context: "资料", role: "角色", check: "检查", figure: "指标" });
+
 let zhRefusals;
 function refusalsZh() {
   if (zhRefusals) return zhRefusals;
@@ -83,7 +86,7 @@ function refusalsZh() {
       const [pattern, , zh] = line.replaceAll("⏎", "\n").split(" | ");
       if (!pattern || !zh) return null;
       const keys = [];
-      const re = new RegExp("^" + esc(bare(pattern)).replace(/\\\{(\w+)\\\}/g, (_, k) => (keys.push(k), "(.+?)")) + "$");
+      const re = new RegExp("^" + esc(bare(pattern)).replace(/\\\{(\w+)\\\}/g, (_, k) => (keys.push(k), REFUSAL_TOKENS.has(k) ? "([^\\s]+)" : "(.+?)")) + "$");
       return { pattern: bare(pattern), keys, re, zh, score: pattern.replace(/\{\w+\}/g, "").length };
     }).filter(Boolean).sort((a, b) => b.score - a.score);
   } catch {}
@@ -101,7 +104,7 @@ function translateRefusal(text, lang) {
     const m = entry.re.exec(own);
     if (!m) continue;
     const vals = Object.fromEntries(entry.keys.map((k, i) => [k, m[i + 1]]));
-    return entry.zh.replace(/\{(\w+)\}/g, (_, k) => vals[k] ?? "");
+    return entry.zh.replace(/\{(\w+)\}/g, (_, k) => (k === "board" ? REFUSAL_BOARDS_ZH[vals[k]] ?? vals[k] : vals[k]) ?? "");
   }
   return text;
 }
@@ -182,7 +185,7 @@ export function page(rows, { cursorAfter, limit = 50 } = {}) {
     ...(rows.length > limit && { page: cursor(rows[limit - 1], cursorAfter) }) };
 }
 
-const timeField = /^(?:at|now|since|until|start|end|from|to|first|last|due|when|time|seen|expires|ends|opened|created|changed|finished|began|ended|closed|updated|sent|received|solved|[a-z]+At)$/;
+const timeField = /^(?:at|now|since|until|start|end|from|to|first|last|due|when|time|seen|expires|ends|opened|created|changed|finished|began|ended|closed|updated|sent|received|handed|solved|[a-z]+At)$/;
 const timestamp = n => typeof n === "number" && n >= 1e12 && n < 1e13;
 function describe(value, join = ", ", field) {
   if (timestamp(value) && timeField.test(field)) return clock(value);

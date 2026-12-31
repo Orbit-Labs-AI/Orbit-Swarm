@@ -207,25 +207,36 @@ test("S123 leaderless operation & isolated boundary protection: never leaks isol
   assert.equal(standIn(hub, "sec.sub").name, "sec-c");
 });
 
-test("#36633 board that never had a lead raises no leaderless notice; gone lead raises localized To read notice", async t => {
+test("S123 #36633 pure leaderless board raises localized To read notice and coalesces; gone lead uses gone-lead copy", async t => {
   const hub = kernel(t);
   openZone(hub, "core", { title: "地图" }, "user");
   hub.setTo("userLanguage", "zh");
 
-  // Never had a lead -> skipped, zero notices, zero events
-  const skipped = escalateLeaderless(hub, "core", { kind: "leaderless-mail", why: "no lead" });
-  assert.equal(skipped.skipped, true);
-  assert.equal(hub.tables.notice.count("1"), 0);
-  assert.equal(hub.events.all("WHERE kind = 'zone.leaderless'").length, 0);
+  // Never had a lead -> raises coalesced To read notice (S123) in user's language with guidance
+  const first = escalateLeaderless(hub, "core", { kind: "leaderless-mail", why: "no lead 1" });
+  assert.equal(first.coalesced, false);
+  assert.equal(first.count, 1);
+  const second = escalateLeaderless(hub, "core", { kind: "leaderless-mail", why: "no lead 2" });
+  assert.equal(second.coalesced, true);
+  assert.equal(second.count, 2);
+  const n1 = hub.tables.notice.first("WHERE cause='*:leaderless-mail'");
+  assert.ok(n1, "leaderless notice raised even when no lead ever started");
+  assert.equal(n1.source, "leaderless/*");
+  assert.equal(n1.form, "read", "must be under To read, not To decide");
+  assert.match(n1.title, /没有活跃协调员或总管/);
+  assert.match(n1.why, /swarm agent start --role lead/);
+  assert.match(n1.why, /不处理|继续运行/);
+  assert.equal(hub.events.all("WHERE kind = 'zone.leaderless'").length, 1);
 
-  // Once a lead existed and is gone -> Chinese To read notice with next steps (start one or let it be)
+  // Settle first notice, then test a board where a lead existed and is now paused
+  hub.modules.human.settle(hub, "leaderless/*", "reset");
   person(hub, "lead-1", { role: "lead", zone: null, state: "held" });
-  const raised = escalateLeaderless(hub, "core", { kind: "leaderless-mail", why: "lead paused" });
-  assert.equal(raised.skipped, undefined);
-  const n = hub.tables.notice.first("WHERE cause='*:leaderless-mail'");
-  assert.ok(n, "leaderless notice raised once a lead existed");
-  assert.equal(n.form, "read", "must be under To read, not To decide");
-  assert.match(n.title, /总管已不在岗/);
-  assert.match(n.why, /swarm agent start --role lead/);
-  assert.match(n.why, /不处理|继续运行/);
+  const gone = escalateLeaderless(hub, "core", { kind: "leaderless-mail", why: "lead paused" });
+  assert.equal(gone.coalesced, false);
+  const n2 = hub.tables.notice.first("WHERE cause='*:leaderless-mail' AND state='open'");
+  assert.ok(n2, "gone-lead notice raised");
+  assert.equal(n2.form, "read", "must be under To read, not To decide");
+  assert.match(n2.title, /总管已不在岗/);
+  assert.match(n2.why, /swarm agent start --role lead/);
+  assert.match(n2.why, /不处理|继续运行/);
 });

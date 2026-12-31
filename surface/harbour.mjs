@@ -36,7 +36,10 @@ async function tempPrefix(preferred) {
   try {
     const base = await realpath(candidate);
     const near = join(base, "sw-way-XXXXXX", "data", "state", "door", "hub.sock");
-    if (Buffer.byteLength(near) < MAX_SOCKET_PATH) return join(base, "sw-way-");
+    const agentDoor = join(base, "sw-way-XXXXXX", "data", "agents", "core-1234-play-2", ".door", "socket");
+    if (Buffer.byteLength(near) < MAX_SOCKET_PATH && Buffer.byteLength(agentDoor) < MAX_SOCKET_PATH) {
+      return join(base, "sw-way-");
+    }
   } catch {}
   return "/tmp/sw-way-";
 }
@@ -155,7 +158,8 @@ export async function harbour({ port = 0, keep = false, search, crew, pace = 0, 
           await board.call("/do/agent.join", { key: "atlas-plan", args: { agent: e.ref.slice(8), post: "atlas/plan" } });
           return request;
         }
-        if (["hub.fault", "run.failed", "proof.failed"].includes(e.kind)) throw Error(e.kind + " " + e.ref + ": " + e.text);
+        if (["hub.fault", "run.failed", "run.unknown", "proof.failed", "session.failed", "task.held"].includes(e.kind))
+          throw Error(e.kind + " " + e.ref + ": " + (e.data?.why || e.text));
       }
       throw Error("The map test has not passed on the initial checkout.");
     }

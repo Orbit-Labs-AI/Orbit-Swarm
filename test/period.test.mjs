@@ -1,3 +1,4 @@
+import "./home.mjs";
 import { replay } from "../modules/board/replay.mjs";
 import { prepare } from "../surface/local.mjs";
 import { kernel, person, root, speaker } from "./kernel.mjs";

@@ -108,9 +108,13 @@ export class Store {
     const info = await data.stat();
     const collision = () => Error("the disk reserve path is already in use; stop the board and preserve state/spare elsewhere before swarm up");
     if (!created) {
-      const header = Buffer.alloc(signature.length);
-      if (!info.isFile() || info.nlink !== 1 || info.size > spareBytes ||
-          (await data.read(header)).bytesRead !== header.length || !header.equals(signature)) throw collision();
+      if (!info.isFile() || info.nlink !== 1 || info.size > spareBytes) throw collision();
+      const headLen = Math.min(info.size, signature.length);
+      if (headLen > 0) {
+        const header = Buffer.alloc(headLen);
+        if ((await data.read(header, 0, headLen, 0)).bytesRead !== headLen ||
+            !header.equals(signature.subarray(0, headLen))) throw collision();
+      }
     }
     if (info.size < spareBytes) {
       if (low && !created) return;

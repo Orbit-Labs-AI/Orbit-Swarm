@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { fail } from "../../core/answer.mjs";
 import { need } from "../../core/rights.mjs";
+import { hasSecretGrant } from "../../core/secret.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { digest, execution, leaves, pathOf, registered, sheet } from "./sheet.mjs";
 import { covered } from "./honest.mjs";
@@ -15,6 +16,19 @@ const fields = "zone name version command read reader source rule env times need
 export const definition = row => Object.fromEntries(fields.map(k => [k, row[k] ?? null]));
 const emit = (hub, row, what, data = {}, by = "hub") => hub.emit("check." + what, { ref: "check/" + row.id, zone: row.zone, by,
   data: { check: row.id, version: row.version, state: row.state, ...data } });
+
+export function missingSecrets(hub, row) {
+  if (!row || hub.live?.node || !hub.tables.secret) return [];
+  const target = row.pending?.allowed && !row.pending.waiting ? row.pending.definition : row;
+  const localPerson = hub.person ?? "user";
+  if ((target.person ?? row.person ?? "user") !== localPerson) return [];
+  let env;
+  try { env = hub.modules.env?.environment?.(hub, target.env, row.zone); } catch { return []; }
+  if (!env?.secrets?.length) return [];
+  return env.secrets.filter(name => !hasSecretGrant(hub, {
+    name, person: localPerson, zone: row.zone, for: "check/C" + row.id, digest: target.digest
+  }));
+}
 
 export function approved(hub, p, c) {
   if (!c.check) return true;
@@ -105,7 +119,14 @@ export function allow(hub, args, caller) {
       hub.tables.checks.set(row.id, patch);
       emit(hub, row, "allowed", { version: item.version }, caller.name);
     }
-    return { ids: fresh.map(t => t.id) };
+    const next = [];
+    for (const item of fresh) {
+      const updated = checkOf(hub, item.id);
+      for (const secretName of missingSecrets(hub, updated)) {
+        next.push(`swarm secret allow ${secretName} --zone ${updated.zone} --for check/C${updated.id}`);
+      }
+    }
+    return next.length ? { ids: fresh.map(t => t.id), next } : { ids: fresh.map(t => t.id) };
   });
 }
 

@@ -13,8 +13,9 @@ export function requirements(c, policy) {
 export function eligible(v, policy) {
   if (v.how === "command" || v.how === "person") return true;
   if ((policy.participants ?? []).includes(v.by)) return false;
-  if (v.how !== "agent" || !v.family) return false;
-  if (policy.single) return !policy.security;
+  if (v.how !== "agent") return false;
+  if (policy.single) return !policy.security && (Boolean(v.family) || !policy.trial);
+  if (!v.family) return !policy.security && !policy.trial && !["open", "hard"].includes(policy.level);
   return !["open", "hard"].includes(policy.level) || !policy.authorFamilies?.includes(v.family);
 }
 
@@ -25,7 +26,7 @@ function judgement(c, votes, policy) {
     return { ...v.facts, is: answer(v), value: v.value ?? v.facts?.value };
   }
   const need = requirements(c, policy);
-  const agents = votes.filter(v => v.how === "agent"), families = new Set(agents.map(v => v.family));
+  const agents = votes.filter(v => v.how === "agent"), families = new Set(agents.map(v => v.family).filter(Boolean));
   const sure = estimate(policy.prior, agents.filter(v => v.result === "pass").slice(0, need.agents).map(v => ({ family: v.family, ...policy.worth?.(v.class) })));
   need.agents += extra(policy.security ? "security" : policy.level, need.agents, sure);
   const people = votes.filter(v => v.how === "person" && v.by === need.person);
@@ -37,8 +38,8 @@ function judgement(c, votes, policy) {
     const lead = votes.find(v => v.how === "person" && v.by === policy.lead);
     return lead ? { is: answer(lead), value: lead.value } : { wait: "person", person: policy.lead, dispute: true };
   }
-  if (agents.length < need.agents || families.size < need.families || disagreement && judged.length < 3)
-    return { wait: "agent", apart: families.size < need.families ? [...families] : [] };
+  if (agents.length < need.agents || need.families > 1 && families.size < need.families || disagreement && judged.length < 3)
+    return { wait: "agent", apart: need.families > 1 && families.size < need.families ? [...families] : [] };
   if (need.person && !people.length) return { wait: "person", person: need.person };
   if (!judged.length || judged.some(v => v.result === "unknown")) return { is: undefined };
   const value = c.scale ? Math.min(...judged.map(v => v.value)) : undefined;

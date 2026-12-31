@@ -118,8 +118,9 @@ test("tutorial journey: checks, --into main delivery, asks and inbox, and termin
     assert.ok(asksOut.stdout.includes("swarm agent allow perm-bot --ask 1:1"), asksOut.stdout);
     assert.ok(asksOut.stdout.includes("swarm agent refuse perm-bot --ask 1:1"), asksOut.stdout);
 
+    const { SWARM_LANG: _ignoredLang, ...envBoardLang } = env;
     assert.equal(cli(env, ["set", "userLanguage", "zh"]).code, 0);
-    const asksZh = cli(env, ["agent", "asks"]);
+    const asksZh = cli(envBoardLang, ["agent", "asks"]);
     assert.equal(cli(env, ["set", "userLanguage", "en"]).code, 0);
     assert.equal(asksZh.code, 0, asksZh.stderr);
     assert.ok(asksZh.stdout.includes("命令: npm audit"), asksZh.stdout);
@@ -145,7 +146,7 @@ test("tutorial journey: checks, --into main delivery, asks and inbox, and termin
 
     const openLink = cli(env, ["open", "N" + permNotice.id, "--no-browser"]);
     assert.equal(openLink.code, 0, openLink.stderr);
-    assert.match(openLink.stdout.trim(), new RegExp("^http://127\\.0\\.0\\.1:\\d+/enter#[^#]+#/notices\\?item=" + permNotice.id + "$"));
+    assert.match(openLink.stdout.trim(), new RegExp("^http://(?:localhost|127\\.0\\.0\\.1):\\d+/enter#[^#]+#/notices\\?item=" + permNotice.id + "$"));
 
     const allowRes = cli(env, ["agent", "allow", "perm-bot", "--ask", "1:1"]);
     assert.equal(allowRes.code, 0, allowRes.stderr);
@@ -250,7 +251,7 @@ test("tutorial journey: checks, --into main delivery, asks and inbox, and termin
     const repoAfter = cli(env, ["repo", "show", "--zone", "units"]);
     assert.ok(repoAfter.stdout.includes("checked out, not advanced"), repoAfter.stdout);
     assert.equal(cli(env, ["set", "userLanguage", "zh"]).code, 0);
-    const repoAfterZh = cli(env, ["repo", "show", "--zone", "units"]);
+    const repoAfterZh = cli(envBoardLang, ["repo", "show", "--zone", "units"]);
     assert.equal(cli(env, ["set", "userLanguage", "en"]).code, 0);
     assert.equal(repoAfterZh.code, 0, repoAfterZh.stderr);
     assert.ok(repoAfterZh.stdout.includes("当前已检出，未自动推进"), repoAfterZh.stdout);
@@ -266,7 +267,7 @@ test("tutorial journey: checks, --into main delivery, asks and inbox, and termin
     assert.ok(!shownFin.stdout.includes("by builder"), shownFin.stdout);
     assert.ok(shownFin.stdout.includes("swarm settle N" + finNotice.id + " accept"), shownFin.stdout);
     assert.equal(cli(env, ["set", "userLanguage", "zh"]).code, 0);
-    const shownFinZh = cli(env, ["notice", "show", "N" + finNotice.id]);
+    const shownFinZh = cli(envBoardLang, ["notice", "show", "N" + finNotice.id]);
     assert.equal(cli(env, ["set", "userLanguage", "en"]).code, 0);
     assert.equal(shownFinZh.code, 0, shownFinZh.stderr);
     assert.ok(shownFinZh.stdout.includes("条目："), shownFinZh.stdout);

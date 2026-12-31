@@ -96,7 +96,7 @@ class Helm {
   fence(zone) { return this.homeOf(zone).epoch; }
 
   // The same transaction makes a decided line visible and removes its acceptance.
-  async #save({ state, out }, learned) {
+  async #save({ state, out }, learned, options) {
     const { hub } = this, before = this.state;
     if (state !== before) {
       const record = JSON.stringify(durable(state));
@@ -106,7 +106,7 @@ class Helm {
         if (slot && this.tail) this.tail.learn(slot, before);
       };
       if (slot && !this.tail) {
-        const applied = hub.ledger.offer(slot.line, { source: state.vote, decided: true, commit });
+        const applied = hub.ledger.offer(slot.line, { source: state.vote, decided: true, commit, verifiedClock: options?.verifiedClock });
         if (applied === "known") hub.store.tx(commit);
         else if (applied !== "done") throw Error("Group line could not be applied: " + applied);
       } else if (slot || record !== this.saved) hub.store.tx(commit);
@@ -133,8 +133,25 @@ class Helm {
     } else if (!same(s.last, last)) throw Error("Missing group prefix; recover this copy before voting");
   }
 
+  async #verifyClock(slot, from) {
+    if (this.tail || !slot || typeof slot.line !== "string" || !from) return false;
+    let line;
+    try { line = JSON.parse(slot.line); } catch { return false; }
+    const { ledger, peer } = this.hub;
+    if (!ledger.future(line)) return false;
+    const link = peer.links?.get(from);
+    if (!link || link.done || link.sealed || link.info?.paused) return false;
+    const known = link.info.heads?.[line.from]?.[0] ?? 0;
+    if (line.n > known) {
+      try { await peer.check(link, from); } catch { return false; }
+      if (link.done || peer.links.get(from) !== link || link.info?.paused) return false;
+    }
+    return true;
+  }
+
   async #prepare(slot, from) {
-    if (this.#ready(slot)) return true;
+    const verifiedClock = await this.#verifyClock(slot, from);
+    if (this.#ready(slot, { verifiedClock })) return true;
     if (this.tail || !slot || typeof slot.line !== "string" || sum(slot.line) !== slot.sum) return false;
     let line;
     try { line = JSON.parse(slot.line); } catch { return false; }
@@ -144,10 +161,10 @@ class Helm {
     if (!Object.keys(missing).length || !Object.keys(missing).some(id => id === from || this.#reachable(id))) return false;
     try { await ledger.reached(missing, { ms: 400 }); }
     catch (error) { if (error.name !== "TimeoutError") throw error; }
-    return this.#ready(slot);
+    return this.#ready(slot, { verifiedClock: verifiedClock || await this.#verifyClock(slot, from) });
   }
 
-  #ready(slot) {
+  #ready(slot, options) {
     if (this.tail) return !!slot?.kid && typeof slot.line === "string";
     if (!slot || typeof slot.line !== "string" || sum(slot.line) !== slot.sum) return false;
     const line = JSON.parse(slot.line), { from, n, prev } = line;
@@ -155,7 +172,7 @@ class Helm {
     const sealing = line.rows.find(([name]) => name === "sealing");
     if (sealing && (!sealing[3]?.kid || this.hub.peer.sealingKey(sealing[3].kid, true)?.kid !== sealing[3].kid)) return false;
     const { ledger } = this.hub;
-    return from === ledger.group && n === slot.n && prev === slot.prev && ledger.ready(slot.line);
+    return from === ledger.group && n === slot.n && prev === slot.prev && ledger.ready(slot.line, options);
   }
 
   async receive(m, from) {
@@ -234,9 +251,12 @@ class Helm {
       if (m.active && (this.filled !== m.term || hub.ledger.numbers.needsRefill())) this.#refill(m.term);
       return { ...this.domain(), from: this.id, offer: m.active ? hub.modules.dispatch.capacity(hub) : undefined };
     }
-    if (m.learn && s.vote === from && s.term === m.term && m.learn.n > s.last[0] && this.#ready(m.learn)) {
-      const learned = step(s, { op: "learn", slot: m.learn });
-      if (!learned.out.fault && !learned.out.fetch) await this.#save(learned, m.learn);
+    if (m.learn && s.vote === from && s.term === m.term && m.learn.n > s.last[0]) {
+      const verifiedClock = await this.#verifyClock(m.learn, from);
+      if (this.#ready(m.learn, { verifiedClock })) {
+        const learned = step(s, { op: "learn", slot: m.learn });
+        if (!learned.out.fault && !learned.out.fetch) await this.#save(learned, m.learn, { verifiedClock });
+      }
     }
     const ready = m.slot ? await this.#prepare(m.slot, from) : false;
     if (hub.closing || hub.live.restarting || hub.live.successor) return {};

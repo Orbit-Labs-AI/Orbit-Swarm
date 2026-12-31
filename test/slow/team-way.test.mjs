@@ -363,12 +363,24 @@ test("S122#1 S123#1 S25#1 S25#2: enter --role coord sets chief; leaderless ask c
   await writeFile(join(isoDir, "play.jsonl"), JSON.stringify({ at: Date.now(), who: "agent", text: "iso ready", turn: 1 }) + "\n");
   await swarm("enter", "--zone", "ll.staff", "--role", "build", "--name", "lliw1", "--harness", "play", "--talk", "lliw1");
 
+  // Before any @lead has ever existed, non-isolated leaderless mail skips the gone-lead notice while isolated boundary still notifies
+  await as("lliw1", "ask", "@ll.staff Iso escalation", "--zone", "ll.staff");
+  const beforeLeadRaw = JSON.parse(await swarm("notice", "list", "--json"));
+  const beforeLead = Array.isArray(beforeLeadRaw) ? beforeLeadRaw : beforeLeadRaw.rows ?? [];
+  assert.equal(beforeLead.filter(n => n.source === "leaderless/*").length, 0);
+  assert.equal(beforeLead.filter(n => n.source === "leaderless/ll.staff").length, 1, "isolated boundary gets its own separate human notice");
+
+  // Once a @lead has existed and departed, non-isolated escalations coalesce into one leaderless/* notice
+  await story("ll-lead-0", [{ wait: true }]);
+  await swarm("agent", "start", "Prior Lead", "--role", "lead", "--harness", "play", "--model", "play", "--name", "ll-lead-0");
+  await swarm("agent", "close", "ll-lead-0", "--why", "departed");
+  await waitFor(async () => JSON.parse(await swarm("agent", "show", "ll-lead-0", "--json")).state === "closed");
+
   await swarm("ask", "@ll Leaderless Q from owner", "--zone", "ll");
   const a1 = JSON.parse(await as("llw1", "ask", "@ll Agent escalation 1", "--zone", "ll", "--json"));
   const a2 = JSON.parse(await as("llw1", "ask", "@ll Agent escalation 2", "--zone", "ll", "--json"));
   assert.equal(a1.readers, 1);
   assert.equal(a2.readers, 1);
-  await as("lliw1", "ask", "@ll.staff Iso escalation", "--zone", "ll.staff");
 
   const rawNotices = JSON.parse(await swarm("notice", "list", "--json"));
   const notices = Array.isArray(rawNotices) ? rawNotices : rawNotices.rows ?? [];

@@ -85,16 +85,28 @@ function verify(swarm, task, words) {
   return reason;
 }
 
+let invitedVote = false, pendingVote = null;
+
 function converse(swarm, me, task, words, prompt, turn) {
   const { vote, survey } = words;
+  const inviteEditor = voteId => {
+    if (invitedVote || !voteId) return;
+    const editor = swarm("task", "show", pins).owner;
+    if (!editor) return;
+    invitedVote = true;
+    swarm("say", say(vote.call, { n: voteId }), "--to", "@" + editor, "--urgent");
+  };
   const notes = [...prompt.matchAll(/\[#(\d+)\] from [^\n,]+, (question|vote|relay)\b/g)];
   for (const [, n, kind] of notes) {
-    if (kind === "question" && me.role === "plan") swarm("answer", n, words.plan.prefix);
+    if (kind === "question" && me.role === "plan") {
+      swarm("answer", n, words.plan.prefix);
+      if (pendingVote && !invitedVote) inviteEditor(pendingVote);
+    }
     if (kind === "vote" && me.role === "plan") {
       swarm("answer", n, "--choice", vote.square, vote.grid);
       // Two matching ballots close a vote early. Invite the label editor after the first comparison.
-      const editor = swarm("task", "show", pins).owner;
-      swarm("say", say(vote.call, { n }), "--to", "@" + editor, "--urgent");
+      pendingVote = n;
+      inviteEditor(n);
     }
     if (kind === "vote" && task.id === zoom) swarm("answer", n, "--choice", vote.circle, vote.clear);
   }

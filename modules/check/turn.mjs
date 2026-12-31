@@ -27,17 +27,20 @@ function startCheck(hub, c, subject, kind, trigger, caller, on) {
   const line = { ...registered(c), weight: 1, must: true };
   if (on) line.needs = { ...needs, on };
   const s = { conditions: [line], pass: "must", until: null, wants: [] };
-  return hub.modules.check.startProof(hub, { subject, kind, trigger, about: "check/" + id, by: caller?.name ?? "hub", zone: c.zone,
+  const tainted = Boolean(caller?.origin?.n || caller?.origin?.incomplete);
+  const pinned = tainted ? { ...subject, origin: 0 } : subject;
+  return hub.modules.check.startProof(hub, { subject: pinned, kind, trigger, about: "check/" + id, by: caller?.name ?? "hub", zone: c.zone,
     person: caller ? caller.person ?? caller.name : c.person,
     sheet: { ...s, digest: digest(s) } });
 }
 
-export function trial(hub, row, current) {
+export function trial(hub, row, current, nonce) {
   if (row.pending?.waiting || row.state === "ahead") return [];
   const c = row.pending?.allowed ? { ...row.pending.definition, allowed: row.pending.allowed, state: "new", id: row.id } : row;
   if (c.state !== "new" || !c.allowed || c.needs.dollars > 0) return [];
   const subject = current ?? subjectOf(hub, c);
-  return Array.from({ length: 3 }, (_, i) => startCheck(hub, c, subject, "trial", "trial/" + (c.allowed.grant ?? c.allowed.digest) + "/" + i));
+  const tag = "trial/" + (c.allowed.grant ?? c.allowed.digest) + (nonce ? "/" + nonce : "");
+  return Array.from({ length: 3 }, (_, i) => startCheck(hub, c, subject, "trial", tag + "/" + i));
 }
 
 function document(hub, path, rubric, caller, kind, trigger) {
@@ -76,7 +79,10 @@ export function run(hub, args, caller, verified) {
     if (/^C\d+$/.test(what)) {
       const c = checkOf(hub, what);
       need(hub, caller, "work", c.zone);
-      ids.push(startCheck(hub, c, subjectOf(hub, c, caller), "look", trigger, caller, args.on));
+      const untainted = !caller?.origin?.n && !caller?.origin?.incomplete;
+      const runKind = c.state === "new" && !c.pending && !(c.needs.dollars > 0) && untainted &&
+        (!caller || (caller.person ?? caller.name) === c.person) ? "trial" : "look";
+      ids.push(startCheck(hub, c, subjectOf(hub, c, caller), runKind, trigger, caller, args.on));
     } else {
       const t = taskFor(hub, what);
       if (!t) {

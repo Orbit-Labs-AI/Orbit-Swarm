@@ -61,7 +61,7 @@ Swarm can finish rebuilding an interrupted disk reserve. If the log reports that
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/steps/server-en-dark.webp">
-    <img src="../assets/steps/server-en-light.webp" alt="How the server is: running for 6.7 hours, a backup from 15:09 that was opened and read back, the room on the disk, the public entrance tried from outside four minutes ago, the version, and telemetry with its toggle and exact next report." width="868">
+    <img src="../assets/steps/server-en-light.webp" alt="How the server is: running for 6.7 hours, a backup from 15:09 that was opened and read back, the room on the disk, the public entrance tried from outside four minutes ago, the version, and telemetry noting that a self-built copy sends nothing." width="868">
   </picture>
 </p>
 

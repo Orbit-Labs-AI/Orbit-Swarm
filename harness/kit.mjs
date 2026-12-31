@@ -73,21 +73,25 @@ export function promptSize(kit) {
   return (parts(kit.prompt)?.length ?? 0) + (parts(kit.instructions)?.length ?? 0);
 }
 
+export function skillIndexSize(skills = []) {
+  if (!skills?.length) return 0;
+  return skills.map(s => `${s.name ?? ""}: ${s.description ?? ""} ${s.from ?? s.folder ?? ""}`).join("\n").length;
+}
+
 export function validateKitSizes(kit = {}) {
   const size = promptSize(kit);
   if (size > KIT_PROMPT_MAX) {
-    throw new Error(`the kit prompt and instructions have ${size} characters and ${KIT_PROMPT_MAX} are allowed`);
+    throw Object.assign(new Error(`the kit prompt and instructions have ${size} characters and ${KIT_PROMPT_MAX} are allowed`), { code: "large", status: 413 });
   }
-  let indexLen = 0;
   for (const skill of kit.skills ?? []) {
     const desc = String(skill.description ?? "");
     if (desc.length > KIT_SKILL_DESC_MAX) {
-      throw new Error(`skill ${skill.name} description has ${desc.length} characters and ${KIT_SKILL_DESC_MAX} are allowed`);
+      throw Object.assign(new Error(`skill ${skill.name} description has ${desc.length} characters and ${KIT_SKILL_DESC_MAX} are allowed`), { code: "content", status: 422 });
     }
-    indexLen += String(skill.name ?? "").length + desc.length + String(skill.folder ?? "").length + 4;
   }
+  const indexLen = skillIndexSize(kit.skills);
   if (indexLen > KIT_SKILL_INDEX_MAX) {
-    throw new Error(`the skill list exceeds ${KIT_SKILL_INDEX_MAX} characters (${indexLen})`);
+    throw Object.assign(new Error(`the skill list exceeds ${KIT_SKILL_INDEX_MAX} characters (${indexLen})`), { code: "large", status: 413 });
   }
 }
 

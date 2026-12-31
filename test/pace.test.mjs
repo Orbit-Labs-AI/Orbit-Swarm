@@ -191,3 +191,21 @@ test("solo hub omits cluster same tag on harness accounts while keeping withSlic
   h.setTo("sampling", false);
   assert.equal(room(h), "");
 });
+
+test("P46 wake() resumes a resting lease during post-reset inter-start stagger while still enforcing until", async t => {
+  const h = kernel(t);
+  const now = 1_000_000;
+  h.now = () => now;
+  await report(h, { cores: 8, cpu: 0, memory: 16, free: 8, disk: 70, totalDisk: 80, has: [] }, [
+    { id: "here/remote", kind: "account", have: { jobs: 4 }, has: ["remote"], state: "ready",
+      width: { places: 4, reopened: now, ceiling: 2 }, windows: [] }
+  ]);
+  const first = reserve(h, { id: "w:1", what: "agent", person: "user", zone: "core", session: "a1", account: "remote" });
+  assert.ok(first.held);
+  assert.ok(h.tables.resource.get("here/remote").width.next > now);
+  assert.equal(h.modules.resource.rest(h, first.id), true);
+  assert.equal(h.modules.resource.wake(h, first.id), true, "resting held lease must wake despite inter-start next stagger");
+  assert.equal(h.modules.resource.rest(h, first.id), true);
+  h.tables.resource.set("here/remote", { width: { places: 4, reopened: now, ceiling: 2, until: now + 60_000 } });
+  assert.equal(h.modules.resource.wake(h, first.id), false, "resting held lease must still honor account until pause");
+});

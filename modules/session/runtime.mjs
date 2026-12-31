@@ -606,7 +606,7 @@ async function release(hub, row) {
   const pendingSuccessor = hub.modules.post.pendingSuccessor(hub, s);
   if (s.ended) {
     if (pendingSuccessor) hub.modules.session.handoff(hub, s.name);
-    else finish(hub, s.name);
+    else if (!s.after) finish(hub, s.name);
     hub.emit("session.gone", { ref: "session/" + s.name, zone: s.zone, data: { who: s.name } });
     return;
   }
@@ -628,6 +628,16 @@ async function release(hub, row) {
     }
   }
   if (s.state === "lost" && !row.request?.trial) retryLost(hub, s);
+  else if (!row.request?.trial && ["working", "starting"].includes(s.state) &&
+      ["program ended", "unconfirmed pipe write"].includes(row.why)) {
+    hub.after(() => {
+      const cur = hub.tables.session.get(s.name);
+      if (cur && cur.shift === row.n && !cur.ended && !cur.held && !cur.after && ["working", "starting"].includes(cur.state)) {
+        const sh = runtime(hub).get({ session: s.name, n: row.n });
+        if (sh?.ended != null && sh.released != null) resumeStopped(hub, s.name);
+      }
+    });
+  }
 }
 
 function armAllowanceRetry(hub, name, until) {
@@ -718,7 +728,9 @@ export async function restore(hub, { rest = false } = {}) {
     }
   };
   for (const { session } of hub.store.all("SELECT e.session FROM external e JOIN session s ON s.name=e.session WHERE s.ended IS NULL")) await doorFor(hub, session);
-  for (const ref of hub.store.all("SELECT session,n FROM shift WHERE ended IS NULL OR released IS NULL ORDER BY session,n")) {
+  for (const ref of hub.store.all(`SELECT x.session, x.n FROM shift x LEFT JOIN session s ON s.name = x.session
+      WHERE x.ended IS NULL OR x.released IS NULL
+      ORDER BY (x.ended IS NULL), (x.state != 'closing'), (s.ended IS NULL), (s.before IS NOT NULL), x.session, x.n`)) {
     const { session: name, n } = ref;
     try {
       const row = shifts.get(ref);
@@ -749,12 +761,25 @@ export async function restore(hub, { rest = false } = {}) {
   if (rest) return;
   for (const row of stopped.find(hub, -1)) hub.tx(() => stopped.mend(hub, [row]));
   for (const s of hub.tables.session.all(`WHERE origin='hub' AND machine=? AND ended IS NULL AND after IS NULL AND era IS NULL
-      AND NOT coalesce(held,0) AND state='starting' AND coalesce(shift,0)=0 AND before IS NOT NULL`, localMachine(hub))) {
+      AND NOT coalesce(held,0) AND state='starting' AND opened IS NULL AND before IS NOT NULL`, localMachine(hub))) {
     const prior = hub.tables.session.get(s.before);
+    const openShift = hub.store.get("SELECT session, n, pid FROM shift WHERE session=? AND ended IS NULL ORDER BY n DESC LIMIT 1", s.name);
     if (prior && !prior.after && !prior.held && prior.noted?.target === s.name) {
-      if (!hub.store.value("SELECT 1 FROM shift WHERE session=? AND ended IS NULL", prior.name))
-        hub.modules.session.handoff(hub, prior.name);
-    } else {
+      if (!openShift) {
+        if (!hub.store.value("SELECT 1 FROM shift WHERE session=? AND ended IS NULL", prior.name))
+          hub.modules.session.handoff(hub, prior.name, { retry: Boolean(s.shift) });
+      } else if (!openShift.pid) {
+        const side = openShift.session + "/" + openShift.n;
+        if (!hub.store.value("SELECT 1 FROM job WHERE kind='session.launch' AND side=? AND state IN ('open','begun')", side)) {
+          const row = shifts.get(openShift);
+          if (row && row.state === "opening") {
+            shifts.order("launch", row);
+            shifts.save(row);
+          }
+        }
+      }
+    } else if (!openShift || !openShift.pid) {
+      if (openShift) await shifts.close(openShift, "handover cancelled");
       hub.modules.session.close(hub, s.name, "handover cancelled");
     }
   }
@@ -847,6 +872,16 @@ export const jobs = {
         if (row && row.ended == null && dead && hub.closing) {
           await releasePlace(hub, hub.tables.session.get(row.session), row).catch(() => {});
         }
+        const currentSession = row && hub.tables.session.get(row.session);
+        const alreadyStopped = !currentSession || currentSession.ended != null || currentSession.state === "closed"
+          || currentSession.held || !row || row.ended != null || row.state === "closing" || row.state === "closed"
+          || !shifts.live(row);
+        if (!trial && !hub.closing && alreadyStopped) {
+          if (row && row.ended == null && dead) {
+            await shifts.close(data, row.why || (currentSession?.held ? "held" : "closed")).catch(() => {});
+          }
+          return false;
+        }
         if (!trial && !hub.closing && row && dead && row.ended == null) {
           if (error.code === "WAKE_UNAVAILABLE") {
             const current = hub.tables.session.get(row.session);
@@ -877,7 +912,11 @@ export const jobs = {
         throw error;
       }
     },
-    look: (hub, { data }) => runtime(hub).resume(data) },
+    look: (hub, { data }) => {
+      const shifts = runtime(hub), row = shifts.get(data);
+      if (row && row.ended == null && row.pid && shifts.watchers.has(row.session + "/" + row.n)) return true;
+      return shifts.resume(data);
+    } },
   "session.flush": { died: "look", limit: "15s", tries: [],
     run: (hub, { data }) => runtime(hub).flush(data),
     look: (hub, { data }) => runtime(hub).resume(data) },

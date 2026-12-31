@@ -14,7 +14,7 @@
 
 ## 里面有什么
 
-计划、报告、决策、依据、交接、经验、Skill、图片和链接。每一份都有地址，例如 `quay:/tides.md`：冒号前面是分区，能看这个分区的人就能看它。`A12` 是同一份内容的编号。
+任务书、报告、决策、证据、交接、经验、技能、图片和链接。每一份都有地址，例如 `quay:/tides.md`：冒号前面是分区，能看这个分区的人就能看它。`A12` 是同一份内容的编号。
 
 ```sh
 swarm write quay:/tides.md --text "High tide at 16:40." "The ramp is steepest at low tide."

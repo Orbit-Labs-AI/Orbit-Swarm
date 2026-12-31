@@ -692,6 +692,7 @@ test("same look four times within ten minutes ends with the matching wait comman
     assert.doesNotMatch(r.text, /unchanged since/);
     at += 60_000;
   }
+  hub.setTo("userLanguage", "en");
   const fourth = await (await ask()).json();
   assert.match(fourth.text, new RegExp(`— unchanged since \\d\\d:\\d\\d; swarm wait --for '${task.id}\\.state != "doing"' tells you when something needs you`));
   const fifthZh = await (await ask("zh")).json();
@@ -704,6 +705,7 @@ test("same look four times within ten minutes ends with the matching wait comman
 test("new mail remark fires once per arrival over HTTP and MCP even after reading earlier mail via inbox", async t => {
   const server = await endpoint(t, { installed: true });
   const { hub, post, become } = server;
+  hub.setTo("userLanguage", "en");
   const now = hub.now();
   hub.tables.session.add({ name: "ada", person: "user", role: "build", zone: "core", state: "idle", since: now });
   hub.tables.post.add({ session: "ada", zone: "core", role: "build", state: "held", since: now });

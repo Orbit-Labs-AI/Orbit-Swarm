@@ -367,8 +367,8 @@ export class Ledger {
     return [...digests];
   }
 
-  ready(input) {
-    return this.offer(input, { decided: true, dry: true }) === "done";
+  ready(input, options) {
+    return this.offer(input, { ...options, decided: true, dry: true }) === "done";
   }
 
   #safeAt(line) {
@@ -376,7 +376,11 @@ export class Ledger {
     return Math.ceil(line.at / 1000) - stop * 1000;
   }
 
-  offer(input, { decided = false, source, dry = false, frames, commit } = {}) {
+  future(line) {
+    return this.#safeAt(line) > Math.max(this.hub.now(), Math.floor(this.#clock / 1000));
+  }
+
+  offer(input, { decided = false, source, dry = false, frames, commit, verifiedClock = false } = {}) {
     const body = bytes(input);
     if (Buffer.byteLength(body) > maxLine) return "fork";
     const line = parse(body), { from, n, prev, at, seen, rows, events } = line;
@@ -413,7 +417,7 @@ export class Ledger {
         if (prior != null && at <= prior) return "fork";
       }
     }
-    if (this.#safeAt(line) > hub.now()) return "wait";
+    if (!verifiedClock && this.future(line)) return "wait";
     const bodies = this.digests(line);
     if (bodies.some(d => !frames?.has(d) && !hub.objects?.info(d))) return "wait";
     if (events.some(e => e.origin !== from || e.ledgerSeq !== n || !count(e.sourceSeq) || e.at !== Math.floor(at / 1000))) return "fork";
@@ -486,8 +490,10 @@ export class Ledger {
         const n = this.seq(id) + 1;
         if (at >= n) this.hub.peer?.progress?.missing(id, n, false);
       }
-      const safe = this.#safeAt(queue[0].line);
-      if (safe > this.hub.now() && (next == null || safe < next)) next = safe;
+      if (!queue[0].options?.verifiedClock) {
+        const safe = this.#safeAt(queue[0].line);
+        if (safe > Math.max(this.hub.now(), Math.floor(this.#clock / 1000)) && (next == null || safe < next)) next = safe;
+      }
     }
     if (this.#resumeAt !== next) {
       this.#resumeAt = next;
@@ -593,6 +599,7 @@ export class Ledger {
   #pinned() {
     return this.picture.dirty || this.store.value("SELECT 1 FROM closing LIMIT 1")
       || this.hub.tables.period?.count("state IN ('closing','reopening')")
+      || this.hub.peer?.comparing?.()
       || this.store.value("SELECT 1 FROM stray s WHERE NOT EXISTS (SELECT 1 FROM returned r WHERE r.ledger=s.name AND r.n=s.n AND r.sum=s.sum) LIMIT 1");
   }
 

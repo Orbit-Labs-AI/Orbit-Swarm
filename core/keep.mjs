@@ -5,6 +5,7 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import pkg from "../package.json" with { type: "json" };
 import { DatabaseSync } from "node:sqlite";
+import { pathToFileURL } from "node:url";
 import { registerRoot } from "../surface/installation.mjs";
 import * as host from "../host/process.mjs";
 import { writeCrashFile } from "./crash.mjs";
@@ -85,12 +86,25 @@ export function runningAgents(root = ROOT) {
   } catch {}
   const file = path.join(state, path.basename(DB));
   if (!fs.existsSync(file)) return [];
-  using db = new DatabaseSync(file, { readOnly: true });
-  if (inspectCopyDb(db, file)) return [];
-  if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='shift'").get()) return [];
-  const rows = db.prepare(`SELECT session,n,pid,born,boot,"group" FROM shift
-    WHERE ended IS NULL AND kind='program' AND pid IS NOT NULL`);
-  return Array.from(rows.iterate()).filter(host.alive);
+  const wal = file + "-wal";
+  const walSize = fs.statSync(wal, { throwIfNoEntry: false })?.size ?? 0;
+  let tmp = null, target = pathToFileURL(file).href + "?mode=ro&immutable=1";
+  try {
+    if (walSize > 0) {
+      tmp = fs.mkdtempSync(path.join(os.tmpdir(), "swarm-keep-"));
+      target = path.join(tmp, path.basename(file));
+      fs.copyFileSync(file, target);
+      fs.copyFileSync(wal, target + "-wal");
+    }
+    using db = new DatabaseSync(target, { readOnly: true, timeout: 0 });
+    if (inspectCopyDb(db, file)) return [];
+    if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='shift'").get()) return [];
+    const rows = db.prepare(`SELECT session,n,pid,born,boot,"group" FROM shift
+      WHERE ended IS NULL AND kind='program' AND pid IS NOT NULL`);
+    return Array.from(rows.iterate()).filter(host.alive);
+  } finally {
+    if (tmp) try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
+  }
 }
 
 export function cleanShiftFolders(root = ROOT) {
@@ -118,11 +132,12 @@ export async function stopAgents(root = ROOT) {
 }
 
 export async function up({ explicit = false } = {}) {
-  if (explicit) {
-    if (fs.existsSync(path.join(SWARM_HOME, "state", "install.json"))) registerRoot({ home: SWARM_HOME, root: ROOT });
-    fs.rmSync(STOPPED, { force: true });
+  if (explicit) fs.rmSync(STOPPED, { force: true });
+  const result = await startKeeper();
+  if (explicit && fs.existsSync(path.join(SWARM_HOME, "state", "install.json"))) {
+    registerRoot({ home: SWARM_HOME, root: ROOT });
   }
-  return startKeeper();
+  return result;
 }
 
 export async function down({ root = ROOT, agents = false } = {}) {
@@ -234,9 +249,14 @@ export async function keep({ silence = 25000, pause = 1000, grace = 1200, downGr
     record(result.notice ?? "following group rollback to " + version);
   }
 
+  function isHistoryRest() {
+    const info = fs.lstatSync(REST, { throwIfNoEntry: false });
+    return Boolean(info?.isFile() && info.size === 8 && fs.readFileSync(REST, "utf8") === "history\n");
+  }
+
   function rest(why) {
     state.mode = "rest";
-    fs.writeFileSync(REST, new Date().toISOString() + "\n", { mode: 0o600 });
+    if (!isHistoryRest()) fs.writeFileSync(REST, new Date().toISOString() + "\n", { mode: 0o600 });
     record(why);
     note();
   }
@@ -328,9 +348,11 @@ export async function keep({ silence = 25000, pause = 1000, grace = 1200, downGr
         if (watching) report(reportHubReady, { ...options, pid: current.pid, born: Date.now() })
           .catch(error => record("readiness report failed: " + error.message));
       } else if (message?.alive != null) {
-        state.seq = message.alive;
-        state.life = message.life ?? state.life;
-        state.board = message.board ?? state.board;
+        if (!message.holdSeq) {
+          state.seq = message.alive;
+          state.life = message.life ?? state.life;
+          state.board = message.board ?? state.board;
+        }
         note(ready);
         if (state.previous && ready) {
           const change = watch().data;

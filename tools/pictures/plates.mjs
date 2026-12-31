@@ -8,7 +8,7 @@ const beside = (...parts) => ({ beside: parts }), above = (...parts) => ({ above
 /** A window: AT is its address, given the names that the scene has for its tasks and sessions; ACT is what a person would do in it before the picture is taken. */
 const window = (name, width, height, at, more = {}) => ({ name, width, height, at, ...more });
 /** Only the place itself, without the navigation: one window of a plate shows where one is, the others needn't repeat it. */
-const plain = "nav { display: none !important; } #app { grid-template-columns: minmax(0, 1fr) !important; } :is(.pane, .alone) { margin: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; height: 100dvh !important; }";
+const plain = ":root { --thumb: 0px !important; } nav { display: none !important; } #app { grid-template-columns: minmax(0, 1fr) !important; } :is(.pane, .alone) { margin: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; height: 100dvh !important; }";
 /** Without the head of a page, where the window beside it has the same one. */
 const few = "main > .views, .headline > .wider, .compose .kind-line { display: none !important; }"; // the ways to choose, where nothing is chosen
 const bare = ".sheet > header, .stage > .head { display: none !important; }";
@@ -35,14 +35,14 @@ export const plates = {
       beside(
         above(window("order", 472, 490, () => "", { css: plain + few, act: paste }), window("checks", 472, 306, task("ends"), { css: plain + bare, act: (page) => page.reach("Done when") })),
         window("plan", 448, 812, (names) => "#/tasks?of=" + names.ashore, { css: plain + few + ".node .why { display: none !important; }" })),
-      window("task", INNER, 456, task("ends"), { css: plain + quiet })
+      window("task", INNER, 424, task("ends"), { css: plain + quiet })
     )
   },
   asks: {
     grounds: ["light", "dark"],
     layout: above(
-      window("question", INNER, 560, notice("lift?")),
-      beside(window("permission", 560, 700, () => "#/notices", { css: plain, act: (page) => page.press("main a, main button", "pmtiles") }), window("phone", 360, 700, () => "#/notices", { touch: true, act: decide }))
+      window("question", INNER, 710, notice("lift?")),
+      beside(window("permission", 560, 740, () => "#/notices", { css: plain, act: (page) => page.press("main a, main button", "pmtiles") }), window("phone", 360, 740, () => "#/notices", { touch: true, act: decide }))
     )
   },
   messages: {
@@ -54,19 +54,19 @@ export const plates = {
   },
   library: {
     grounds: ["light", "dark"],
-    layout: above(window("file", INNER, 590, () => "#/artifact/2"), window("list", INNER, 420, () => "#/library"))
+    layout: above(window("file", INNER, 558, () => "#/artifact/2"), window("list", INNER, 420, () => "#/library"))
   },
   team: {
     grounds: ["light", "dark"],
-    layout: above(window("zones", INNER, 520, () => "#/team", { act: view("Zones and rights") }), window("members", INNER, 372, () => "#/team", { css: plain, act: view("Members and devices") }))
+    layout: above(window("zones", INNER, 590, () => "#/team", { act: view("Zones and rights") }), window("members", INNER, 372, () => "#/team", { css: plain, act: view("Members and devices") }))
   },
   operations: {
     grounds: ["light", "dark"],
-    layout: above(window("connections", INNER, 376, () => "#/operations", { css: plain }), window("trouble", INNER, 410, () => "#/trouble/1", { css: plain }))
+    layout: above(window("connections", INNER, 376, () => "#/operations", { css: plain }), window("trouble", INNER, 560, () => "#/trouble/1", { css: plain }))
   },
   figures: {
     grounds: ["light", "dark"],
-    layout: above(window("flow", INNER, 460, () => "#/stats"), beside(window("target", 460, 640, task("module fast"), { css: plain + quiet }), window("models", 460, 640, () => "#/stats", { css: plain + few, act: view("Models") })))
+    layout: above(window("flow", INNER, 428, () => "#/stats"), beside(window("target", 460, 712, task("module fast"), { css: plain + quiet }), window("models", 460, 712, () => "#/stats", { css: plain + few, act: view("Models") })))
   },
   terminal: {
     grounds: ["light", "dark"],
@@ -99,19 +99,19 @@ const asked = [".notice-row:has(+ .reader)", ".reader"];
 export const steps = {
   // The first ten minutes
   began: { ...told("begun", 960, 840, () => ""), moves: true },
-  waits: told("begun", 780, 760, () => "#/notices", [".headline", ".notice-book"], (page, { quay }) => page.press(".notice-row", quay.where.slice(0, -1))),
+  waits: told("begun", 780, 760, () => "#/notices", [".headline", ".notice-row:first-of-type", ".notice-row:has(+ .reader)", ".reader"], (page, { quay }) => page.press(".notice-row", quay.where.slice(0, -1))),
   failed: told("begun", 860, 1500, () => "#/task/coastline%2Fzoom", [{ heading: "How it went" }]),
   // Give a request and follow it
   points: step(780, 760, () => "", ["dialog[open]"], paste),
-  plan: step(900, 760, (names) => "#/tasks?of=" + names.ashore, [".headline", ".views", { until: ".graph h3:nth-of-type(2)" }]),
+  plan: step(960, 760, (names) => "#/tasks?of=" + names.ashore, [".headline", ".views", { until: ".graph h3:nth-of-type(2)" }]),
   proved: step(780, 1400, task("ends"), [{ heading: "Done when" }]),
-  changed: step(1200, 900, task("ashore"), [{ heading: "Asked for" }]),
+  changed: step(860, 900, task("ashore"), [{ heading: "Asked for" }]),
   joined: told("finished", 780, 900, () => "#/operations", ["main section", { heading: "Joined the main line" }], view("Repositories")),
   accepted: told("finished", 780, 1100, () => "#/notices", asked, (page, { order }) => page.press("main a, main button", order.split("\n")[0].slice(3))),
   // Answer and decide
   chosen: step(780, 1100, notice("lift?"), asked),
   allowed: step(780, 1100, () => "#/notices", asked, (page) => page.press("main a, main button", "npm install")),
-  written: step(780, 760, () => "#/messages", [".compose"], write),
+  written: { ...step(780, 760, () => "#/messages", [".compose"], write), css: plain + ".headline > h1 { display: none !important; }" },
   stopped: step(780, 760, () => "#/operations", ["dialog[open]"], view("Server", (page) => page.press("main button", "Stop everything"))),
   called: step(780, 760, () => "#/notices", ["dialog[open]"], view("When it calls you", (page) => page.press("dialog button", "Only urgent"))),
   // Connect your agents
@@ -126,7 +126,7 @@ export const steps = {
   server: step(860, 760, () => "#/operations", [".care"], view("Server")),
   // Write a type of your own
   kinds: { ...step(860, 900, () => "#/library?show=types&kind=message", [".types section"]), css: plain + ".type:nth-last-child(n+5) { display: none !important; }" },
-  own: told("begun", 780, 760, () => "#/messages", [".compose"], own)
+  own: { ...told("begun", 940, 760, () => "#/messages", [".compose"], own), css: plain + ".headline > h1 { display: none !important; }" }
 };
 
 /** Writes a question to the lead, as far as the button that sends it. */

@@ -14,7 +14,7 @@ learn({
 });
 learn({
   "Try it": "试一试", Trying: "正在试", "Tried {name}": "已试过{name}", "Try {name}?": "试一下 {name}？", "A trial runs a few short turns with this harness and uses a little of its allowance.": "会用这个 Harness 运行几轮很短的对话，消耗少量额度。",
-  "Sign in": "登录", "Sign in to {name}": "登录 {name}", "Run this in the terminal of this machine. It opens the page on which you sign in: {command}": "在这台机器的终端运行这条命令，它会打开登录页面：{command}", "I have signed in": "已登录", "Looking again": "正在检查", "Looked at {name} again": "已重新检查 {name}",
+  "Sign in": "登录", "Sign in to {name}": "登录 {name}", "Run this in the terminal of this machine to see how to sign in: {command}": "在这台机器的终端运行这条命令，查看如何登录：{command}", "I have signed in": "已登录", "Looking again": "正在检查", "Looked at {name} again": "已重新检查 {name}",
 });
 Object.assign(DEEDS, {
   "harness.try": { name: "Try it", doing: "Trying", done: "Tried {name}", sure: "A trial runs a few short turns with this harness and uses a little of its allowance." },
@@ -37,7 +37,7 @@ function helpFor(one) {
   if ((one.machine ?? "here") !== "here" || one.why === "not installed" || one.state === "trying") return null;
   const name = one.name ?? one.id, about = { word: true, ref: "harness/" + one.id, name }, asked = one.why === "not signed in" && (state.notices ?? []).find((n) => n.type === "signin" && n.state === "open" && n.data?.command?.split(" ")[0] === one.id);
   if (asked) return h("a", { class: "button strong", href: hrefOf("notice/" + asked.id) }, t("Sign in"));
-  if (one.why === "not signed in") return does("harness.check", { id: one.id }, { ...about, strong: true, title: t("Sign in to {name}", { name }), follows: t("Run this in the terminal of this machine. It opens the page on which you sign in: {command}", { command: "swarm connect " + one.id }), yes: "I have signed in" });
+  if (one.why === "not signed in") return does("harness.check", { id: one.id }, { ...about, strong: true, title: t("Sign in to {name}", { name }), follows: t("Run this in the terminal of this machine to see how to sign in: {command}", { command: "swarm connect" }), yes: "I have signed in" });
   return does("harness.try", { id: one.id, spend: true }, { ...about, quiet: one.tried?.length > 0, title: t("Try {name}?", { name }) });
 }
 /** Every harness on every machine: whether it is signed in, how many sessions it holds, and what it could do when it was tried. */

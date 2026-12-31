@@ -189,7 +189,8 @@ export const told = {
   "session.back": ["{who} works on by itself again."],
   "session.asleep": ["{who} sleeps until something happens."],
   "session.rescued": ["The unsaved work of {who} was kept: {n} files.", "The unsaved work of {who} was kept."],
-  "session.ceiling": ["{who} has filled {percent}% of its context.", "{who} has nearly filled its context."],
+  "session.ceiling": ["{who} has used {percent}% of its budget ceiling.", "{who} has nearly reached its budget ceiling."],
+  "session.ceiling held": ["{who} has reached its budget ceiling."],
   "post.asked": ["{who} asked for a post in “{title}”.", "{who} asked for a post."],
   "post.held": ["{who} took a post in “{title}”.", "{who} took a post."],
   "post.ended": ["{who} left its post in “{title}”.", "{who} left its post."],
@@ -251,6 +252,7 @@ export const told = {
   "machine.fault": ["A machine error occurred on “{title}”.", "A machine error occurred."],
   "peer.drift": ["A peer machine's clock drifted."],
   "peer.split": ["Peer machines diverged and need reconciliation."],
+  "secret.allowed": ["{who} allowed a secret for {what}.", "{who} allowed a secret."],
   "secret.used": ["{who} used an approved secret."],
   "stats.forecast": ["Updated budget forecast for “{title}”.", "Updated budget forecast."],
   "stats.marked": ["{who} recorded a change mark: {title}.", "{who} recorded a change mark."],
@@ -286,7 +288,7 @@ const spanOf = ({ ms, by, after, seconds, awayMs, overdueMs }) => [ms, by, after
 
 /** The sentence for an event that brings none, with all its values: { say, data, text }. SPEAKER names a session, SPAN tells a time. */
 export function tell(hub, { kind, ref, by, zone, data = {} }, { speaker, span }) {
-  const outcome = [data.new && "new", data.error && "failed", data.state, data.how, data.form, data.after, data.action, data.why].find((one) => typeof one === "string" && told[kind + " " + one]), sentences = [...(told[kind + " " + outcome] ?? []), ...(told[kind] ?? [])];
+  const outcome = [data.new && "new", data.error && "failed", data.held && "held", data.state, data.how, data.form, data.after, data.action, data.why].find((one) => typeof one === "string" && told[kind + " " + one]), sentences = [...(told[kind + " " + outcome] ?? []), ...(told[kind] ?? [])];
   if (!sentences.length) return;
   const no = /^message[/:](\d+)/.exec(data.thing ?? ref ?? "")?.[1], time = spanOf(data), { scope } = data, where = scope === undefined ? undefined : !scope || scope === "*" ? "the whole swarm" : nameOf(hub, scope) ?? String(scope).replace(/^\w+[/:]/, "");
   const values = {

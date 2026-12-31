@@ -118,7 +118,9 @@ async function many(client, call, options) {
 
 export async function command(client, input, options = {}) {
   const { table } = client;
-  const lang = options.lang ?? languageOf(options.env ?? process.env);
+  const env = options.env ?? process.env;
+  const lang = options.lang ?? languageOf(env);
+  const formLang = options.lang ?? (env.SWARM_LANG ? languageOf(env) : (lang === "zh" ? "zh" : undefined));
   if (Array.isArray(input)) {
     if (options.confined && input[0] === "completion") fail("right", "this command needs a direct invocation");
     const answer = docs(client, input, options.signal, lang);
@@ -200,7 +202,7 @@ export async function command(client, input, options = {}) {
   const phone = name === "open" && args.phone && options.tty && !form.json && !phoneSvgOut;
   const as = form.json || destination || phone || phoneSvgOut ? "json" : "words";
   const settings = { key, as: form.as, dry: form.dry, trace: options.trace,
-    form: { as, lang, room: form.room, tty: options.tty, alias, old, page: form.page,
+    form: { as, ...(formLang && { lang: formLang }), room: form.room, tty: options.tty, alias, old, page: form.page,
       doNotTrack: name === "telemetry.show" && process.env.DO_NOT_TRACK === "1" || undefined,
       telemetryOff: name === "telemetry.show" && process.env.SWARM_TELEMETRY === "0" || undefined },
     idle: fn.waits ? ((args.timeout ?? 540) + 5) * 1000 : undefined };
@@ -212,6 +214,23 @@ export async function command(client, input, options = {}) {
     options.progress?.("Running " + name.replace(".", " "));
     const run = name === "run" && !confined ? { tell: form.json ? undefined : options.tell, cwd: client.workspace ?? process.cwd() }
       : name === "enter" && !confined ? { cwd: client.workspace ?? process.cwd() } : {};
+    if (name === "secret.allow" && !form.dry) {
+      if (options.interactive === false) {
+        fail("person", lang === "zh"
+          ? "授权密钥需要交互式终端确认；请在交互式终端中运行 swarm secret allow。"
+          : "Allowing a secret requires interactive terminal confirmation; run swarm secret allow from an interactive terminal.");
+      }
+      if (options.confirm) {
+        const preview = await client.do(name, args, { ...settings, key: randomUUID(), dry: true, form: { ...settings.form, as: "json" }, signal });
+        const summary = (preview?.uses ?? []).map(u => `${u.for} in ${u.zone}${u.digest ? ` (${u.digest.slice(0, 19)}…)` : ""}`).join(", ");
+        const prompt = lang === "zh"
+          ? `确认允许密钥 ${args.name} 用于 ${summary || args.for}？[y/N] `
+          : `Allow secret ${args.name} for ${summary || args.for}? [y/N] `;
+        if (!await options.confirm(prompt)) {
+          fail("usage", lang === "zh" ? "已取消密钥授权。" : "Secret authorization cancelled.");
+        }
+      }
+    }
     const direct = fn.secret ? { secret: await options.secret(), retryFor: 0 } : {};
     const result = await client.do(name, args, { ...settings, ...run, ...direct, signal });
     if (Number.isInteger(result?.exit)) options.exit?.(result.exit);

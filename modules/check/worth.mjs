@@ -90,7 +90,7 @@ export function estimate(prior, testers) {
   const seen = new Set();
   let odds = prior / (1 - prior), n = Infinity;
   for (const t of testers) {
-    if (seen.has(t.family)) continue;
+    if (!t.family || seen.has(t.family)) continue;
     seen.add(t.family);
     n = Math.min(n, t.n);
     odds *= (1 - t.refuses) / (1 - t.finds);

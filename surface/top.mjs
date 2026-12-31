@@ -17,6 +17,7 @@ const localTitle = (m, s) => m.lang === "zh" && typeof s === "string"
 const title = (m, row) => m.lang === "zh" && row?.zh || localTitle(m, row?.title);
 const zhEvent = s => String(s ?? "")
   .replace(/^Round (\d+) of “(.+)” ended\.$/, (_, n, what) => `“${what.replace(/^Test of /, "测试：")}”第 ${n} 轮结束。`)
+  .replace(/^(.+?) joined to work on “(.+)”\.$/, (_, who, what) => `${who} 开始参与“${what.replace(/^Test of /, "测试：")}”。`)
   .replace(/^(.+?) is working on “(.+)”\.$/, (_, who, what) => `${who} 正在处理“${what.replace(/^Test of /, "测试：")}”。`)
   .replace(/^(.+?) finished a turn\.$/, "$1 完成了一轮工作。")
   .replace(/^(.+?) closed the session\.$/, "$1 结束了会话。")

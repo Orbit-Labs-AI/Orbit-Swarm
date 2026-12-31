@@ -24,7 +24,7 @@ function permitted(hub, caller, query) {
 }
 async function scan(hub, query, read, caller) {
   const { allowed, personal } = permitted(hub, caller, query);
-  const names = list(hub, { all: true }).map(row => row.id).filter(id => {
+  const names = list(hub, { all: true }).filter(row => !row.deprecated).map(row => row.id).filter(id => {
     if (query.harness && query.harness !== id) return false;
     const a = adapter(hub, id);
     return a.talks && a.spoken && (personal || allowed.some(t => t.harness === id));

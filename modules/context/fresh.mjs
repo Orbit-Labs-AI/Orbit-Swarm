@@ -69,12 +69,18 @@ function queue(hub, entry, reader, kind, wake, delay, by) {
   const table = hub.tables.file_notice;
   const prior = table.first("WHERE reader=? AND entry=? AND kind=?", reader, entry.id, kind);
   if (prior) table.set(prior.id, { n: entry.version, by: prior.by && prior.by !== reader ? prior.by : by, wake: prior.wake || wake });
-  else if (reader !== by) table.add({ entry: entry.id, n: entry.version, reader, kind, due: hub.now() + delay, by, wake });
+  else if (reader !== by) {
+    const batch = !kind.startsWith("clash/")
+      ? table.first("WHERE reader=? AND kind=? AND due>=? ORDER BY due ASC", reader, kind, hub.now())
+      : null;
+    table.add({ entry: entry.id, n: entry.version, reader, kind, due: batch ? batch.due : hub.now() + delay, by, wake });
+  }
 }
 export function notify(hub, row) {
-  const a = hub.tables.artifact.get(row.entry);
-  hub.tables.file_notice.drop(row.id);
+  if (!hub.tables.file_notice.get(row.id)) return;
   if (row.kind.startsWith("clash/")) {
+    const a = hub.tables.artifact.get(row.entry);
+    hub.tables.file_notice.drop(row.id);
     const v = version(hub, row.entry, row.n);
     if (!a || a.gone || a.held || a.era || v?.state !== "beside" || v.cause !== "clash") return;
     const chief = a.zone ? chiefOf(hub, a.zone) : leadOf(hub);
@@ -86,14 +92,29 @@ export function notify(hub, row) {
     hub.modules.message.tell(hub, chief.name, text, { urgent: true });
     return;
   }
+  const cutoff = Math.max(hub.now(), row.due);
+  const group = hub.tables.file_notice.all("WHERE reader=? AND kind=? AND due<=? ORDER BY due ASC, id ASC", row.reader, row.kind, cutoff);
+  for (const item of group) hub.tables.file_notice.drop(item.id);
   const recipient = hub.tables.session.get(row.reader);
-  if (!a || a.gone || a.era || a.held || !a.version || recipient?.ended != null || row.by === row.reader) return;
+  if (recipient?.ended != null) return;
   const human = !recipient && (row.reader === "user" || hub.tables.person.get(row.reader)?.state === "open");
   if (!recipient && !human) return;
   const caller = participant(hub, row.reader);
-  if (!canSee(hub, caller, "see", a.zone)) return;
-  const text = "A" + a.id + "@" + a.version + " " + where(a) + (row.kind === "stale" ? ": " + a.stale : " changed");
-  hub.modules.message.tell(hub, row.reader, text, { urgent: !!row.wake });
+  const lines = [];
+  let urgent = false;
+  for (const item of group) {
+    if (item.by === item.reader) continue;
+    const a = hub.tables.artifact.get(item.entry);
+    if (!a || a.gone || a.era || a.held || !a.version) continue;
+    if (!canSee(hub, caller, "see", a.zone)) continue;
+    urgent ||= !!item.wake;
+    lines.push("A" + a.id + "@" + a.version + " " + where(a) + (item.kind === "stale" ? ": " + a.stale : " changed"));
+  }
+  if (!lines.length) return;
+  const body = lines.length <= 5
+    ? lines.join("\n")
+    : [...lines.slice(0, 4), `… and ${lines.length - 4} more`].join("\n");
+  hub.modules.message.tell(hub, row.reader, body, { urgent });
 }
 function stale(hub, a, why) {
   if (!a || a.stale || !a.version || a.gone || a.era || !hub.mine(ref(a))) return;
@@ -250,7 +271,8 @@ export function change(hub, args, caller) {
       if (args.covers) covers(hub, a, args.covers);
       if (args.checked) update.stale = null;
       const to = where({ ...a, ...update });
-      charge(hub, a, caller, args.checked ? "checked" : "move", { before: where(a), after: to, why: args.checked });
+      const checkedAfter = args.checked && a.version ? to + "@" + a.version : to;
+      charge(hub, a, caller, args.checked ? "checked" : "move", { before: where(a), after: checkedAfter, why: args.checked });
       hub.tables.artifact.set(a.id, update);
       hub.emit(args.checked ? "context.checked" : "context.moved", { zone: a.zone, ref: ref(a), by: caller.name,
         data: args.checked ? { path: to, why: args.checked } : { from: where(a), to } });

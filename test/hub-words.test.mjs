@@ -115,6 +115,15 @@ test("a refusal says why in the language of the reader; one that nobody has tran
   speak("en");
   assert.equal(refusal("wait for the step or use --now"), "It is in the middle of a step.");
   assert.equal(refusal("choose a future deadline"), "choose a future deadline.");
+  assert.equal(refusal("there is no halt #999999"), "There is no halt #999999.");
+  speak("zh");
+  assert.equal(refusal("there is no halt #999999"), "没有编号为 #999999 的暂停。");
+  assert.equal(refusal("there is no task type task/no-such-type-zzz (swarm type list --board task)"), "没有任务类型 task/no-such-type-zzz（运行 swarm type list --board task 查看）。");
+  assert.equal(refusal("there is no notice type notice/bogus-type-xyz (swarm type list --board notice)"), "没有通知类型 notice/bogus-type-xyz（运行 swarm type list --board notice 查看）。");
+  assert.equal(refusal("there is no task type task/bad"), "没有任务类型 task/bad。");
+  assert.equal(refusal("there is no notice type notice/bad"), "没有通知类型 notice/bad。");
+  assert.equal(refusal("there is no task T99 (swarm task list)"), "没有这个任务。");
+  assert.equal(refusal("there is no notice N99"), "这一项已不存在。");
 });
 
 test("S4-05 & S5-08 hub notices, refusals, wildcard mentions, and plan leads localize cleanly", async () => {

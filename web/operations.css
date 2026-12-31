@@ -80,8 +80,9 @@
   .machine-line > .act { display: flex; gap: var(--s8); }
   .machine-line > .act .quiet-one { margin: 0; }
   .row:is(.job, .loan) { grid-template-columns: var(--sign) minmax(0, 1fr) auto; }
-  .row.job > .soft { display: none; }
+  .row.job > .soft:not(.title, .who, [data-sign]) { display: none; }
   .row.job > .who { display: block; grid-area: 2 / 2; }
+  .row.loan > .button { grid-area: 1 / 3 / span 2; align-self: center; }
   .shown.troubles .row.issue { grid-template-columns: var(--sign) minmax(0, 1fr) auto; }
   .shown.troubles .row.issue > .stand { grid-area: 2 / 2; }
 }

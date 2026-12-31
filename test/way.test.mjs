@@ -1,3 +1,4 @@
+import "./home.mjs";
 import assert from "node:assert/strict";
 import { existsSync, watch } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";

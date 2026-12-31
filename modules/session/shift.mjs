@@ -30,6 +30,7 @@ const same = (s, r) => s && s.shift === r.n && !s.ended && s.origin === "hub";
 export class Shifts {
   watchers = new Map();
   #closing = new Map();
+  #flushing = new Set();
   resting = new Set();
   scheduled = new Set();
   exited = new Set();
@@ -221,15 +222,21 @@ export class Shifts {
   }
 
   async flush(ref) {
-    const change = row => {
-      if (row) return this.save(row);
-      const latest = this.get(ref);
-      return this.live(latest) && latest.state !== "closing" ? latest : null;
-    };
-    while (await flush(this.hub, change, lines => host.send(this.folder(ref), lines))) {
-      if (this.detached) break;
+    const key = keyOf(ref);
+    this.#flushing.add(key);
+    try {
+      const change = row => {
+        if (row) return this.save(row);
+        const latest = this.get(ref);
+        return this.live(latest) && latest.state !== "closing" ? latest : null;
+      };
+      while (await flush(this.hub, change, lines => host.send(this.folder(ref), lines))) {
+        if (this.detached) break;
+      }
+      return true;
+    } finally {
+      this.#flushing.delete(key);
     }
-    return true;
   }
 
   append(row, act) {
@@ -363,6 +370,7 @@ export class Shifts {
     this.drain(ref);
     row = this.get(ref);
     if (row.state === "closing" || !this.live(row)) return this.close(ref, row.why);
+    if (this.#flushing.has(keyOf(ref))) return true;
     const saved = recover(row, []);
     if (saved.close) return this.close(ref, "unconfirmed pipe write");
     this.requestFlush(ref);

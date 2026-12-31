@@ -38,7 +38,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/plates/way-zh-dark.webp">
-    <img src="docs/assets/plates/way-zh-light.webp" alt="四个窗口。左上：新建需求的窗口，里面有三条编号的需求。右：由此生成的计划，34 个任务排成链，已完成 22 个。左下：“写明首末班渡轮”这个任务的三条完成条件，全部满足，附测试员的说明。下：同一个任务的经过，像 Git 那样画出：第 1 轮，测试后退回，第 2 轮，合入主线。" width="100%">
+    <img src="docs/assets/plates/way-zh-light.webp" alt="四个窗口。左上：新建需求的窗口，里面有三条编号的需求。右：由此生成的计划，34 个任务排成链，已完成 22 个。左下：“在码头旁显示首末班渡轮”这个任务的三条完成条件，全部满足，附测试员的说明。下：同一个任务的经过，像 Git 那样画出：第 1 轮，测试后退回，第 2 轮，合入主线。" width="100%">
   </picture><br>
   <em>从粘贴的三条需求，到合入主线的代码。</em>
 </p>

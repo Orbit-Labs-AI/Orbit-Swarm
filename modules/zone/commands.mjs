@@ -179,8 +179,9 @@ export const zoneCommands = {
         nextKeep = { ...(known.keep ?? {}), ...patch };
       }
       const nextIso = isolated;
+      let toggle;
       if (nextIso !== undefined && nextIso !== Boolean(known.isolated)) {
-        const toggle = toggleIsolation(hub, id, nextIso, { confirm: Boolean(confirm) }, caller);
+        toggle = toggleIsolation(hub, id, nextIso, { confirm: Boolean(confirm) }, caller);
         if (toggle.preview) return toggle;
       }
       const appointment = nextChief === undefined ? null : appoint(hub, known, nextChief, caller);
@@ -194,6 +195,7 @@ export const zoneCommands = {
       if (auto === false) {
         hub.tables.zone.set(id, { idleSince: null, wake: null });
       }
+      if (toggle?.changed) return toggle;
     }
   },
   "zone.shape": {

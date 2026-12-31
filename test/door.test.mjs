@@ -148,3 +148,28 @@ test("S127 a member can open and list a personal program using the real door han
   assert.equal(response.status, 200);
   assert.deepEqual(JSON.parse(response.body).rows, []);
 });
+
+test("Ch22: through() during hub.closing throws status 503 away problem without raising hub.fault", async t => {
+  const { through } = await import("../core/window.mjs");
+  const { isProblem } = await import("../core/answer.mjs");
+  const { handler } = await import("../core/http.mjs");
+  const h = setup(t);
+  const caller = { name: "reader", person: "reader", role: "member", proof: "device", trust: "member" };
+  h.tables.person.add({ id: "reader", at: 1, salt: "test" });
+  h.tables.granted.add({ person: "reader", zone: "docs", level: 3, by: "user", at: 1 });
+  const view = through(h, caller);
+  t.after(() => h.store.close());
+  const faultsBefore = h.events.count("kind='hub.fault'");
+  await h.close();
+  assert.throws(() => view.access, err => isProblem(err) && err.status === 503 && err.code === "away" && err.message === "this entrance is closed");
+  // Serving a request through core/requests.mjs while hub.closing returns 503 with zero hub.fault
+  const http = await import("node:http");
+  const srv = http.createServer((req, res) => handler(h)(req, res, caller));
+  await new Promise(resolve => srv.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => srv.close(resolve)));
+  const res = await fetch(`http://127.0.0.1:${srv.address().port}/api/tasks`);
+  const body = await res.json();
+  assert.equal(res.status, 503);
+  assert.equal(body.error, "away");
+  assert.equal(h.events.count("kind='hub.fault'"), faultsBefore);
+});

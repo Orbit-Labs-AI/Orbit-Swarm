@@ -362,12 +362,13 @@ test("Ch22 multi-hub whole-way: M4 visibility & plain wording, C10 lent-machine 
 
   const tNeedSpare = (await swJ(p.a, "task", "add", "Needs spare", "--zone", "core", "--line", "on: spare")).data;
   p.b.child.kill("SIGTERM");
+  const isStranded = n => n.source === "dispatch:away:spare" && Array.isArray(n.about) && n.about.includes("task/" + tNeedSpare.id);
   const strandedNotice = await waitFor(async () => {
     const notices = (await swJ(p.a, "notice", "list")).data?.rows ?? [];
-    return notices.find(n => n.source === "away/" + tNeedSpare.id);
+    return notices.find(isStranded);
   }, 10000, 250);
   assert.ok(strandedNotice, "S101 killing spare must raise a stranded notice on main");
   assert.match(strandedNotice.title, /spare is offline/i);
   await sleep(500);
-  assert.equal(((await swJ(p.a, "notice", "list")).data?.rows ?? []).filter(n => n.source === "away/" + tNeedSpare.id).length, 1);
+  assert.equal(((await swJ(p.a, "notice", "list")).data?.rows ?? []).filter(isStranded).length, 1);
 });

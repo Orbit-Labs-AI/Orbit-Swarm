@@ -2,7 +2,7 @@ import { acknowledgeAgents, away } from "./member-agent.mjs";
 import { fail } from "../../core/answer.mjs";
 import { bootID } from "../../host/identity.mjs";
 import { bind } from "./loan.mjs";
-import { proposal, reserve, release, releaseClosed, reconsider } from "./lease.mjs";
+import { proposal, reserve, release, releaseClosed, dropLocalWait, reconsider } from "./lease.mjs";
 import { book, renew, settle, stillAssigned } from "./purse.mjs";
 import { here, same, state, received, applyDropShares } from "./report.mjs";
 
@@ -308,6 +308,8 @@ export function start(hub) {
     for (const r of hub.tables.lease.all("WHERE node=? AND ended IS NULL", node)) {
       if (r.boot && r.boot !== hub.live.resourceBoot)
         hub.tables.lease.set(r.id, { state: "ended", why: "boot", ended: hub.now(), final: { ended: true, why: "boot" } });
+      else if (r.state === "waits" && dropLocalWait(hub, r))
+        continue;
       else if (r.state === "waits" && typeof r.request.queue === "number")
         hub.at("lease.wait/" + r.id, r.asked + r.request.queue, () => hub.tx(() => reconsider(hub)));
       else releaseClosed(hub, r);

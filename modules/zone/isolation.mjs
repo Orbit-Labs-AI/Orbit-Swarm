@@ -92,19 +92,25 @@ export function toggleIsolation(hub, id, isolated, { confirm = false } = {}, cal
   if (!isolated && parent) throw fail("state", `${id} cannot be unsealed while ancestor ${parent} is isolated`);
   const { ids, affectedSessions, pendingPosts, exposed, snapshot } = inspect(hub, id, isolated);
   if (ids.some(child => !allows(scope, "admin", child))) throw fail("right", "changing isolation requires administration of the whole subtree");
-  const at = hub.now(), actor = caller.name, flag = isolated ? "yes" : "no";
-  const next = `swarm zone set ${id} --isolated ${flag}`;
+  const at = hub.now(), actor = caller.name, zh = caller?.lang === "zh";
+  const next = `swarm zone set ${id} ${isolated ? "--isolated" : "--no-isolated"}`;
   const where = "zone=? AND actor=? AND target=?", key = [id, actor, target];
   if (!isolated || affectedSessions.length || pendingPosts.length || exposed.entries || exposed.messages || confirm) {
     if (!confirm) {
       hub.store.run("INSERT OR REPLACE INTO isolation_preview VALUES(?,?,?,?,?,?)", ...key, snapshot, at, at + 600_000);
       return { preview: true, changed: false, zone: id, isolated, snapshot, affectedSessions, pendingPosts, exposed,
-        say: `preview isolation ${isolated ? "on" : "off"} for ${id}: ${affectedSessions.length} session(s), ${exposed.entries} entries, ${exposed.messages} messages (snapshot ${snapshot})`,
+        say: zh
+          ? `隔离预览（${isolated ? "开启" : "取消"} ${id}）：将影响 ${affectedSessions.length} 个会话、${exposed.entries} 份文件、${exposed.messages} 条消息（快照 ${snapshot}）`
+          : `preview isolation ${isolated ? "on" : "off"} for ${id}: ${affectedSessions.length} session(s), ${exposed.entries} entries, ${exposed.messages} messages (snapshot ${snapshot})`,
         next: [next + " --yes"] };
     }
     const saved = hub.tables.isolation_preview.first("WHERE " + where, ...key);
-    if (!saved || saved.expires <= at) throw fail("state", `run isolation preview on ${id} without --yes first (or preview expired)`, { next: [next] });
-    if (snapshot !== saved.snapshot) throw fail("state", `${id} scope, sessions or content changed since preview; run preview again without --yes`, { next: [next] });
+    if (!saved || saved.expires <= at) throw fail("state", zh
+      ? `请先不带 --yes 运行 ${id} 的隔离预览（或上次预览已过期）`
+      : `run isolation preview on ${id} without --yes first (or preview expired)`, { next: [next] });
+    if (snapshot !== saved.snapshot) throw fail("state", zh
+      ? `自预览以来，${id} 的范围、会话或内容已变化；请不带 --yes 重新预览`
+      : `${id} scope, sessions or content changed since preview; run preview again without --yes`, { next: [next] });
   }
   if (isolated) for (const child of ids) retainAdmin(hub, child, caller, sources.get(id));
   const why = "isolation changed on " + id;
@@ -119,6 +125,8 @@ export function toggleIsolation(hub, id, isolated, { confirm = false } = {}, cal
   for (const child of isolated ? ids : [id]) hub.tables.zone.set(child, { isolated: target });
   hub.store.run("DELETE FROM isolation_preview WHERE " + where, ...key);
   return { preview: false, changed: true, zone: id, isolated, stoppedSessions: affectedSessions,
-    say: `${id} is now ${isolated ? "isolated" : "non-isolated"}; stopped ${affectedSessions.length} session(s) and invalidated windows`,
+    say: zh
+      ? `${id} 现已${isolated ? "开启隔离" : "取消隔离"}；已停止 ${affectedSessions.length} 个会话并使现有视图失效`
+      : `${id} is now ${isolated ? "isolated" : "non-isolated"}; stopped ${affectedSessions.length} session(s) and invalidated windows`,
     next: ["swarm zone list " + id] };
 }

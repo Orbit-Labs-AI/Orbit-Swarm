@@ -29,9 +29,17 @@ export class CopyProgress {
 
   get delayed() { return [...this.#waiting.values()].some(wait => wait.level); }
 
+  #known(id, name) {
+    const live = this.hub.ledger.acked(id, name);
+    if (live) return live;
+    const row = this.hub.store.get("SELECT n, sum FROM bookmark WHERE peer=? AND name=?", id, name);
+    if (!row) return 0;
+    const sum = this.hub.ledger.sumAt(name, row.n);
+    return sum && sum !== row.sum ? 0 : row.n;
+  }
+
   behind(id, heads = this.hub.ledger.vector()) {
-    const { ledger } = this.hub;
-    const lines = Object.entries(heads).reduce((n, [k, v]) => n + Math.max(0, v - ledger.acked(id, k)), 0);
+    const lines = Object.entries(heads).reduce((n, [k, v]) => n + Math.max(0, v - this.#known(id, k)), 0);
     const since = this.#waiting.get(id)?.since;
     return { lines, seconds: since == null ? 0 : Math.max(0, Math.floor((this.hub.now() - since) / 1000)) };
   }
@@ -39,9 +47,7 @@ export class CopyProgress {
   #oldest(id, heads, since = 0) {
     let oldest = this.hub.now();
     for (const [name, n] of Object.entries(heads)) {
-      const live = this.hub.ledger.acked(id, name);
-      const known = live || (this.hub.store.value("SELECT n FROM bookmark WHERE peer=? AND name=?", id, name) ?? 0);
-      const next = known + 1;
+      const next = this.#known(id, name) + 1;
       if (next > n) continue;
       const at = this.hub.store.value("SELECT at FROM ledger WHERE name=? AND n>=? ORDER BY n LIMIT 1", name, next)
         ?? this.hub.store.value("SELECT at FROM head WHERE name=?", name);

@@ -7,9 +7,9 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/plates/operations-zh-dark.webp">
-    <img src="../assets/plates/operations-zh-light.webp" alt="两个窗口。上：Codex、Claude Code 和 Pi，各有几个 Agent 在工作，从启动到记得之前七个步骤都已试通。下：一个故障，渡轮测试大约每二十次失败一次，已持续 34 分钟，已经安排修复，旁边列出受影响的任务和 Agent。" width="100%">
+    <img src="../assets/plates/operations-zh-light.webp" alt="两个窗口。上：Codex、Claude Code 和 Pi，各有几个 Agent 在工作，从启动到跨会话记忆七个步骤都已试通。下：一个故障，渡轮测试大约每二十次失败一次，已持续 34 分钟，已经安排修复，旁边列出受影响的任务和 Agent。" width="100%">
   </picture><br>
-  <em>连接了什么、还剩多少余量、正在修什么。</em>
+  <em>连接了什么、正在修什么。</em>
 </p>
 
 ```sh
@@ -56,9 +56,9 @@ swarm log list --since 1h
 ```
 
 ```text
-The hub returned “Double the scale” for correction: unit.  hub  14:13
-Round 1 of “Double the scale” ended.  hub  14:13
-Some conditions are not met.  hub  14:13
+#92  14:13  core  The hub returned “Double the scale” for correction: unit.
+#91  14:13  core  Round 1 of “Double the scale” ended.
+#90  14:13  core  Some conditions are not met.
 ```
 
 ## Linux 上的隔离
@@ -85,7 +85,7 @@ sudo systemctl reload apparmor
 
 ## 报告 Orbit Swarm 的故障
 
-命令回答“this is a defect of ours”时，确实是我们的错误。请提交 [Issue](https://github.com/Orbit-Labs-AI/Orbit-Swarm/issues)，并附上下面这条命令的输出，里面没有文字内容、名称和密钥：
+命令回答“这是程序内部缺陷。”（英文环境下为“this is a defect of ours”）时，确实是我们的错误。请提交 [Issue](https://github.com/Orbit-Labs-AI/Orbit-Swarm/issues)，并附上下面这条命令的输出，里面没有文字内容、名称和密钥：
 
 ```sh
 swarm doctor --json

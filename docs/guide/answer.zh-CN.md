@@ -52,7 +52,7 @@ Agent 想执行超出自己权限的命令时，会停下来，等你看过完�
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/steps/allowed-zh-dark.webp">
-    <img src="../assets/steps/allowed-zh-light.webp" alt="一个 Agent 请求执行 npm install pmtiles@4，完整写出命令和所在的文件夹，按钮是允许这一次、本次会话内允许和不允许。" width="804">
+    <img src="../assets/steps/allowed-zh-light.webp" alt="一个 Agent 请求执行 npm install pmtiles@4，完整写出命令、位置、影响和生效范围，按钮是允许这一次、本次会话内允许和不允许。" width="804">
   </picture>
 </p>
 

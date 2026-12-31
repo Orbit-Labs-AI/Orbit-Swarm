@@ -154,7 +154,7 @@ test("C10 a reads export gets no repository and a fresh writable home and work f
 });
 
 test("C10 check cannot read or tamper with place.json or sibling service data dirs (ways-11)", { skip: !wallReady, timeout: 25000 }, async t => {
-  const customRoot = process.platform === "linux" ? await fs.mkdtemp(path.join(os.homedir(), ".swarm-env-")) : undefined;
+  const customRoot = process.platform === "linux" ? await fs.mkdtemp(path.join("/var/tmp", ".swarm-env-")) : undefined;
   if (customRoot) t.after(() => fs.rm(customRoot, { recursive: true, force: true }));
   const { hub, spec } = attempt(t, customRoot ? { root: customRoot } : {});
   const manifest = path.join(path.dirname(spec.launch.folder), "place.json");
@@ -262,7 +262,7 @@ test("#36715 shift folders record tamper-proof ownership, obey occupancy/board g
   const { processLock } = await import("../core/release.mjs");
   const { trackProcess } = await import("./cleanup.mjs");
 
-  const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "sw-shift-sweep-")));
+  const base = await fs.realpath(await fs.mkdtemp(path.join(process.platform === "linux" ? "/var/tmp" : os.tmpdir(), "sw-shift-sweep-")));
   const boardRoot = path.join(base, "board");
   const stateDir = path.join(boardRoot, "state");
   const sharedTmp = path.join(base, "shared-tmp");

@@ -134,7 +134,7 @@ rl.on("line", line => {
       try { fs.writeFileSync(memFile(), remember[1]); } catch {}
       send({ method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "ready" } } } });
       send({ id, result: { stopReason: "end_turn", usage: { inputTokens: 10, outputTokens: 5 } } });
-    } else if (text.includes("swarm me")) {
+    } else if (text.includes("Run the shell command") && text.includes("swarm me")) {
       send({ method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "tool_call", toolCallId: "tc1", name: "bash", title: "swarm me" } } });
       send({ id, result: { stopReason: "end_turn", usage: { inputTokens: 10, outputTokens: 5 } } });
     } else if (text.includes("Count slowly")) {

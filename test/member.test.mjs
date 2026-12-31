@@ -615,13 +615,44 @@ test("S6-02 access-request answers reach only the requester under For you, hide 
   assert.equal(zhReply.fixed.act, "权限申请答复");
 
   // #36781: raw SSE channel(h, local) must also exclude other people's private access-reply events, while mara's channel receives hers
-  const { channel } = await import("../core/stream.mjs");
+  const { channel, stream } = await import("../core/stream.mjs");
+  const { EventEmitter } = await import("node:events");
   const ownerCh = channel(h, local, {});
   const ownerStream = ownerCh.page(0, null, e => e).rows;
   assert.equal(ownerStream.some(e => e.data?.type === "access-reply"), false);
   const maraCh = channel(h, mara, {});
   const maraStream = maraCh.page(maraCh.before(0), null, e => e).rows;
   assert.equal(maraStream.some(e => e.data?.type === "access-reply"), true);
+
+  // Live SSE stream with rows:true must neither emit access-reply events nor reset the owner's stream, including when settled via notice.seen
+  const sink = () => Object.assign(new EventEmitter(), {
+    all: [],
+    writeHead() {},
+    write(chunk) { this.all.push(chunk); return true; },
+    end(chunk) { if (chunk) this.all.push(chunk); this.destroy(); },
+    destroy() { this.destroyed = true; this.emit("close"); }
+  });
+  const r4 = await call(h, "request", { zone: "docs", right: "admin" }, mara);
+  const ownerOut = sink(), maraOut = sink();
+  const stopOwner = stream(channel(h, local, {}), ownerOut, { send: fn => fn(), line: e => e });
+  const stopMara = stream(channel(h, mara, {}), maraOut, { send: fn => fn(), line: e => e });
+  t.after(() => { stopOwner(); stopMara(); });
+  const ownerBeforeRefuse = ownerOut.all.length;
+  await h.do("settle", { args: { id: "N" + r4.notice, answer: "refuse", rev: 1 } }, adminWeb);
+  const reply4 = h.read("notices", { state: "open" }, mara).rows.find(n => n.type === "access-reply" && n.data.request === String(r4.notice));
+  assert.ok(reply4);
+  const ownerAfterRefuse = ownerOut.all.slice(ownerBeforeRefuse).join("");
+  assert.equal(ownerOut.destroyed, undefined, "owner live SSE stream must not reset on another member's private access-reply");
+  assert.doesNotMatch(ownerAfterRefuse, /event: again|access-reply/);
+  assert.equal(ownerAfterRefuse.includes("notice/" + reply4.id), false);
+  assert.match(maraOut.all.join(""), /access-reply/);
+
+  const ownerBeforeSeen = ownerOut.all.length;
+  await h.do("notice.seen", { args: { ids: ["N" + reply4.id] } }, { ...mara, proof: "device" });
+  const ownerAfterSeen = ownerOut.all.slice(ownerBeforeSeen).join("");
+  assert.equal(ownerAfterSeen, "", "owner live SSE stream must stay silent when member marks access-reply seen");
+  assert.equal(ownerOut.destroyed, undefined);
+  assert.equal(channel(h, local, {}).page(0, null, e => e).rows.some(e => e.ref === "notice/" + reply4.id), false);
   // #36795: server.show in a denied colleague's local table must not mask noBoardRights
   const { missingCommand } = await import("../surface/local.mjs");
   assert.throws(() => missingCommand({ functions: [{ name: "server.show", right: "see" }, { name: "member.budget", right: "own" }] }),
@@ -760,4 +791,100 @@ test("S6-06 help zone open right, member.budget enforcement & boundaries, upperc
   // Uppercase device name error is clear in EN and ZH
   await assert.rejects(joinServer("/nonexistent.db", { code: okInv.code, name: "raceA", store: "file" }),
     err => err.status === 400 && /lowercase letter/.test(err.say) && /小写字母/.test(zhError(err)));
+});
+
+test("#36861 member.deny --all revokes all named-zone and global grants immediately and respects isolated-zone admin boundaries", async t => {
+  const { EventEmitter } = await import("node:events");
+  const { closeWindows } = await import("../core/rights.mjs");
+  const { channel, stream } = await import("../core/stream.mjs");
+  const { openDoor } = await import("../core/door.mjs");
+  const { handler } = await import("../core/http.mjs");
+  const { mkdtempSync } = await import("node:fs");
+  const { join: joinPath } = await import("node:path");
+  const { root } = await import("./kernel.mjs");
+
+  const h = setup(t);
+  t.after(() => closeWindows(h));
+  h.tables.zone.add({ id: "core", title: "core", parent: null, isolated: 0, opened: 1 });
+
+  // 1. Reader holds only named-zone grants (core:work, docs:see), plus an open access notice, rights view, SSE stream, and agent door
+  const readerDev = join(h, (await invite(h, "reader", "core", { right: "work" })).code, "desk", "pin-reader");
+  await call(h, "grant", { person: "reader", zone: ["docs"], right: "see" });
+  const reader = who("reader", readerDev.id);
+  const reqNotice = await call(h, "request", { zone: "docs", right: "work" }, reader);
+  assert.equal(h.tables.notice.get(reqNotice.notice).state, "open");
+
+  // Reader can write a task in core before denial
+  const beforeTask = await h.do("task.add", { args: { title: "before deny", zone: "core" } }, reader);
+  assert.ok(beforeTask.id);
+
+  // Active rights view, SSE stream, and agent door for reader
+  const view = through(h, reader);
+  assert.deepEqual(view.tables.zone.all("ORDER BY id").map(z => z.id), ["core", "docs", "docs.api"]);
+
+  const out = Object.assign(new EventEmitter(), {
+    chunks: [],
+    writeHead() {},
+    write(data) { this.chunks.push(data); return true; },
+    end(data) { if (data) this.chunks.push(data); this.destroy(); },
+    destroy() { this.destroyed = true; this.emit("close"); }
+  });
+  const sseDone = Promise.withResolvers();
+  out.once("close", sseDone.resolve);
+  stream(channel(h, reader), out, { send: fn => fn() });
+
+  h.tables.session.add({ name: "reader-bot", person: "reader", zone: "core", role: "build", state: "idle", since: 1 });
+  h.tables.post.add({ session: "reader-bot", zone: "core", role: "build", state: "held", since: 1, by: "user" });
+  const doorClosed = Promise.withResolvers();
+  const doorPath = joinPath(mkdtempSync(joinPath(root, "d-")), "s");
+  const closeDoor = await openDoor(h, "reader-bot", doorPath, handler(h), undefined, () => doorClosed.resolve());
+  t.after(() => closeDoor());
+
+  // Deny --all revokes EVERY named-zone grant for reader
+  const denied = await call(h, "deny", { person: "reader", all: true });
+  assert.deepEqual(denied.rows.map(r => r.zone), ["core", "docs"]);
+  assert.ok(denied.rows.every(r => r.explicit === "none" && r.right === "none" && !r.inherited));
+
+  // member.show and granted table have zero grants left
+  assert.deepEqual(h.read("person", { id: "reader" }, local).grants, []);
+  assert.equal(h.tables.granted.count("person='reader'"), 0);
+  assert.equal(may(h, reader, "see", "core"), false);
+  assert.equal(may(h, reader, "work", "core"), false);
+  assert.equal(may(h, reader, "see", "docs"), false);
+
+  // Subsequent write in core is immediately blocked
+  await assert.rejects(
+    h.do("task.add", { args: { title: "after deny", zone: "core" } }, reader),
+    err => err.status === 403 || err.status === 404
+  );
+
+  // Rights view, SSE stream, agent door, and open access notice immediately reflect revocation
+  assert.deepEqual(view.tables.zone.all(), []);
+  await sseDone.promise;
+  assert.ok(out.chunks.some(c => /event: again/.test(c)), "SSE stream must terminate with event: again on deny --all");
+  await doorClosed.promise;
+  assert.equal(h.tables.notice.get(reqNotice.notice).state, "gone");
+
+  // Repeating member.deny --all when no grants remain still returns cleanly
+  const repeat = await call(h, "deny", { person: "reader", all: true });
+  assert.deepEqual(repeat.rows.map(r => ({ zone: r.zone, right: r.right })), [{ zone: "*", right: "none" }]);
+
+  // 2. Owner member.deny --all revokes *, named, AND isolated grants together
+  join(h, (await invite(h, "mixed", "core", { right: "work" })).code, "desk", "pin-mixed");
+  await call(h, "grant", { person: "mixed", all: true, right: "see" });
+  await call(h, "grant", { person: "mixed", zone: ["lab"], right: "lead" });
+  const mixedDenied = await call(h, "deny", { person: "mixed", all: true });
+  assert.deepEqual(mixedDenied.rows.map(r => r.zone), ["*", "core", "lab"]);
+  assert.equal(h.tables.granted.count("person='mixed'"), 0);
+
+  // 3. Non-owner global admin (admin on *, NOT on isolated lab) revokes non-isolated grants without touching or leaking isolated lab
+  const gadminDev = join(h, (await invite(h, "gadmin", null, { all: true, right: "admin" })).code, "desk", "pin-gadmin");
+  const gadmin = who("gadmin", gadminDev.id);
+  const isoDev = join(h, (await invite(h, "iso", "docs", { right: "work" })).code, "desk", "pin-iso");
+  await call(h, "grant", { person: "iso", zone: ["lab"], right: "lead" });
+  const gDenied = await call(h, "deny", { person: "iso", all: true }, gadmin);
+  assert.deepEqual(gDenied.rows.map(r => r.zone), ["docs"]);
+  assert.equal(JSON.stringify(gDenied).includes("lab"), false);
+  assert.equal(may(h, who("iso", isoDev.id), "see", "docs"), false);
+  assert.equal(may(h, who("iso", isoDev.id), "lead", "lab"), true);
 });

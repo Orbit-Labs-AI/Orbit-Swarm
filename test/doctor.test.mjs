@@ -301,6 +301,12 @@ test("#36715 doctor counts leftover shift folders in EN/ZH, stays read-only with
   trackProcess(holder, t, { group: false });
   await new Promise(r => setTimeout(r, 80));
 
+  // Read-only doctor + runningAgents must leave WAL board.db-shm untouched
+  const { runningAgents } = await import("../core/keep.mjs");
+  const shmFile = dbFile + "-shm";
+  const shmBefore = fs.existsSync(shmFile) ? Math.floor(fs.statSync(shmFile).mtimeMs) : null;
+  runningAgents(root);
+
   // Read-only doctor counts 2 stale folders and leaves all 3 on disk
   const report = await runDoctor({
     stateDir, dbFile, backupDir, rootDir: root, offline: true, freeMemGb: 8,
@@ -313,6 +319,7 @@ test("#36715 doctor counts leftover shift folders in EN/ZH, stays read-only with
   assert.match(row.say, /2 leftover shift folder\(s\)/);
   assert.match(formatDoctorText(report, { lang: "zh" }), /发现 2 个残留会话目录/);
   assert.ok(fs.existsSync(staleA) && fs.existsSync(staleB) && fs.existsSync(liveC), "doctor without --fix must not delete folders");
+  if (shmBefore != null) assert.equal(Math.floor(fs.statSync(shmFile).mtimeMs), shmBefore, "read-only doctor must not mutate board.db-shm");
 
   // doctor --fix cleans the 2 stale folders even with hub.down present, leaving liveC untouched
   fs.writeFileSync(path.join(stateDir, "hub.down"), "stopped\n");

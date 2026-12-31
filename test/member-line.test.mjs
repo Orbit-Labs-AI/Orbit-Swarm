@@ -199,7 +199,7 @@ test("M2 public on uses the tls URL port when --port is omitted", async t => {
   await new Promise(r => probe.close(r));
   const h = kernel(t);
   const open = await h.do("public.on", { args: { url: "tls://127.0.0.1:" + freePort, bind: "127.0.0.1" } }, local);
-  t.after(() => h.do("public.off", {}, local).catch(() => {}));
+  t.after(() => h.live.closePublic?.());
   assert.equal(open.port, freePort);
   assert.equal(open.at[0].url, "tls://127.0.0.1:" + freePort);
 });
@@ -349,7 +349,7 @@ test("public entrance parses multi-hop X-Forwarded-For skipping private proxy ho
   const opened = await h.do("public.on", {
     args: { url: "wss://front.example.test/line", bind: "127.0.0.1", port: 0, pages: true, "from-header": "x-forwarded-for" }
   }, local);
-  t.after(() => h.do("public.off", {}, local).catch(() => {}));
+  t.after(() => h.live.closePublic?.());
   for (let i = 1; i <= 12; i++) {
     const status = await new Promise((resolve, reject) => {
       const req = http.request({

@@ -156,11 +156,24 @@ export function open(hub, options, by = "hub", caller) {
       fail("right", "a helper of {parent} can have trust {trust} at most", { parent, trust: leader.trust ?? "work" });
     if (hub.modules.post.chiefRoleOf(hub, role) && !hub.modules.post.chiefRoleOf(hub, leader.role)) fail("right", "a helper cannot take a higher post");
   }
+  const chiefRole = hub.modules.post.chiefRoleOf(hub, role);
   if (caller) {
     const actor = callerSession(hub, caller);
-    if (hub.modules.post.chiefRoleOf(hub, role) && !(actor && before === actor.name && actor.role === role && actor.zone === zone))
+    if (chiefRole && !(actor && before === actor.name && actor.role === role && actor.zone === zone))
       need(hub, caller, zone ? "lead" : "admin", zone ?? "*");
     if (trust === "all" && actor?.trust !== "all") need(hub, caller, "admin", "*");
+  }
+  if (!options.trial && !options.transfer && !priorRow && chiefRole) {
+    if (chiefRole === "lead" && (zone || boundary))
+      fail("usage", "role lead is swarm-wide; omit --zone or use --role coord for a zone");
+    if (chiefRole === "coord" && !zone)
+      fail("usage", "role coord needs a zone; pass --zone");
+    const postZone = chiefRole === "lead" ? "" : zone;
+    const held = hub.tables.post?.first("WHERE zone=? AND chiefRole IN ('lead','coord') AND state='held'", postZone);
+    if (held) fail("state", chiefRole === "lead"
+      ? "this swarm already has an active lead ({session}); use --after {session} to hand over"
+      : "zone {zone} already has an active coordinator ({session}); use --after {session} to hand over",
+      { zone, session: held.session });
   }
   if (zone) hub.modules.post.checkZoneCapacity(hub, zone, { exclude: options.transfer ? before : null, caller });
   const localHost = hub.ledger?.id ?? "here";
@@ -171,7 +184,7 @@ export function open(hub, options, by = "hub", caller) {
   const callerEnd = !options.machine && caller?.end && hub.tables.device.get(caller.end);
   const preferMachine = callerEnd?.person === ownerPerson && callerEnd.kind === "node" && callerEnd.state === "open" ? callerEnd.id : undefined;
   const rawKit = !options.trial && !options.transfer && hub.modules.context?.of
-    ? hub.modules.context.of(hub, { name: name ?? "", role, zone, task: work?.id, person: ownerPerson, boundary }) : {};
+    ? hub.modules.context.of(hub, { name: name ?? "", role, zone, task: work?.id, person: ownerPerson, boundary }, { viewer: caller }) : {};
   const required = [];
   if (!options.trial && !options.transfer) {
     if (trust === "look") required.push("look");
@@ -716,6 +729,7 @@ export function close(hub, name, why, by = "hub", { failure } = {}) {
     }
   });
   if (abandonedPrior) finish(hub, abandonedPrior);
+  hub.modules.resource?.cancelWaiting?.(hub, name, why ?? "session closed");
   if (!endShift(hub, s, why)) {
     if (!s.end) {
       for (const l of hub.tables.lease.all("WHERE session=? AND ended IS NULL AND run IS NULL", name)) {
@@ -954,13 +968,16 @@ export const session = {
       for (const s of hub.tables.session.all("WHERE state='waiting' AND ended IS NULL AND held IS NULL AND after IS NULL AND [end] IS NULL AND json_extract(noted,'$.pendingWake') IS NOT NULL")) {
         hub.after(() => resumePendingWake(hub, s.name));
       }
+      hub.after(() => resume(hub));
     },
     "limit.back"(hub, { ref, data }) {
-      if (!data?.renewed) return;
-      const account = ref.slice("account/".length);
-      for (const s of hub.tables.session.all("WHERE state='waiting' AND ended IS NULL AND after IS NULL")) {
-        if (accountOf(s.account) === account) hub.after(() => recover(hub, s.name));
+      if (data?.renewed) {
+        const account = ref.slice("account/".length);
+        for (const s of hub.tables.session.all("WHERE state='waiting' AND ended IS NULL AND after IS NULL")) {
+          if (accountOf(s.account) === account) hub.after(() => recover(hub, s.name));
+        }
       }
+      hub.after(() => resume(hub));
     }
   },
   notify(hub, s, id) { raisePermission(hub, s, id, allow); },

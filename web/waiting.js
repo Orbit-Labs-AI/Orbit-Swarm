@@ -6,14 +6,14 @@ import { h } from "./dom.js";
 import { may } from "./act.js";
 import { icon } from "./icons.js";
 import { openNotices } from "./mine.js";
-import { learn, t, translated, valuesIn } from "./say.js";
+import { language, learn, t, translated, valuesIn } from "./say.js";
 import { ask, state } from "./store.js";
 import { go, nameOf, titleOf } from "./tell.js";
 import { mayPause } from "./task-acts.js";
 import { listing, machineName } from "./words.js";
 
 learn({
-  "this work is on hold": "这项工作已暂停", "this zone is on hold": "所在分区已暂停", "nobody can do it: {what}": "目前没有人能做：{what}", "it is private": "它是私有的，只能在提交者自己的机器上做", "no machine or account is connected or shared for it": "没有可用的个人机器或共享资源", "{machine} is offline": "{machine} 已离线", "the machine is offline": "机器已离线",
+  "this work is on hold": "这项工作已暂停", "this zone is on hold": "所在分区已暂停", "nobody can do it: {what}": "目前没有人能做：{what}", "it is private": "它是私有的，只能在提交者自己的机器上做", "no machine or account is connected or shared for it": "没有可用的个人机器或共享资源",
   "the zone is isolated": "分区是隔离的", "it needs the walls of {name}": "需要“{name}”这样的隔离环境", "it needs a larger context": "需要更大的上下文", "it needs a compatible harness": "需要合适的 Harness", "it needs an independent reviewer": "需要一位没有参与过的测试员", "it needs {what}": "需要{what}", "only {model} may": "只能由{model}来做",
   "it wants effort {level}": "要求思考强度为{level}", "no machine offers the requested amounts": "没有机器能提供它要的资源", "a placement rule excludes the other offers": "有一条分派规则排除了其他选择", "the account is not signed in": "账户没有登录", "the provider does not answer": "模型服务没有响应", "its account is used up": "账户的额度已用完",
   "the share is closed": "借来的资源现在不可用", "all its places are taken": "账户的名额已满", "the machine has no room": "机器没有余量", "the machine has {n} cores free, {more} are needed": "机器还剩{n}核，需要{more}核", "the machine has {n} memory free, {more} are needed": "机器还剩{n} GB 内存，需要{more} GB",
@@ -26,20 +26,28 @@ learn({
   "No agent program is signed in for {person}. Ask {other} to run swarm connect.": "尚未为 {person} 登录任何 Harness，请提醒 {other} 运行 swarm connect。",
   "the day's budget is $0; raise it with swarm set dayBudget '$20'": "每日预算为 $0，请运行 swarm set dayBudget '$20' 提高上限",
   "the day's budget is 0 tokens; raise it with swarm set dayBudget '5M tokens'": "每日预算为 0 Token，请运行 swarm set dayBudget '5M tokens' 提高上限",
+  "the day's budget is $0; raise it with swarm member budget '$20'": "每日预算为 $0，请运行 swarm member budget '$20' 提高上限",
+  "the day's budget is 0 tokens; raise it with swarm member budget '5M tokens'": "每日预算为 0 Token，请运行 swarm member budget '5M tokens' 提高上限",
   "this machine takes no new work": "这台机器暂不承接新工作",
   "battery is low": "电量较低",
   "only one core on battery": "电池供电时仅分配 1 核",
+  "a person is using the machine": "有人正在使用这台机器",
+  "No price is recorded for {model}. Set its rate with swarm price set {model}.": "未记录 {model} 的单价，请用 swarm price set {model} 补充单价。",
   "Earlier usage is unpriced. Set its rate with swarm price set {model}.": "先前的调用缺少价格，请用 swarm price set {model} 补充单价。",
   "Earlier usage is unpriced. Set its rate with swarm price set.": "先前的调用缺少价格，请用 swarm price set 补充单价。",
   "no priced offer fits the remaining budget": "剩余额度不足以安排已知价格的模型",
+  "{who} reached its session ceiling ({limits}); run swarm agent go {who} --more 2 to continue": "会话 {who} 已达上限（{limits}）；可运行 swarm agent go {who} --more 2 提高上限并继续",
+  "its session reached its ceiling": "所在会话已达上限",
   "An interactive agent needs its submitter’s own device. Use a shared machine for runs and checks.": "交互式代理需要使用提交者自己的设备，借用的机器可用于运行命令和检查。",
   "Waits for {tasks}": "等待前置任务：{tasks}", "Its module “{name}” is paused": "所属模块“{name}”已暂停", "Its module “{name}” waits for {tasks}": "所属模块“{name}”在等待：{tasks}", "It waits for your answer: {question}": "等你答复：{question}", "its budget is used up": "预算已用完",
   "Let it go on": "恢复", "Answer it": "去答复", "Raise the budget": "追加预算", "Raising the budget": "正在追加预算", "The budget of “{name}” is raised": "已为“{name}”追加预算", "For example $20, 2M tokens or 6 h": "例如 $20、2M tokens 或 6 h", "Raise the day's budget": "提高每日预算", "Raising the day's budget": "正在提高每日预算", "The day's budget is raised": "已提高每日预算", "For each person and day, for example $40 or 5M tokens": "每人每天的上限，例如 $40 或 5M tokens", "Do without it": "去掉这项限制", "Taking the limit away": "正在去掉限制", "“{name}” has one limit less": "“{name}”少了一项限制",
   "Connect a machine or an account": "接入机器或账户", "Connect another model": "接入其他模型", "Write to {who}": "联系{who}", "See who is at work": "查看正在工作的 Agent", "and {n} more": "另有{n}项",
-  "Sign in": "登录", "See the allowances": "查看额度", "See the machines": "查看机器",
+  "Sign in": "登录", "See the allowances": "查看额度", "See the machines": "查看机器", "See the session": "查看会话",
 });
 /** Every sentence with which the scheduler says why something doesn't begin. Those that say most come first. */
 const SENTENCES = [
+  "{who} reached its session ceiling ({limits}); run swarm agent go {who} --more 2 to continue",
+  "No price is recorded for {model}. Set its rate with swarm price set {model}.",
   "Earlier usage is unpriced. Set its rate with swarm price set {model}.",
   "Earlier usage is unpriced. Set its rate with swarm price set.",
   "no priced offer fits the remaining budget",
@@ -48,9 +56,12 @@ const SENTENCES = [
   "No agent program is signed in. Run swarm connect.",
   "the day's budget is $0; raise it with swarm set dayBudget '$20'",
   "the day's budget is 0 tokens; raise it with swarm set dayBudget '5M tokens'",
+  "the day's budget is $0; raise it with swarm member budget '$20'",
+  "the day's budget is 0 tokens; raise it with swarm member budget '5M tokens'",
   "this machine takes no new work",
   "only one core on battery",
   "battery is low",
+  "a person is using the machine",
   "nobody can do it: {what}",
   "the machine has {n} cores free, {more} are needed",
   "the machine has {n} memory free, {more} are needed",
@@ -76,8 +87,6 @@ const SENTENCES = [
   "it needs a compatible harness",
   "it needs an independent reviewer",
   "no machine or account is connected or shared for it",
-  "the machine is offline",
-  "{machine} is offline",
   "it needs {what}",
   "the provider does not answer"
 ];
@@ -86,6 +95,7 @@ function clause(text) {
   const [, what, until] = /^(.*?)(?: until ((?:\d{4}-\d\d-\d\d )?\S+))?$/s.exec(text), known = SENTENCES.includes(what) ? what : SENTENCES.find((one) => one.includes("{") && valuesIn(one, what)), values = known?.includes("{") ? valuesIn(known, what) : undefined;
   if (values?.what) values.what = clause(values.what);
   if (values?.machine) values.machine = machineName(values.machine);
+  if (values?.limits && language() === "zh") values.limits = values.limits.replace(/\bturns\b/g, "轮").replace(/\bh\b/g, "小时").replace(/, /g, "、");
   const said = t(known ?? what, values);
   return until ? t("{what} until {time}", { what: said, time: until }) : said;
 }
@@ -109,9 +119,11 @@ const lend = (task) => ((task.person ?? "user") === state.who?.person ? way("ope
 /** What one person may spend in a day is a setting of the board. Whoever may change those begins with what holds now; everybody else tells the owner. */
 const raiseDay = async () => { const { rows } = await ask("settings", { words: "dayBudget" }, { fresh: true }); await press("day.raise", ({ budget }) => ({ name: "dayBudget", value: budget }), { needs: [{ name: "budget", kind: "text", must: true, zh: "每日预算", starts: rows.find(({ name }) => name === "dayBudget")?.value, about: "For each person and day, for example $40 or 5M tokens" }] }); };
 const day = (task) => (may("set", "*") ? h("button", { type: "button", class: "button", onclick: () => void raiseDay() }, icon("plus"), h("span", null, t("Raise the day's budget"))) : writeTo("user", task));
+const session = (task) => { const who = task.owner ?? task.verifier; return who ? go("session/" + who, t("See the session"), "button") : way("team", "See who is at work")(); };
+const MACHINE_WAIT = new Set(["this machine takes no new work", "battery is low", "only one core on battery", "a person is using the machine"]);
 /** The one press for each code of the scheduler. */
 const HELP = {
-  budget: (task) => does("task.raise", ({ budget }) => ({ ...no(task), line: ["budget: " + budget] }), on(task)), day, price: allowances, signin: signIn, harness: signIn, gate: signIn, allowance: allowances, width: allowances, lent: allowances, machine: machines, walls: machines, size: machines, room: machines, away: machines,
+  budget: (task) => does("task.raise", ({ budget }) => ({ ...no(task), line: ["budget: " + budget] }), on(task)), day, price: allowances, ceiling: session, signin: signIn, harness: signIn, gate: signIn, allowance: allowances, width: allowances, lent: allowances, machine: machines, walls: machines, size: machines, room: machines, away: machines, battery: machines, there: machines,
   person: lend, isolation: lend, model: ease("model"), effort: ease("effort"), apart: way("operations?show=connect", "Connect another model"), place: way("team", "See who is at work")
 };
 /** Tasks by their names: as links on a page, within quotation marks where the whole is a link already. */
@@ -130,10 +142,11 @@ export function waitsOf(task, { isLinked } = {}) {
     if (one !== task && one.state === "held") return { code: "module", of: [one], says: t("Its module “{name}” is paused", { name }), help: mayPause(one) && does("task.free", no(one), { ...on(one), label: "Let it go on" }) };
   }
   const { why, code } = "waits" in task ? { why: task.waits, code: task.lacks } : state.queue.find((one) => one.task === task.id) ?? {}; // the page of a task brings its own, a card has that of the first answer
-  if (task.state === "held" && code !== "budget") return null; // a person has stopped it, and his words stand there
+  if (task.state === "held" && code !== "budget" && code !== "ceiling") return null; // a person has stopped it, and his words stand there
   if (code === "budget") return { code, says: opened("its budget is used up"), help: HELP.budget(task) };
+  if (code === "ceiling" && !why) return { code, says: opened("its session reached its ceiling"), help: HELP.ceiling(task) };
   if (!why || why === task.state) return null;
-  return { code, says: opened(why), help: HELP[code]?.(task) ?? null };
+  return { code, says: opened(why), help: (MACHINE_WAIT.has(why) && (!code || code === "place") ? machines : HELP[code])?.(task) ?? null };
 }
 /** On a board on which nobody could work, because no agent program is signed in. */
 export const noAgent = () => ({ says: opened("No agent program is signed in. Run swarm connect."), help: signIn() });

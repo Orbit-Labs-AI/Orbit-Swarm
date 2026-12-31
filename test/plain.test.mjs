@@ -1,3 +1,4 @@
+import "./home.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { firstSentence, gist, partsOf, plain, readable, routine, sentence } from "../web/plain.js";

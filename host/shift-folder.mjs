@@ -1,6 +1,8 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { pathToFileURL } from "node:url";
 import { shiftFolderPath } from "../core/shift-folder.mjs";
 
 export { shiftFolderPath };
@@ -38,6 +40,25 @@ function readJsonSmall(file, maxBytes = 8192) {
   try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return null; }
 }
 
+function withReadOnlyDb(dbFile, fn) {
+  const wal = dbFile + "-wal";
+  const walSize = fs.statSync(wal, { throwIfNoEntry: false })?.size ?? 0;
+  let tmp = null;
+  let target = pathToFileURL(dbFile).href + "?mode=ro&immutable=1";
+  try {
+    if (walSize > 0) {
+      tmp = fs.mkdtempSync(path.join(os.tmpdir(), "swarm-ro-"));
+      target = path.join(tmp, path.basename(dbFile));
+      fs.copyFileSync(dbFile, target);
+      fs.copyFileSync(wal, target + "-wal");
+    }
+    using db = new DatabaseSync(target, { readOnly: true, timeout: 0 });
+    return fn(db);
+  } finally {
+    if (tmp) try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
+  }
+}
+
 function isCopiedBoard(root, stateDir, dbFile) {
   const keeper = readJsonSmall(path.join(stateDir, "keeper.json"), 65536);
   if (keeper?.root && canonical(keeper.root) !== canonical(root)) return true;
@@ -47,13 +68,14 @@ function isCopiedBoard(root, stateDir, dbFile) {
   }
   if (!dbFile || !fs.existsSync(dbFile)) return false;
   try {
-    using db = new DatabaseSync(dbFile, { readOnly: true });
-    if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='file_mark'").get()) return false;
-    const saved = db.prepare("SELECT mark FROM file_mark WHERE id=1").get()?.mark;
-    if (!saved) return false;
-    const mark = JSON.parse(saved);
-    const st = fs.statSync(dbFile, { bigint: true });
-    return mark.volume !== String(st.dev) || mark.inode !== String(st.ino) || mark.birth !== String(st.birthtimeNs);
+    return withReadOnlyDb(dbFile, db => {
+      if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='file_mark'").get()) return false;
+      const saved = db.prepare("SELECT mark FROM file_mark WHERE id=1").get()?.mark;
+      if (!saved) return false;
+      const mark = JSON.parse(saved);
+      const st = fs.statSync(dbFile, { bigint: true });
+      return mark.volume !== String(st.dev) || mark.inode !== String(st.ino) || mark.birth !== String(st.birthtimeNs);
+    });
   } catch { return false; }
 }
 
@@ -147,14 +169,13 @@ function queryBoardShifts({ db, stateDir, board, includeUnspawned }) {
   const dbFile = path.join(stateDir, "board.db");
   if (!fs.existsSync(dbFile)) return { boardId, openNames, endedNames, openKeys, endedKeys };
   try {
-    using ro = new DatabaseSync(dbFile, { readOnly: true });
-    if (!ro.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='shift'").get()) {
-      return { boardId, openNames, endedNames, openKeys, endedKeys };
-    }
-    populate(
-      () => ro.prepare("SELECT value FROM setting WHERE name='board.id'").get()?.value,
-      () => ro.prepare("SELECT session,n,key,began,lease,pid,ended FROM shift").all()
-    );
+    withReadOnlyDb(dbFile, ro => {
+      if (!ro.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='shift'").get()) return;
+      populate(
+        () => ro.prepare("SELECT value FROM setting WHERE name='board.id'").get()?.value,
+        () => ro.prepare("SELECT session,n,key,began,lease,pid,ended FROM shift").all()
+      );
+    });
   } catch {}
   return { boardId, openNames, endedNames, openKeys, endedKeys };
 }

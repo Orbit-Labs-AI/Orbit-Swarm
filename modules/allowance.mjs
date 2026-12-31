@@ -1,5 +1,6 @@
 /** Provider reports drive account limits and recovery deadlines. No quota request runs in the background. */
 import fs from "node:fs";
+import { deprecatedWhy } from "../harness/index.mjs";
 import path from "node:path";
 import { QUOTA as FOLDER } from "../core/paths.mjs";
 import { clock } from "../core/text.mjs";
@@ -110,6 +111,7 @@ export const allowance = {
     const off = hub.setting("offAccounts");
     const observed = hub.store.all("SELECT DISTINCT account FROM allowance").map(r => r.account);
     const found = hub.tables.harness.all("WHERE use=1 AND version IS NOT NULL AND state NOT IN ('bad','gone')")
+      .filter(h => h.about || !deprecatedWhy(h.id))
       .flatMap(h => (h.accounts ?? []).map(a => typeof a === "string" ? a : a.id)).filter(Boolean);
     return [...new Set([...found, ...observed])].map(account => ({ account, off: off.includes(account) || undefined,
       until: hub.store.get("SELECT until FROM outage WHERE account = ?", account)?.until,

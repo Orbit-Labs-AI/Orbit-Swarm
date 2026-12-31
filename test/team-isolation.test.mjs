@@ -80,3 +80,114 @@ test("D1b isolation toggle requires preview + snapshot-bound --yes, rejects inte
     err => err.code === "clash" && /mixed/.test(err.message)
   );
 });
+
+test("#36862 zone isolation preview emits runnable next commands (isolate & unseal, EN & ZH) and apply preserves result details", async t => {
+  const { once } = await import("node:events");
+  const { mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { connect } = await import("orbit-swarm/client");
+  const { commandServer } = await import("../core/http.mjs");
+  const { command } = await import("../surface/command.mjs");
+  const { lex } = await import("../surface/line.mjs");
+  const { root } = await import("./kernel.mjs");
+
+  const hub = kernel(t);
+  openZone(hub, "secret", { title: "Secret" }, "user");
+  hub.tables.message.add({ at: hub.now(), sender: "user", to: ["@secret"], zone: "secret", kind: "note", text: "classified" });
+  person(hub, "secret-worker", { zone: "secret", role: "build", person: "user", trust: "own" });
+  await hub.do("agent.join", { words: ["@secret-worker", "secret/build"], options: {} }, user);
+
+  const door = join(mkdtempSync(join(root, "iso-")), "h.s");
+  const srv = commandServer(hub);
+  await once(srv.listen(door), "listening");
+  t.after(() => new Promise(resolve => { srv.closeAllConnections(); srv.close(() => resolve()); }));
+  const client = await connect({ door });
+  t.after(() => client.close());
+
+  const runExact = async (cmdLine, { lang = "en", json = false } = {}) => {
+    const tokens = lex(cmdLine);
+    assert.equal(tokens[0], "swarm", "next command must start with swarm: " + cmdLine);
+    const argv = [...tokens.slice(1), ...(json ? ["--json"] : [])];
+    let code = 0;
+    const out = await command(client, argv, { lang, exit: n => { code = n; } });
+    return { code, out };
+  };
+
+  // 1. Missing-preview error suggests exact runnable preview command (isolate, EN & ZH)
+  await assert.rejects(
+    command(client, ["zone", "set", "secret", "--isolated", "--yes"], { lang: "en" }),
+    err => err.error === "state" && err.next?.[0] === "swarm zone set secret --isolated"
+  );
+  await assert.rejects(
+    command(client, ["zone", "set", "secret", "--isolated", "--yes"], { lang: "zh" }),
+    err => err.error === "state" && /隔离预览/.test(err.say) && err.next?.[0] === "swarm zone set secret --isolated"
+  );
+
+  // 2. EN isolate preview -> exact next command runs exit 0 and returns apply details (not bare "done")
+  const isoPrevWords = await command(client, ["zone", "set", "secret", "--isolated"], { lang: "en" });
+  assert.match(isoPrevWords, /swarm zone set secret --isolated --yes/);
+  assert.doesNotMatch(isoPrevWords, /--isolated yes/);
+  const isoPrevJson = JSON.parse(await command(client, ["zone", "set", "secret", "--isolated", "--json"], { lang: "en" }));
+  assert.equal(isoPrevJson.preview, true);
+  assert.deepEqual(isoPrevJson.next, ["swarm zone set secret --isolated --yes"]);
+
+  const isoApply = await runExact(isoPrevJson.next[0], { lang: "en" });
+  assert.equal(isoApply.code, 0);
+  assert.notEqual(isoApply.out.trim(), "done");
+  assert.match(isoApply.out, /secret is now isolated; stopped 1 session\(s\) and invalidated windows/);
+  assert.equal(hub.tables.zone.get("secret").isolated, 1);
+  assert.equal(hub.tables.session.get("secret-worker").state, "closed");
+
+  // 3. EN unseal preview -> exact next command (--no-isolated --yes) runs exit 0 and returns JSON & words details
+  await assert.rejects(
+    command(client, ["zone", "set", "secret", "--no-isolated", "--yes"], { lang: "en" }),
+    err => err.error === "state" && err.next?.[0] === "swarm zone set secret --no-isolated"
+  );
+  const unsealPrevWords = await command(client, ["zone", "set", "secret", "--no-isolated"], { lang: "en" });
+  assert.match(unsealPrevWords, /swarm zone set secret --no-isolated --yes/);
+  assert.doesNotMatch(unsealPrevWords, /--isolated no/);
+  const unsealPrevJson = JSON.parse(await command(client, ["zone", "set", "secret", "--no-isolated", "--json"], { lang: "en" }));
+  assert.equal(unsealPrevJson.preview, true);
+  assert.deepEqual(unsealPrevJson.next, ["swarm zone set secret --no-isolated --yes"]);
+
+  const unsealApply = await runExact(unsealPrevJson.next[0], { lang: "en", json: true });
+  assert.equal(unsealApply.code, 0);
+  const unsealJson = JSON.parse(unsealApply.out);
+  assert.equal(unsealJson.changed, true);
+  assert.equal(unsealJson.preview, false);
+  assert.equal(unsealJson.zone, "secret");
+  assert.equal(unsealJson.isolated, false);
+  assert.deepEqual(unsealJson.stoppedSessions, []);
+  assert.match(unsealJson.say, /secret is now non-isolated/);
+  assert.equal(hub.tables.zone.get("secret").isolated, 0);
+
+  // 4. ZH isolate & unseal preview + exact next execution + ZH apply details
+  person(hub, "secret-worker-zh", { zone: "secret", role: "build", person: "user", trust: "own" });
+  await hub.do("agent.join", { words: ["@secret-worker-zh", "secret/build"], options: {} }, user);
+
+  const zhIsoPrev = await command(client, ["zone", "set", "secret", "--isolated"], { lang: "zh" });
+  assert.match(zhIsoPrev, /隔离预览/);
+  assert.match(zhIsoPrev, /swarm zone set secret --isolated --yes/);
+  assert.doesNotMatch(zhIsoPrev, /--isolated yes/);
+  const zhIsoPrevJson = JSON.parse(await command(client, ["zone", "set", "secret", "--isolated", "--json"], { lang: "zh" }));
+  assert.deepEqual(zhIsoPrevJson.next, ["swarm zone set secret --isolated --yes"]);
+
+  const zhIsoApply = await runExact(zhIsoPrevJson.next[0], { lang: "zh" });
+  assert.equal(zhIsoApply.code, 0);
+  assert.notEqual(zhIsoApply.out.trim(), "done");
+  assert.notEqual(zhIsoApply.out.trim(), "已完成。");
+  assert.match(zhIsoApply.out, /secret.*隔离.*1 个会话/);
+  assert.equal(hub.tables.zone.get("secret").isolated, 1);
+
+  const zhUnsealPrev = await command(client, ["zone", "set", "secret", "--no-isolated"], { lang: "zh" });
+  assert.match(zhUnsealPrev, /隔离预览/);
+  assert.match(zhUnsealPrev, /swarm zone set secret --no-isolated --yes/);
+  assert.doesNotMatch(zhUnsealPrev, /--isolated no/);
+  const zhUnsealPrevJson = JSON.parse(await command(client, ["zone", "set", "secret", "--no-isolated", "--json"], { lang: "zh" }));
+  assert.deepEqual(zhUnsealPrevJson.next, ["swarm zone set secret --no-isolated --yes"]);
+
+  const zhUnsealApply = await runExact(zhUnsealPrevJson.next[0], { lang: "zh" });
+  assert.equal(zhUnsealApply.code, 0);
+  assert.match(zhUnsealApply.out, /secret.*取消隔离.*0 个会话/);
+  assert.equal(hub.tables.zone.get("secret").isolated, 0);
+});

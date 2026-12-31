@@ -1,4 +1,5 @@
 /** The second evaluator: works on the tree that was drawn, never on the text, and is written from the tables alone. */
+import "./home.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { compile } from "../core/rule.mjs";

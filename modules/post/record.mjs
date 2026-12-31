@@ -1,11 +1,11 @@
 import { below, boundaryOf, fail } from "../zone.mjs";
-import { familyOf } from "../session/models.mjs";
+import { familyOf, sessionFamily } from "../session/models.mjs";
 import { addr, lineage, posts } from "./roles.mjs";
 
 const FAMILY_HINTS = [
-  [/^(claude|opus|sonnet|haiku|anthropic)/i, "anthropic"],
-  [/^(gpt|o[134]|codex|astra|openai)/i, "openai"],
-  [/^(gemini|neon|helium|google)/i, "google"],
+  [/^(claude|opus|sonnet|haiku|anthropic)/i, "claude"],
+  [/^(gpt|o[134]|codex|astra|openai)/i, "gpt"],
+  [/^(gemini|neon|helium|google)/i, "gemini"],
   [/^deepseek/i, "deepseek"],
   [/^(kimi|moonshot)/i, "kimi"],
   [/^minimax/i, "minimax"]
@@ -56,7 +56,10 @@ function submission(hub, task) {
       task.handed ?? task.changed ?? hub.now())) include(inferFamily(r.model));
   }
   if (!families.size) for (const e of events) include(e.data?.family ?? e.data?.model);
-  if (!families.size) for (const author of authors) include(inferFamily(hub.tables.session.get(author)?.model));
+  if (!families.size) for (const author of authors) {
+    const s = hub.tables.session.get(author);
+    include(sessionFamily(s) ?? inferFamily(s?.model));
+  }
   return { authors, families };
 }
 
@@ -82,7 +85,7 @@ export function independent(hub, what, who, { apart, candidateModel, candidateFa
   }
   const rule = apart ?? task.spec?.apart ?? task.apart;
   if (rule) {
-    const family = candidateFamily?.toLowerCase() ?? inferFamily(candidateModel ?? candidate.model);
+    const family = (candidateFamily && (inferFamily(candidateFamily) ?? candidateFamily.toLowerCase())) ?? inferFamily(candidateModel) ?? sessionFamily(candidate) ?? inferFamily(candidate.model);
     if (!family) return no(`cannot determine model family for candidate @${candidate.name} under apart requirement`);
     if (typeof rule === "string" || Array.isArray(rule)) {
       if ([rule].flat().some(f => (inferFamily(f) ?? String(f).toLowerCase()) === family))

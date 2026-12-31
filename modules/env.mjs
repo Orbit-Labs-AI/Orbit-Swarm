@@ -3,7 +3,7 @@ import { realpathSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { AGENTS, CODE, STATE, shiftFolderPath } from "../core/paths.mjs";
-import { writeShiftOwner } from "../host/shift-folder.mjs";
+import { readShiftOwner, writeShiftOwner } from "../host/shift-folder.mjs";
 import { bootID, occupiedShiftFolders } from "../host/identity.mjs";
 import { extractArchiveSafe } from "../core/tar.mjs";
 import { stateDirOf } from "../core/move.mjs";
@@ -218,7 +218,20 @@ async function interactive(hub, spec, signal) {
   const { cores, memory } = row.takes[node];
   trackShiftFolder(hub, trackKey, folder);
   await fs.mkdir(path.dirname(folder), { recursive: true, mode: 0o700 });
-  await fs.mkdir(folder, { mode: 0o700 });
+  try {
+    await fs.mkdir(folder, { mode: 0o700 });
+  } catch (error) {
+    if (error.code !== "EEXIST" || shift.pid) throw error;
+    const st = await fs.lstat(folder);
+    const uidOk = typeof process.getuid !== "function" || st.uid === process.getuid();
+    if (!st.isDirectory() || st.isSymbolicLink() || !uidOk || (st.mode & 0o077) || occupiedShiftFolders().has(path.basename(folder))) throw error;
+    const owner = readShiftOwner(folder);
+    const empty = !owner && (await fs.readdir(folder)).length === 0;
+    const sameUnspawned = owner && owner.board === boardId(hub) && owner.session === session.name && owner.n === shift.n && owner.lease === lease;
+    if (!empty && !sameUnspawned) throw error;
+    await fs.rm(folder, { recursive: true, force: true });
+    await fs.mkdir(folder, { mode: 0o700 });
+  }
   try {
     const stateDir = stateDirOf(hub);
     let boot = null;

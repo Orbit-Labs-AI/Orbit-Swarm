@@ -219,7 +219,7 @@ export function lift(hub, target, caller = local, opts = {}) {
     const held = index(hub);
     const targets = ids ? ids.map(id => {
       const original = hub.tables.halt.get(id);
-      if (!original || original.lifts != null) throw fail("usage", `there is no halt #${id}`);
+      if (!original || original.lifts != null) throw fail("missing", `there is no halt #${id}`);
       authorize(hub, original.scope, caller);
       return held.byId.get(id);
     }).filter(Boolean) : affecting(hub, scope).filter(h =>

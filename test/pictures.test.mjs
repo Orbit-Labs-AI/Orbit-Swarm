@@ -1,9 +1,12 @@
 // The pictures of the documents: both languages say the same, every picture is there on every ground it promises, and the diagrams are the ones that the program draws today.
+import "./home.mjs";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { userInfo } from "node:os";
 import { test } from "node:test";
 import { MODULES } from "../core/modules.mjs";
 import { words as en } from "../tools/pictures/harbour.en.mjs";
+import { CAMERA_FLAGS, cameraEnv } from "../tools/pictures/camera.mjs";
 import { words as zh } from "../tools/pictures/harbour.zh.mjs";
 import { picture } from "../tools/pictures/pen.mjs";
 import { place, plates, steps, WIDTH } from "../tools/pictures/plates.mjs";
@@ -58,4 +61,17 @@ test("what one sees after the steps of the tutorials is there in both languages 
     assert.equal(new Set(widths).size, 1, name + "-" + language + " has another width by night");
   }
   assert.deepEqual([...taken], [], "no step shows them any more");
+});
+
+test("openCamera disables macOS Keychain prompts and restores real HOME on darwin", () => {
+  for (const flag of [
+    "--password-store=basic", "--use-mock-keychain", "--disable-sync", "--disable-default-apps",
+    "--disable-domain-reliability", "--disable-breakpad", "--disable-crash-reporter",
+    "--disable-crashpad-for-testing", "--metrics-recording-only", "--no-pings",
+    "--disable-features=MediaRouter,OptimizationHints,Translate"
+  ]) assert.ok(CAMERA_FLAGS.includes(flag), "missing camera flag: " + flag);
+  const isolated = { HOME: "/isolated/home", PATH: "/usr/bin" };
+  assert.equal(cameraEnv("darwin", isolated).HOME, userInfo().homedir);
+  assert.equal(cameraEnv("darwin", isolated).PATH, "/usr/bin");
+  assert.equal(cameraEnv("linux", isolated).HOME, "/isolated/home");
 });

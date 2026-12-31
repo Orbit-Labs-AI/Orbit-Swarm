@@ -35,7 +35,7 @@ Codex · 0.180.0 · good · 7/7 steps passed
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/steps/tried-zh-dark.webp">
-    <img src="../assets/steps/tried-zh-light.webp" alt="三个 Harness：Codex、Claude Code 和 Pi，写明版本、账户和模型，试用的每一步都打了勾：启动、收到消息、使用工具、中途停下、结束、接着做、记得之前。" width="1064">
+    <img src="../assets/steps/tried-zh-light.webp" alt="三个 Harness：Codex、Claude Code 和 Pi，写明版本、账户和模型，试用的每一步都打了勾：启动、收到消息、使用工具、可中途停止、结束、可恢复会话、跨会话记忆。" width="1064">
   </picture>
 </p>
 
@@ -90,7 +90,7 @@ swarm attach scout
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/steps/agent-zh-dark.webp">
-    <img src="../assets/steps/agent-zh-light.webp" alt="Agent paths-t80-claude 的页面：此刻在做什么、用哪个模型、工作了 34 分钟、Token 和费用，这段时间的输出和上下文，正在做的任务，以及它得到的说明、技能和工具。" width="860">
+    <img src="../assets/steps/agent-zh-light.webp" alt="Agent paths-t80-claude 的页面：此刻在做什么、用哪个模型、工作了 34 分钟、Token 和费用，这段时间的输出和上下文，正在做的任务，以及它得到的指令、技能和工具。" width="860">
   </picture>
 </p>
 

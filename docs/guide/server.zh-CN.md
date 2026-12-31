@@ -61,7 +61,7 @@ swarm set diskMarks '[20, 10, 2]'
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/steps/server-zh-dark.webp">
-    <img src="../assets/steps/server-zh-light.webp" alt="服务器的状况：已经运行 6.7 小时；15:09 做的备份打开并读回过；硬盘还剩多少；公网入口四分钟前从外面试过；程序的版本；遥测状态、开关以及下一份报告原文。" width="868">
+    <img src="../assets/steps/server-zh-light.webp" alt="服务器的状况：已经运行 6.7 小时；15:09 做的备份打开并读回过；硬盘还剩多少；公网入口四分钟前从外面试过；程序的版本；遥测一行注明自行构建的版本不发送任何数据。" width="868">
   </picture>
 </p>
 

@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 
@@ -54,14 +54,24 @@ async function apart(two) {
   return a.length === b.length ? most : 255;
 }
 
+export const CAMERA_FLAGS = Object.freeze([
+  "--headless=new", "--remote-debugging-pipe", "--no-first-run", "--hide-scrollbars", "--mute-audio", "--disable-background-networking",
+  "--force-color-profile=srgb",
+  "--password-store=basic", "--use-mock-keychain", "--disable-sync", "--disable-default-apps", "--disable-domain-reliability",
+  "--disable-breakpad", "--disable-crash-reporter", "--disable-crashpad-for-testing", "--metrics-recording-only", "--no-pings",
+  "--disable-features=MediaRouter,OptimizationHints,Translate",
+  "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows" // several windows at once, and none of them is the one in front
+]);
+
+export function cameraEnv(platform = process.platform, env = process.env) {
+  return platform === "darwin" ? { ...env, HOME: userInfo().homedir } : env;
+}
+
 export async function openCamera() {
   const program = PLACES.find((one) => one && existsSync(one));
   if (!program) throw Error("No Chrome was found. Set CHROME_PATH to its program.");
   const profile = await mkdtemp(join(tmpdir(), "swarm-camera-"));
-  const chrome = spawn(program, ["--headless=new", "--remote-debugging-pipe", "--no-first-run", "--hide-scrollbars", "--mute-audio", "--disable-background-networking",
-    "--force-color-profile=srgb",
-    "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", // several windows at once, and none of them is the one in front
-    "--user-data-dir=" + profile, "about:blank"], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
+  const chrome = spawn(program, [...CAMERA_FLAGS, "--user-data-dir=" + profile, "about:blank"], { env: cameraEnv(), stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
   const gone = once(chrome, "exit"), order = wire(chrome);
 
   /** A window of its own: SCALE pixels for each px, at the time NOW, with the cookie of a board if it shows one. */

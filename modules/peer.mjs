@@ -45,6 +45,9 @@ async function* journal(hub, have, from, stream, link) {
 
 export class Peers extends EventEmitter {
   #night;
+  #nightSteady = 0;
+  #comparing = new Set();
+  #remoteComparing = 0;
   links = new Map();
   handlers = new Map();
   sockets = new Set();
@@ -73,6 +76,13 @@ export class Peers extends EventEmitter {
     const receive = preview => (msg, from) => hub.ledger.receive(msg.verb, msg.args, msg.caller, msg.key, from, msg, preview);
     this.handle("call", receive(false));
     this.handle("preview", receive(true));
+    this.handle("compared", ({ night }, from) => {
+      if (this.own.witness || !this.copies().includes(from) || typeof night !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(night))
+        throw Error("invalid comparison receipt");
+      hub.store.run("UPDATE neighbor SET compared=? WHERE id=?", night, from);
+      hub.ledger?.scheduleTrim?.();
+      return { ok: true };
+    });
     hub.join(id);
     if (!own.witness) this.progress = new CopyProgress(hub);
     if (!own.witness && hub.settings.has("compareAt")) this.#schedule();
@@ -155,18 +165,53 @@ export class Peers extends EventEmitter {
       at: sealed ? [] : this.own.at ?? [], mark: this.own.mark, clock };
   }
 
+  async trackCompare(fn) {
+    this.#remoteComparing++;
+    try { return await fn(); }
+    finally {
+      this.#remoteComparing--;
+      if (!this.#remoteComparing) this.hub.ledger?.scheduleTrim?.();
+    }
+  }
+
+  comparing() {
+    if (this.own.witness) return false;
+    if (this.#comparing.size || this.#remoteComparing > 0) return true;
+    const active = [...this.links.entries()].filter(([, link]) => !link.sealed && !link.info?.paused);
+    if (!active.length) return false;
+    const compareDue = this.hub.dueAt?.("compare copies");
+    if (compareDue != null && compareDue <= this.hub.now()) return true;
+    const night = this.#night;
+    if (!night) return false;
+    const steady = this.hub.clock?.steady?.() ?? Date.now();
+    for (const [name, link] of active) {
+      if (link.comparing) return true;
+      if (this.hub.store.value("SELECT compared FROM neighbor WHERE id=?", name) === night) continue;
+      if (this.id < name) return true;
+      const since = Math.max(this.#nightSteady, link.onlineSteady ?? 0);
+      if (steady - since < 120_000) return true;
+    }
+    return false;
+  }
+
   async compare(name) {
     const link = this.link(name);
     if (link.sealed) return;
-    const { hub } = this, picture = hub.ledger.picture;
-    const remote = await this.request(name, "digest", {}), here = picture.sums();
-    const differences = picture.compare(remote, here);
-    const report = link.compared = { at: hub.now(), equal: !differences.length, differences };
-    if (!differences.length) return;
-    report.repaired = picture.repair(remote, differences) || await this.request(name, "repair", here, 10000);
-    hub.emit("peer.drift", { by: "hub", ref: "machine/" + name, level: report.repaired ? 1 : 3,
-      text: report.repaired ? "Repaired a differing copy from verified history." : "Copies differ. Restore a verified picture before continuing.",
-      data: { peer: name, repaired: report.repaired, buckets: differences.length } });
+    this.#comparing.add(name);
+    try {
+      const { hub } = this, picture = hub.ledger.picture;
+      const remote = await this.request(name, "digest", {}), here = picture.sums();
+      const differences = picture.compare(remote, here);
+      const report = link.compared = { at: hub.now(), equal: !differences.length, differences };
+      if (!differences.length) return;
+      report.repaired = picture.repair(remote, differences) || await this.request(name, "repair", here, 10000);
+      hub.emit("peer.drift", { by: "hub", ref: "machine/" + name, level: report.repaired ? 1 : 3,
+        text: report.repaired ? "Repaired a differing copy from verified history." : "Copies differ. Restore a verified picture before continuing.",
+        data: { peer: name, repaired: report.repaired, buckets: differences.length } });
+    } finally {
+      this.#comparing.delete(name);
+      this.hub.ledger?.scheduleTrim?.();
+    }
   }
 
   // A night's comparison is owed until it is done: a line that is away, paused or behind at that hour makes up for it.
@@ -174,7 +219,11 @@ export class Peers extends EventEmitter {
     const { hub } = this, nowMs = hub.now(), targetHour = hub.setting("compareAt");
     const timeZone = hub.settings.has("tz") ? hub.setting("tz") : undefined;
     let next = nextLocalHourSchedule({ nowMs, timeZone, targetHour });
-    this.#night = next.at <= nowMs ? next.localDate : Temporal.PlainDate.from(next.localDate).subtract({ days: 1 }).toString();
+    const night = next.at <= nowMs ? next.localDate : Temporal.PlainDate.from(next.localDate).subtract({ days: 1 }).toString();
+    if (night !== this.#night) {
+      this.#night = night;
+      this.#nightSteady = hub.clock?.steady?.() ?? Date.now();
+    }
     for (const name of this.links.keys()) this.#owed(name);
     if (next.at <= nowMs) {
       next = nextLocalHourSchedule({ nowMs, timeZone, targetHour, lastRanLocalDate: next.localDate });
@@ -191,6 +240,7 @@ export class Peers extends EventEmitter {
     try {
       await this.compare(name);
       hub.store.run("UPDATE neighbor SET compared=? WHERE id=?", night, name);
+      await link.request?.("compared", { night }, 5000)?.catch(() => {});
       link.compareDelay = 0;
       done = true;
     } catch (error) {
@@ -200,6 +250,7 @@ export class Peers extends EventEmitter {
       hub.later("compare " + name, link.compareDelay, () => this.#owed(name));
     } finally {
       link.comparing = false;
+      hub.ledger?.scheduleTrim?.();
       if (done && !hub.closing && !link.done && this.links.get(name) === link && this.#night && this.#night !== night)
         void this.#owed(name);
     }
@@ -328,6 +379,7 @@ export class Peers extends EventEmitter {
       if (otherLink && (otherLink.dial === dial || (id < remote) !== dial)) throw problemOf("state", "Already connected to {remote}.", { remote });
       if (link.done || hub.closing) throw problemOf("away", "The line to {name} closed. Check swarm link show and try again.", { name: remote });
       this.remember(remote, pin, host, command, expectWitness);
+      link.onlineSteady = hub.clock?.steady?.() ?? Date.now();
       this.links.set(remote, link);
       this.progress?.refresh();
       accepted.resolve(true);
@@ -424,8 +476,18 @@ export class Peers extends EventEmitter {
           await objects.put(body, { digest, kept: true });
         }
         if (this.links.get(from) !== link || link.info.paused) throw Error("link closed during replay");
+        let verifiedClock = false;
+        if (!entry.snapshot && ledger.future(entry)) {
+          const known = link.info.heads?.[entry.from]?.[0] ?? 0;
+          if (entry.n > known) {
+            await this.check(link, from);
+            if (link.done || this.links.get(from) !== link || link.info.paused) throw Error("link closed during replay");
+          }
+          verifiedClock = true;
+        }
         ledger.apply(entry.snapshot ? entry : raw, {
-          source: from, decided: entry.from === ledger.group, frames: frames.size ? new Map(frames) : undefined
+          source: from, decided: entry.from === ledger.group, verifiedClock,
+          frames: frames.size ? new Map(frames) : undefined
         });
         if (entry.snapshot || entry.rows?.some(([table]) => table === "home" || table === "ended")) await resumeMoves(this.hub);
         frames.clear();

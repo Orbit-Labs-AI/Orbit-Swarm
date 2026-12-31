@@ -75,7 +75,7 @@ On the page, open **Write a message**: the kind stands there under **Your own**,
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/steps/own-en-dark.webp">
-    <img src="../assets/steps/own-en-light.webp" alt="The form for a message of the kind Walk: what it is for, the fields for the readers and the text, and the field From, which comes from the file." width="788">
+    <img src="../assets/steps/own-en-light.webp" alt="The form for a message of the kind Walk: what it is for, the fields for the readers and the text, and the field From, which comes from the file." width="100%">
   </picture>
 </p>
 

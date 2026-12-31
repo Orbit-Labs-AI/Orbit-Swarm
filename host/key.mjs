@@ -402,8 +402,9 @@ export async function addKey({
   stateDir,
   signal
 }) {
-  const info = providerInfo(provider);
-  const keyName = validateName(name ?? info.id);
+  const rawProvider = String(provider ?? "").trim();
+  const info = providerInfo(rawProvider);
+  const keyName = validateName(name ?? (info.modelProvider ? info.id : rawProvider));
   const secret = validateValue(value ?? keyValue);
   const normalizedUrl = url ? normalizeBaseUrl(url) : info.url;
   const dir = resolveStateDir({ stateDir, root });
@@ -426,7 +427,7 @@ export async function addKey({
   try {
     await secretBackend.set(keyName, secret);
   } catch (err) {
-    if (err?.code === "KEYCHAIN_UNAVAILABLE") throw keychainUnavailable(err.message, `swarm key add ${info.id} --store file`);
+    if (err?.code === "KEYCHAIN_UNAVAILABLE") throw keychainUnavailable(err.message, `swarm key add ${keyName} --store file`);
     throw err;
   }
 
@@ -467,6 +468,15 @@ export function listKeys({ root, metadataStore, stateDir, now = Date.now() } = {
   });
 }
 
+function findMetaRow(meta, name) {
+  const exact = meta.get(name);
+  if (exact) return { row: exact, ambiguous: false };
+  const lower = name.toLowerCase();
+  const matches = meta.all().filter(row => row.name.toLowerCase() === lower);
+  if (matches.length > 1) return { row: null, ambiguous: true };
+  return { row: matches[0] ?? null, ambiguous: false };
+}
+
 export async function getKey(nameOrOpts, maybeOpts = {}) {
   const isObj = nameOrOpts && typeof nameOrOpts === "object";
   const name = isObj ? nameOrOpts.name : nameOrOpts;
@@ -474,10 +484,15 @@ export async function getKey(nameOrOpts, maybeOpts = {}) {
   validateName(name);
   const dir = resolveStateDir(opts);
   const meta = opts.metadataStore ?? jsonMetaStore(path.join(dir, "keys-meta.json"));
-  const row = meta.get(name);
+  const { row, ambiguous } = findMetaRow(meta, name);
+  if (ambiguous) return undefined;
+  const lookupName = row?.name ?? name;
   const store = row?.store ?? opts.store ?? "keychain";
   const secretBackend = opts.backend ?? defaultBackend(store, { stateDir: dir });
-  return secretBackend.get(name);
+  const found = await secretBackend.get(lookupName);
+  if (found !== undefined || lookupName !== name) return found;
+  const lower = name.toLowerCase();
+  return lower !== name ? secretBackend.get(lower) : undefined;
 }
 
 export async function dropKey(nameOrOpts, maybeOpts = {}) {

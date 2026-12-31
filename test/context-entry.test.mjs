@@ -29,9 +29,9 @@ test("E7 non-leads cannot settle returned work or approve their own skill", asyn
   h.tables.post.add({ id: 1, session: ada.name, zone: "core", role: "build", state: "held", since: 1, by: "user" });
   const pending = await write(h, { path: "core:/plans/one.md", text: "draft", propose: true }, owner);
   h.store.run("UPDATE version SET cause='returned' WHERE entry=?", pending.id);
-  await assert.rejects(accept(h, "A" + pending.id + "@1", "take", ada), /no file/);
+  await assert.rejects(accept(h, "A" + pending.id + "@1", "take", ada), err => err.code === "right" && err.status === 403 && /leads core/.test(err.message));
   const skill = await write(h, { path: "core:/kit/skill/test/SKILL.md", text: "---\nname: test\ndescription: Try it\n---\n# Test" }, ada);
-  await assert.rejects(accept(h, "A" + skill.id + "@1", "self", ada), /no file/);
+  await assert.rejects(accept(h, "A" + skill.id + "@1", "self", ada), err => err.code === "right" && err.status === 403 && /yourself/.test(err.message));
 });
 
 test("E7 accepting and restoring a link retains the fields of that exact version", async t => {
@@ -82,7 +82,7 @@ test("E7b a folder is checked before publishing; the skill and script wait and s
   assert.ok(result.entries.every(a => a.cause === "review" && !a.head));
   assert.throws(() => read(h, path + "scripts/check.mjs", bob), /no file/);
   const ref = "A" + result.entries[0].id + "@1";
-  await assert.rejects(accept(h, ref, "tried", alice), /no file/);
+  await assert.rejects(accept(h, ref, "tried", alice), err => err.code === "right" && err.status === 403 && /yourself/.test(err.message));
   await accept(h, ref, "I checked the script", bob);
   assert.equal(read(h, path + "scripts/check.mjs", bob).text, "export const ok = true;\n");
   assert.equal(read(h, path + "SKILL.md", bob).data.name, "run-test");

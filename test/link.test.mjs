@@ -251,6 +251,61 @@ test("I6 CopyProgress preserves lag, delayed state and pinnedBytes backpressure 
   assert.throws(() => second.checkWrite({ name: "write" }, {}, local), { code: "full" });
 });
 
+test("I6 CopyProgress uses persisted bookmark after restart so a caught-up offline replica stays at 0 lines behind", async t => {
+  const file = join(root, "copy-caught-up-restart.sqlite");
+  const samples = { name: "samples", shared: ["payload"], sql: "CREATE TABLE IF NOT EXISTS payload (id INTEGER PRIMARY KEY, body TEXT)", tables: { payload: {} } };
+  let now = Date.UTC(2026, 11, 31, 10, 0, 0);
+  const first = machine(t, file, [samples]);
+  first.now = () => now;
+  await first.start();
+  first.setTo("ledgerMost", [1, 14]);
+  await first.do("link.init", { words: ["main"] });
+  first.peer.remember("spare", "1".repeat(64));
+  first.tables.payload.add({ body: "x".repeat(1024 * 1024) });
+  // spare ACKs every line before disconnect (bookmark.n === head.n)
+  first.ledger.ack("spare", first.ledger.heads(), first.peer.copies(), first.peer.own.generation);
+  assert.equal(first.peer.progress.behind("spare").lines, 0);
+  assert.equal(first.peer.progress.delayed, false);
+  await stop(first);
+
+  // Restart primary while spare is offline with zero new user writes; advance 6m and 66m
+  const timers = new Map();
+  const second = machine(t, file, [samples]);
+  second.now = () => now;
+  second.at = (key, when, run) => when == null ? timers.delete(key) : timers.set(key, { when, run });
+  const advance = ms => {
+    now += ms;
+    for (const [key, timer] of [...timers]) if (timer.when <= now && key.startsWith("copy lag")) {
+      timers.delete(key);
+      timer.run();
+    }
+    second.peer.progress.refresh();
+  };
+  await second.start();
+  assert.equal(second.peer.progress.behind("spare").lines, 0);
+  assert.equal(second.peer.progress.behind("spare").seconds, 0);
+  assert.equal(second.peer.progress.delayed, false);
+  assert.equal(second.ledger.pinnedBytes(), 0);
+  assert.doesNotThrow(() => second.checkWrite({ name: "write" }, {}, local));
+
+  advance(6 * 60_000);
+  advance(60 * 60_000);
+  assert.equal(second.peer.progress.behind("spare").lines, 0);
+  assert.equal(second.peer.progress.behind("spare").seconds, 0);
+  assert.equal(second.peer.progress.delayed, false);
+  assert.equal(second.ledger.pinnedBytes(), 0);
+  assert.equal(second.events.count("kind='machine.behind'"), 0);
+  assert.doesNotThrow(() => second.checkWrite({ name: "write" }, {}, local));
+
+  // Once a real new write happens while spare is offline, only that new line counts as behind
+  second.tables.payload.add({ body: "after-restart" });
+  assert.equal(second.peer.progress.behind("spare").lines, 1);
+  advance(5 * 60_000);
+  assert.equal(second.events.count("kind='machine.behind' AND level=1 AND ref='machine/spare'"), 1);
+  assert.equal(second.peer.progress.delayed, true);
+  assert.ok(second.ledger.pinnedBytes() > 1024 * 1024);
+});
+
 test("M7 a copy five minutes behind is named once, opens trouble at an hour and reports catching up", { timeout: 5000 }, async t => {
   const a = kernel(t), b = kernel(t);
   let now = Date.now();
@@ -1078,4 +1133,113 @@ test("records() rejects immediately on a destroyed stream with buffered unread b
   await assert.rejects(async () => {
     for await (const _ of records(s)) {}
   }, { code: "ERR_STREAM_PREMATURE_CLOSE" });
+});
+
+test("S88: peer writing while +3d fast and then correcting clock -3d replicates promptly without buffering 72h", { timeout: 5000 }, async t => {
+  let nowA = Date.now(), nowB = nowA;
+  const a = member(t, "main", false), b = member(t, "spare", false);
+  a.now = () => nowA;
+  b.now = () => nowB;
+  new Peers(a, { id: "main", seed: "main" });
+  new Peers(b, { id: "spare", seed: "main" });
+  await pair(a, b);
+  await b.ledger.wait("main", 1);
+
+  const reconnect = async () => {
+    a.peer.links.get("spare")?.close();
+    b.peer.links.get("main")?.close();
+    await new Promise(r => setTimeout(r, 20));
+    await pair(a, b);
+  };
+
+  // main jumps +3d fast -> spare detects skew and pauses link
+  nowA += 3 * 86400000;
+  await b.peer.check(b.peer.links.get("main"), "main");
+  await reconnect();
+  assert.equal(b.peer.links.get("main").info.paused, true);
+
+  // main writes while +3d fast and paused
+  a.tables.post.add({ id: "p-fast", text: "withheld-plus3d" });
+  const fastSeq = a.ledger.seq("main");
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(b.tables.post.get("p-fast"), undefined);
+
+  // main fixes clock -3d back to match spare -> check unpauses, reconnect replicates promptly
+  nowA -= 3 * 86400000;
+  await b.peer.check(b.peer.links.get("main"), "main");
+  await reconnect();
+  assert.equal(b.peer.links.get("main").info.paused, false);
+  await b.ledger.wait("main", fastSeq);
+  assert.equal(b.tables.post.get("p-fast")?.text, "withheld-plus3d");
+
+  // Subsequent writes from both main and spare replicate promptly with causal monotonicity preserved
+  a.tables.post.add({ id: "p-after", text: "after-fix" });
+  await b.ledger.wait("main", a.ledger.seq("main"));
+  assert.equal(b.tables.post.get("p-after")?.text, "after-fix");
+  b.tables.post.add({ id: "p-spare", text: "from-spare" });
+  await a.ledger.wait("spare", b.ledger.seq("spare"));
+  assert.equal(a.tables.post.get("p-spare")?.text, "from-spare");
+
+  // Adversarial mid-connection +3d jump (to T+6d) triggers live check, pauses link, and refuses unverified future line
+  nowA += 6 * 86400000;
+  a.tables.post.add({ id: "p-bad", text: "unverified-jump" });
+  await new Promise(r => setTimeout(r, 80));
+  assert.equal(b.tables.post.get("p-bad"), undefined);
+});
+
+test("S52: +25h jump across compareAt and ledgerKeep pins ledger on both peers until nightly repair completes, then trims", { timeout: 5000 }, async t => {
+  let now = Date.UTC(2026, 5, 10, 1, 0, 0);
+  const timersA = new Map(), timersB = new Map();
+  const makeCopy = (id, timers) => {
+    const h = member(t, id, false);
+    h.now = () => now;
+    h.settings.set("tz", { value: "UTC" });
+    h.setTo("tz", "UTC");
+    const origAt = h.at.bind(h);
+    h.at = (key, at, fn) => {
+      if (key === "compare copies" || key === "ledger trim") {
+        if (fn) timers.set(key, { at, fn }); else timers.delete(key);
+        return;
+      }
+      return origAt(key, at, fn);
+    };
+    h.dueAt = key => timers.get(key)?.at;
+    new Peers(h, { id, seed: "main" });
+    return h;
+  };
+  const a = makeCopy("main", timersA), b = makeCopy("spare", timersB);
+  await pair(a, b);
+  await b.ledger.wait("main", 1);
+  a.tables.post.add({ id: "t1", text: "orig-good-title" });
+  await b.ledger.wait("main", a.ledger.seq("main"));
+  await new Promise(r => setTimeout(r, 30));
+  a.ledger.ack("spare", b.ledger.heads(), a.peer.copies(), a.peer.own.generation);
+  b.ledger.ack("main", a.ledger.heads(), b.peer.copies(), b.peer.own.generation);
+
+  // Silently corrupt the replicated row on spare (responder: "spare" > "main") without creating a ledger line
+  b.store.tx(() => b.store.run("UPDATE post SET text='CORRUPT-FOR-NIGHTLY' WHERE id='t1'"));
+  assert.equal(b.tables.post.get("t1").text, "CORRUPT-FOR-NIGHTLY");
+
+  // Jump +25h across BOTH compareAt (2026-06-10 03:00) and ledgerKeep (24h)
+  now += 25 * 3600 * 1000;
+  // Simulate synchronous clock advance firing compare copies then ledger trim immediately on both hubs
+  timersA.get("compare copies").fn();
+  timersB.get("compare copies").fn();
+  // Both initiator and responder MUST stay pinned while nightly comparison is in-flight/owed
+  assert.equal(a.ledger.trim(a.peer.copies()), undefined, "initiator must pin ledger during owed/in-flight compare");
+  assert.equal(b.ledger.trim(b.peer.copies()), undefined, "responder must pin ledger while nightly compare is owed");
+
+  // Wait for async nightly comparison and repair to finish
+  for (let i = 0; i < 40 && b.tables.post.get("t1").text !== "orig-good-title"; i++)
+    await new Promise(r => setTimeout(r, 25));
+  assert.equal(b.tables.post.get("t1").text, "orig-good-title");
+  assert.equal(a.peer.links.get("spare").compared?.repaired, true);
+  assert.equal(a.store.value("SELECT compared FROM neighbor WHERE id='spare'"), "2026-06-10");
+  assert.equal(b.store.value("SELECT compared FROM neighbor WHERE id='main'"), "2026-06-10");
+
+  // Once comparison finishes, both initiator and responder unpin and trim cleanly
+  assert.equal(a.peer.comparing(), false);
+  assert.equal(b.peer.comparing(), false);
+  assert.equal(a.ledger.trim(a.peer.copies()), true);
+  assert.equal(b.ledger.trim(b.peer.copies()), true);
 });

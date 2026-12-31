@@ -216,11 +216,12 @@ function lose({ isVain = false } = {}) {
 /**
  * One line to the hub. What an older line still brings is thrown away; one that has missed two beats is dead, and one that brought something unreadable begins with a whole picture. Some networks hold back whatever streams
  * although they let questions through. So after a line that stayed DUMB the page only asks for what is new, which is answered and over; after two of them it goes on like that, and tries a line again every few minutes.
+ * Where even that question is swallowed while ordinary answers still come, the page asks for whole pictures every few seconds instead, and tries a line again every few minutes.
  */
-let dumb = 0, asks = false, rounds = 0;
+let dumb = 0, asks = false, pictures = false, rounds = 0;
 const TAB = Math.random().toString(36).slice(2), ROUNDS = 30;
 /** How long a try may stay without a greeting. One that hangs lies on a connection that the browser keeps although it is dead, and the next try gets another; every now and then one has time enough for a very slow network. */
-const PATIENT = [4000, 4000, 4000, 8000, 12_000];
+const PATIENT = [3500, 3000, 4000, 8000, 12_000];
 export function listen() {
   source?.close();
   clearTimeout(again);
@@ -237,14 +238,15 @@ export function listen() {
     begunAnew(how, tried);
   };
   const fail = (how, status) => { end({ status }); cut(how, { isUnheard: !status && !opened, isVain: !isGreeted }); };
-  /** Nothing came of it. Where other questions were answered meanwhile nobody is cut off, and they don't wait behind this one; where not even the question for what is new gets through, a whole picture does. */
+  /** Nothing came of it. Where other questions were answered meanwhile nobody is cut off, and they don't wait behind this one; where not even the question for what is new gets through, a whole picture tests whether the hub still answers. */
   function silent() {
     const isAlone = lastAnswer() > at;
     if (isAlone) state.trying = undefined;
     dumb = isAsking || isHeard ? 0 : dumb + 1;
     asks = dumb > 0;
+    pictures = isAsking && !isHeard;
     end({ status: 0, isOwn: isAlone });
-    cut(isAsking && isAlone ? load : listen, { isUnheard: !opened && !isAlone, isVain: !isGreeted && !isAlone });
+    cut(isAsking ? load : listen, { isUnheard: !opened && !isAlone, isVain: !isGreeted && !isAlone });
   }
   /** All that was new has come, and the next question can wait. */
   function answered() {
@@ -269,12 +271,13 @@ export function listen() {
     line.onmessage = heard(({ data }) => { apply(JSON.parse(data)); changed(); });
     line.onerror = () => {
       if (line.readyState !== 2) return fail(listen, 0);
+      if (isAsking) pictures = true;
       asks = ++dumb > 1;
       end(); // a browser doesn't tell with which answer a line was refused, so this neither opens the gate nor shuts it
       cut(load, { isVain: true }); // it isn't asked for again: the first picture says why
     };
     for (const [kind, hear] of Object.entries({
-      hello: ({ data }) => { const { version, table } = JSON.parse(data); isGreeted = true; Object.assign(state, { table, isOld: Boolean(version) && !import.meta.url.includes(version), live: true, lost: undefined, trying: undefined }); for (const view of views.values()) view.rests = 0; changed(); },
+      hello: ({ data }) => { const { version, table } = JSON.parse(data); isGreeted = true; pictures = false; Object.assign(state, { table, isOld: Boolean(version) && !import.meta.url.includes(version), live: true, lost: undefined, trying: undefined }); for (const view of views.values()) view.rests = 0; changed(); },
       beat: () => { if (isAsking) return answered(); isHeard = true; dumb = 0; },
       soon: () => cut(listen, { isVain: !isGreeted }), // the hub goes and comes back, or could not send what it had
       again: () => cut(load),
@@ -284,11 +287,11 @@ export function listen() {
   void through(() => new Promise(open), { isFirst: (state.trying?.failed ?? 0) < 2, tries: 1, isHurried: true }); // twice it goes before all other questions; then what he has pressed may get through where the line doesn't, and shows as well that somebody answers
 }
 /** A question that got no answer at all says so sooner than the missing beat. The line is begun anew, and that shows whether there is one. */
-onVain((status) => { if (!status && state.live && !isPast()) { lose(); listen(); } });
+onVain((status) => { if (!status && state.live && !isPast()) { lose(); if (!pictures) listen(); else if (!isLoading) void load(); } });
 /** Somebody wants it now. */
 export function connect() {
-  broken = dumb = 0;
-  asks = false;
+  broken = dumb = rounds = 0;
+  asks = pictures = false;
   if (!state.ready) void load(); else if (!state.live) listen();
   knock();
 }
@@ -307,7 +310,7 @@ function awake({ isElsewhere = false, isBack = true } = {}) {
   lose();
   connect();
 }
-addEventListener("offline", () => { if (!state.ready || isPast()) return; source?.close(); source = null; lose(); begunAnew(listen); });
+addEventListener("offline", () => { if (!state.ready || isPast()) return; source?.close(); source = null; pictures = false; lose(); begunAnew(listen); });
 addEventListener("online", () => awake({ isElsewhere: true }));
 addEventListener("pageshow", ({ persisted }) => { if (persisted) awake(); });
 addEventListener("focus", () => awake({ isBack: false }));
@@ -332,26 +335,38 @@ document.addEventListener("visibilitychange", () => {
 document.addEventListener("freeze", () => { gone = Date.now(); rest(); });
 document.addEventListener("resume", () => awake());
 
-let isLoading = false;
+let isLoading = false, loading = 0;
 /** The whole first picture for the present scope; AFTER is the receipt of an act, and the picture says whether it holds that. */
 export async function load({ after, isRefused = false } = {}) {
   clearTimeout(again);
+  const own = ++loading;
   begun = Date.now();
   isLoading = true;
   try {
     const first = await ask("boot", { ...scope(), after }, { fresh: true, isFirst: true, isHurried: true, tries: isRefused ? 4 : 1 });
+    if (own !== loading) return;
     if (isLess(first)) return startAnew();
     take(first);
-    if (document.hidden) rest(); else listen();
+    if (document.hidden) rest();
+    else if (pictures) {
+      broken = 0;
+      Object.assign(state, { live: true, lost: undefined, trying: undefined });
+      for (const view of views.values()) view.rests = 0;
+      const isProbe = ++rounds % ROUNDS === 0;
+      if (isProbe) pictures = false;
+      clearTimeout(again);
+      again = setTimeout(isProbe ? listen : load, LIMITS.asks);
+    } else listen();
   } catch (error) {
+    if (own !== loading) return;
     const isShut = [403, 404].includes(error.status) && !error.line;
     if ((isShut || isRefused) && state.ready) return startAnew();
     Object.assign(state, { failed: error.message, isCut: isAway(error.status) || Boolean(error.line), isShut });
-    if (!state.live) lose({ isVain: true });
+    if (!state.live || !source) lose({ isVain: true });
     const isUnheard = isAway(error.status) && !error.line;
-    if (isUnheard) { dumb = 0; asks = false; }
+    if (isUnheard) { dumb = 0; asks = pictures = false; }
     if (error.line?.state !== "cut") begunAnew(load, { isUnheard }); // it goes on asking, and fills itself as soon as somebody answers; who was cut off has nobody to ask
-  } finally { isLoading = false; }
+  } finally { if (own === loading) isLoading = false; }
   changed();
 }
 export function begin() {
@@ -373,11 +388,11 @@ async function refused() {
 /** What the hub answers to a call: its status, its words, and for how long it wants to be left alone if it has too much to do at once. */
 export async function answerOf(address, more) {
   const response = await fetch(address, { signal: AbortSignal.timeout(LIMITS.patience), ...more }), body = await response.json().catch(() => (response.ok ? undefined : {}));
-  return { status: body ? response.status : 0, isOk: response.ok && Boolean(body), body, isOwn: Boolean(body?.line), wait: body?.wait ?? (Number(response.headers.get("Retry-After")) * 1000 || 0) };
+  return { status: body ? response.status : 0, isOk: response.ok && Boolean(body), body, isOwn: Boolean(body?.line), wait: body?.wait ?? (Number(response.headers.get("Retry-After")) * 1000 || 0), table: /table="([^"]+)"/.exec(response.headers.get("swarm-version") ?? "")?.[1] };
 }
 async function get(address, how) {
-  const { status, isOk, body, error } = await through(() => answerOf(address), how), list = listOf(address);
-  if (isOk) { remember(body); state.isOut = false; doubted.delete(list); return body; }
+  const { status, isOk, body, error, table } = await through(() => answerOf(address), how), list = listOf(address);
+  if (isOk) { remember(body); if (table) state.table = table; state.isOut = false; doubted.delete(list); return body; }
   if (body?.line) { // the board of a colleague who has joined another one says how the line between the two stands
     state.line = body.line;
     if (body.line.state === "cut" && state.ready) await leave();

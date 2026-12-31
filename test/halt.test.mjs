@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { kernel, person, root } from "./kernel.mjs";
+import { errorBody, exitCode } from "../core/answer.mjs";
 import { duplexPair } from "node:stream";
 import { paired } from "./paired.mjs";
 import { identity } from "../host/identity.mjs";
@@ -489,4 +490,24 @@ test("E8 halt --now dispatches hold orders to member-laptop agents, confirms rea
   assert.equal(mworkJobs.at(-1).data.action, "go");
   const mmanualJobs = h.work.table.all("WHERE kind='dispatch.control' AND ref='session/mmanual' ORDER BY id");
   assert.ok(mmanualJobs.every(j => j.data.action === "hold"));
+});
+
+test("#36864 lifting a nonexistent halt id fails with missing (404/exit 3) and accurate zh message", async t => {
+  const hub = kernel(t);
+  let caught;
+  try {
+    await hub.do("halt", { options: { off: true, id: 999999 } });
+  } catch (err) {
+    caught = err;
+  }
+  assert.ok(caught, "expected missing halt error");
+  const en = errorBody(caught);
+  assert.equal(en.error, "missing");
+  assert.equal(en.status, 404);
+  assert.equal(exitCode(en), 3);
+  assert.equal(en.say, "there is no halt #999999");
+  const zh = errorBody(caught, "zh");
+  assert.equal(zh.error, "missing");
+  assert.equal(zh.status, 404);
+  assert.equal(zh.say, "没有编号为 #999999 的暂停。");
 });

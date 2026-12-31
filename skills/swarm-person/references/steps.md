@@ -19,7 +19,7 @@ Save the following as `connection.md` for an owner who reads Chinese.
 ```sh
 swarm server
 ```
-应看到：第一行以 keeper 开头，并显示 healthy。
+应看到：第一行显示“守护进程 …；调度服务 …：正常”（英文环境下以 keeper 开头并显示 healthy）。
 否则：如果提示服务没有运行，请停在这里，用“这一步遇到问题”告诉我屏幕上的提示。
 
 ## 2. 查看连接状态
@@ -35,6 +35,6 @@ swarm need act "检查本机服务和看板连接" --why "连接中断时，看�
 For a preview that needs no answer, use `swarm need read "迁移报告" --why "可查看本周迁移结果。" --file A12`.
 The hub requests a review when the work is finished. Give `--urgent` a reason only if the owner should interrupt other work.
 
-To correct an open request, repeat the complete command with `--update T12` using its actual number.
+To correct an open request, repeat the complete command with `--update N12` using its actual number.
 If the problem has gone away, withdraw the request with `swarm notice drop N12 "同步已自动恢复。"`.
 Withdrawal does not record permission or pretend the owner answered.

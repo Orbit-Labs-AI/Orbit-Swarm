@@ -141,7 +141,8 @@ async function execute(hub, spec, hooks, grant) {
     if (reuse?.took) return { state: "stopped", took: reuse.took, why: "reused", seconds: setup };
     valid();
     hooks.phase({ state: "running", envd, holds, input, setup });
-    const mask = redact(place.secrets ?? {});
+    const masks = { stdout: redact(place.secrets ?? {}), stderr: redact(place.secrets ?? {}) };
+    const fileMask = redact(place.secrets ?? {});
     const commandPlace = { ...place, vars: { ...place.vars, ...place.secrets } };
     if (place.secrets && Object.keys(place.secrets).length) {
       const proof = spec.proof && hub.tables.proof.get(spec.proof);
@@ -153,18 +154,20 @@ async function execute(hub, spec, hooks, grant) {
     try {
       const argv = Array.isArray(command) ? command : ["/bin/sh", "-c", command];
       reply = await launch.exec(commandPlace, argv, { output(stream, bytes) {
-        const clean = mask.push(bytes);
+        const clean = (masks[stream] ?? masks.stdout).push(bytes);
         if (clean.length) return chunk(stream, clean);
       } });
     } finally {
-      const tail = mask.end();
-      if (tail.length) await chunk("stdout", tail);
+      for (const stream of ["stdout", "stderr"]) {
+        const tail = masks[stream].end();
+        if (tail.length) await chunk(stream, tail);
+      }
     }
     valid();
     await launch.quiet();
     await launch.removeResources();
     kept = await evidence(place.cwd, spec.source ? [spec.source, ...spec.keep ?? []] : spec.keep);
-    for (const name of Object.keys(kept)) kept[name] = mask.file(kept[name]);
+    for (const name of Object.keys(kept)) kept[name] = fileMask.file(kept[name]);
     launch.signal.throwIfAborted();
     if (spec.retain && !spec.shared && !place.secret && place.cwd === launch.folder + "/work" && grant.machine === local(hub)) {
       await judge(spec, Object.assign(reply, { output: logbook.buffer().toString(), seconds: (performance.now() - at) / 1000, cut: logbook.cut, kept }));

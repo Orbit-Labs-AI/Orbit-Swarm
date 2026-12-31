@@ -360,6 +360,68 @@ describe("K4 isolated try, cold restore, S46 generations and S45 single-item fet
     assert.equal(hub.tables.task.get(task.id).state, "doing");
   });
 
+  test("S46 restoring a verify task voids retired local verifier invites in proof.asked and re-requests verification on task.free", async t => {
+    const src = await createLiveBoard("verify-restore");
+    t.after(() => src.end());
+    const { hub } = src, task = hub.tables.task.first("WHERE number=1");
+    let proofId;
+    hub.tx(() => {
+      hub.tables.session.add({
+        name: "verifier-1", role: "verify", zone: "core", state: "working",
+        since: hub.now(), origin: "hub", harness: "play", model: "claude-sonnet-4-6", family: "claude", shift: 1, task: task.id
+      });
+      const sheet = hub.modules.check.sheet(hub, ["clear: Output matches the spec"], { zone: "core" });
+      proofId = hub.modules.check.startProof(hub, {
+        zone: "core", person: "user", by: "user", about: "task/T" + task.number,
+        round: 1, epoch: [1, 1], subject: { kind: "work", change: "abc123" }, sheet, kind: "real"
+      });
+      hub.modules.check.invite(hub, proofId, {
+        agent: "verifier-1", person: "user", family: "claude", epoch: [1, 1]
+      });
+      hub.tables.task.set(task.id, {
+        state: "verify", verifier: "verifier-1", given: { verify: [1, 1] },
+        spec: { ...task.spec, proof: proofId, sheet }
+      });
+    });
+    const beforeProof = hub.tables.proof.get(proofId);
+    assert.equal(beforeProof.state, "asking");
+    assert.equal(beforeProof.asked.filter(a => !a.void && a.agent === "verifier-1").length, 1);
+
+    const snap = await backup({ hub, root: src.dir, stateDir: src.stateDir, dbFile: src.dbFile, skipBoot: true });
+    const dir = fs.mkdtempSync(path.join(root, "recovered-verify-"));
+    const { db } = await restoreBackup(snap.dir, { targetRoot: dir, skipBoot: true });
+
+    const live = await begin({ db, socket: socketAt("hub", dir, root), port: null, mode: "normal" });
+    t.after(() => live.end());
+    const h = live.hub;
+    const paused = h.tables.task.get(task.id);
+    assert.equal(paused.state, "held");
+    assert.equal(paused.back, "verify");
+    assert.equal(paused.verifier, null);
+    assert.equal(h.tables.session.get("verifier-1").state, "closed");
+    const afterRestoreProof = h.tables.proof.get(proofId);
+    assert.equal(afterRestoreProof.ended, null, "proof must remain open while task is held after restore");
+    assert.equal(afterRestoreProof.state, "asking");
+    assert.equal(afterRestoreProof.due, null, "stale due timer on retired verifier must be cleared");
+    assert.equal(afterRestoreProof.asked.filter(a => !a.void).length, 0, "retired verifier invite must be voided in proof.asked");
+    assert.equal(afterRestoreProof.asked[0].void, "restore");
+
+    completeAccessReview(path.dirname(db));
+    const neededEvents = [];
+    h.listen(({ events }) => {
+      for (const e of events ?? []) if (e.kind === "proof.needed") neededEvents.push(e);
+    });
+    await h.do("task.free", { words: ["T1"] });
+    const freed = h.tables.task.get(task.id);
+    assert.equal(freed.state, "verify");
+    assert.equal(freed.verifier, null);
+    const afterFreeProof = h.tables.proof.get(proofId);
+    assert.equal(afterFreeProof.ended, null);
+    assert.equal(afterFreeProof.state, "asking");
+    assert.equal(afterFreeProof.asked.filter(a => !a.void && a.agent === "verifier-1").length, 0);
+    assert.equal(neededEvents.filter(e => e.data?.proof === proofId).length, 1, "task.free must re-request a verifier for the open proof");
+  });
+
   test("K4 review regressions: S46 real allocators advance past reserved floors and restoreId retry replays receipt", async t => {
     const { kernel } = await import("./kernel.mjs");
     const { addTask } = await import("../modules/task.mjs");

@@ -187,7 +187,7 @@ export function through(hub, who) {
   const caller = Object.freeze({ ...who });
   let a, seen, live;
   function current() {
-    if (hub.closing) throw Error("this entrance is closed");
+    if (hub.closing) throw fail(503, "this entrance is closed");
     if (hub.live.pendingWipes) throw Object.assign(Error("waiting for confirmed erasures"), { status: 503 });
     const rev = revision(hub);
     if (!seen || rev.n !== seen.n || hub.now() >= seen.expires) {

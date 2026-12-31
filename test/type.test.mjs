@@ -56,3 +56,12 @@ test("the letters are one file under 30 KB and carry their license", () => {
   assert.ok(fs.statSync(path.join(web, "fonts/funnel.woff2")).size < 30_000);
   assert.match(read("fonts/OFL.txt"), /Funnel Project Authors/);
 });
+
+test("#36883 mobile CSS keeps .headline compact on one row and keeps .row.job.loan title/icon visible with col-3 button", () => {
+  const ops = read("operations.css"), style = read("style.css");
+  assert.match(ops, /\.row\.job > \.soft:not\(\.title, \.who, \[data-sign\]\)\s*\{\s*display:\s*none;/);
+  assert.match(ops, /\.row\.loan > \.button\s*\{\s*grid-area:\s*1 \/ 3 \/ span 2;/);
+  const slim = style.slice(style.indexOf("@container pane (max-width: 759px)"));
+  assert.match(slim, /\.headline > \.away, \.headline\.long > :is\(p, \.compose-line\)\s*\{\s*grid-area:\s*2 \/ 1 \/ auto \/ -1;/);
+  assert.doesNotMatch(slim, /\.headline > :is\(\.away, p\)/);
+});

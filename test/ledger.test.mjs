@@ -881,3 +881,36 @@ test("a silent update cannot use the wrong home or an old term; a run and its ev
   assert.throws(() => b.tables.trouble.set(id, { title: "not mine" }), /wrong home or writer/);
   assert.equal(b.tables.trouble.get(id).title, "Check failed");
 });
+
+test("S88: verified clock-back-correction accepts future-stamped withheld lines while preserving monotonic causal order and unverified quarantine", t => {
+  let nowA = 1_000_000, nowB = 1_000_000;
+  const a = board(t, "a"), b = board(t, "b");
+  a.now = () => nowA;
+  b.now = () => nowB;
+  b.ledger.apply(a.ledger.snapshot());
+  // a jumps +3d fast and writes two withheld lines
+  nowA += 3 * 86400000;
+  a.tables.item.add({ id: "fast-1", zone: "north", text: "written-while-fast" });
+  a.emit("fast.note");
+  const [line1, line2] = [...a.ledger.follow("a", b.ledger.seq("a"))];
+  // Without clock verification, b still quarantines the future line and refuses to advance its clock
+  assert.equal(b.ledger.offer(line1), "wait");
+  assert.ok(b.ledger.stamp() < line1.at);
+  // a fixes its clock -3d back to match b and writes another line (monotonic logical clock stays > line2.at)
+  nowA -= 3 * 86400000;
+  a.tables.item.add({ id: "after-fix", zone: "north", text: "written-after-fix" });
+  const [line3] = [...a.ledger.follow("a", line2.n)];
+  assert.ok(line3.at > line2.at && line2.at > line1.at);
+  // Once peer clock alignment is verified, b accepts withheld line1, and line2/line3 follow monotonically without 72h wait
+  assert.equal(b.ledger.offer(line1, { source: "a", verifiedClock: true }), "done");
+  assert.equal(b.ledger.offer(line2), "done");
+  assert.equal(b.ledger.offer(line3), "done");
+  assert.equal(b.tables.item.get("fast-1").text, "written-while-fast");
+  assert.equal(b.tables.item.get("after-fix").text, "written-after-fix");
+  assert.ok(b.ledger.stamp() > line3.at);
+  // A fresh unverified +3d jump beyond the accepted logical clock is still quarantined
+  nowA = 1_000_000 + 6 * 86400000;
+  a.tables.item.add({ id: "fast-2", zone: "north", text: "second-jump" });
+  const [line4] = [...a.ledger.follow("a", line3.n)];
+  assert.equal(b.ledger.offer(line4), "wait");
+});

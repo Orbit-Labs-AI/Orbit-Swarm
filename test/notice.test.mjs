@@ -1,3 +1,4 @@
+import "./home.mjs";
 import { format } from "../core/answer.mjs";
 import { keep } from "../modules/context.mjs";
 import { kernel, person, root, stop } from "./kernel.mjs";

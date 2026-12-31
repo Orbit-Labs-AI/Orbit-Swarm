@@ -70,7 +70,8 @@ export function add(hub, d, caller) {
 export function drop(hub, id, caller) {
   localOwner(caller);
   if (builtIn.has(id)) fail("state", "only an added harness can be removed");
-  if (!hub.tables.harness.get(id)?.about) fail("missing", "no such harness");
+  const row = hub.tables.harness.get(id);
+  if (!row?.about && !(row && deprecatedWhy(id))) fail("missing", "no such harness");
   if (hub.store.value("SELECT 1 FROM shift WHERE harness=? AND ended IS NULL", id)) fail("state", "harness is in use");
   hub.tables.harness.drop(id);
   hub.modules.resource?.syncSupplies?.(hub);
@@ -78,6 +79,17 @@ export function drop(hub, id, caller) {
 
 export function settings(hub, id, opts, caller) {
   localOwner(caller);
+  const retired = !builtIn.has(id) && !description(hub, id) ? deprecatedWhy(id) : null;
+  if (retired) {
+    const existing = hub.tables.harness.get(id);
+    const disableOnly = existing && opts.use === "no" &&
+      opts.home == null && opts.path == null && opts.dir == null && opts.most == null && opts.trust == null;
+    if (disableOnly) {
+      hub.tables.harness.put({ id, use: 0, state: "bad", why: retired });
+      hub.modules.resource?.syncSupplies?.(hub);
+      return { id };
+    }
+  }
   adapter(hub, id);
   const row = { id };
   for (const key of ["home", "use"]) if (opts[key] != null) {
@@ -360,7 +372,11 @@ export function offers(hub, { harness, model, needs = [], not = [], apart, perso
     const owner = row.person ?? localWho;
     if (machines ? !machines.has(machine) : owner !== (person ?? localWho)) continue;
     if (row.zones && !row.zones.includes(zone)) continue;
-    const can = row.can ?? adapter(hub, row.id).can;
+    let can = row.can;
+    if (!can) {
+      if (!builtIn.has(row.id) && !description(hub, row.id)) continue;
+      can = adapter(hub, row.id).can;
+    }
     if (!needs.every(k => can.keeps?.includes(k))) continue;
     for (const entry of row.accounts ?? []) {
       const account = typeof entry === "string" ? { id: entry } : entry;

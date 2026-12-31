@@ -287,3 +287,28 @@ test("rowLimit enforces 1..500 rows with fallback and rejects non-integers, bool
   }
   assert.throws(() => rowLimit("10", 50, { coerce: false }), { error: "usage" });
 });
+
+test("format renders handed timestamps as clock times instead of 13-digit epoch milliseconds", () => {
+  const out = format({ name: "page.boot", kind: "read" }, { id: "T1", handed: 1700000000000 });
+  assert.doesNotMatch(out.text, /\b\d{13}\b/);
+  assert.match(out.text, /handed: (?:\d{2}-\d{2} )?\d{2}:\d{2}/);
+});
+
+test("#36864/#36876 errorBody translates missing halt and board type refusals accurately in zh without over-matching {id}/{n}", () => {
+  const haltErr = errorBody(problemOf("missing", "there is no halt #{n}", { n: 999999 }), "zh");
+  assert.equal(haltErr.error, "missing");
+  assert.equal(haltErr.status, 404);
+  assert.equal(exitCode(haltErr), 3);
+  assert.equal(haltErr.say, "没有编号为 #999999 的暂停。");
+
+  const taskType = errorBody(problemOf("missing", "there is no task type task/no-such-type-zzz (swarm type list --board task)"), "zh");
+  assert.equal(taskType.say, "没有任务类型 task/no-such-type-zzz（运行 swarm type list --board task 查看）。");
+  const noticeType = errorBody(problemOf("missing", "there is no notice type notice/bogus-type-xyz (swarm type list --board notice)"), "zh");
+  assert.equal(noticeType.say, "没有通知类型 notice/bogus-type-xyz（运行 swarm type list --board notice 查看）。");
+  const bareNoticeType = errorBody(problemOf("missing", "there is no notice type notice/bogus"), "zh");
+  assert.equal(bareNoticeType.say, "没有通知类型 notice/bogus。");
+  const bareTaskType = errorBody(problemOf("missing", "there is no task type task/bogus"), "zh");
+  assert.equal(bareTaskType.say, "没有任务类型 task/bogus。");
+  assert.equal(errorBody(problemOf("missing", "there is no task T99 (swarm task list)"), "zh").say, "没有这个任务。");
+  assert.equal(errorBody(problemOf("missing", "there is no notice N99"), "zh").say, "这一项已不存在。");
+});

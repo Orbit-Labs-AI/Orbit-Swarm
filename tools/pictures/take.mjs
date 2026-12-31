@@ -36,16 +36,18 @@ const honest = async (stage) => { for (const what of await stage.strange()) wron
 const jobsOf = (folder, all, names, stage, language, work) => names.flatMap((name) => only(["light", "dark"]).filter((ground) => all[name].grounds.includes(ground)).map((ground) => [folder, name, language, ground, (ground) => work(camera, all[name], ground, stage)]));
 
 const ours = named(plates), parts = named(steps), here = parts.filter((name) => steps[name].on === "harbour"), there = parts.filter((name) => steps[name].on === "demo"), isLinked = asked.has("social") || !asked.size || ours.length === Object.keys(plates).length;
-await Promise.all([
-  ...only(sides).filter(() => ours.length || here.length || isLinked).map(async (language) => {
+if (ours.length || here.length || isLinked) {
+  await Promise.all(only(sides).map(async (language) => {
     const stage = await board(language);
     playing.add(stage);
     if (isLinked) await card(camera, stage).then((picture) => writeFile(join(out, "social-" + language + ".jpg"), picture), (error) => wrong.push("social-" + language + ", " + error.message));
     await take([...jobsOf("plates", plates, ours, stage, language, develop), ...jobsOf("steps", steps, here, stage, language, cut)]);
     await honest(stage);
     await ends(stage);
-  }),
-  ...only(sides).filter(() => there.length).map(async (language) => {
+  }));
+}
+if (there.length) {
+  for (const language of only(sides)) {
     try {
       const stage = await demo(language);
       playing.add(stage);
@@ -58,7 +60,7 @@ await Promise.all([
         await honest(stage);
       } finally { await ends(stage); }
     } catch (error) { wrong.push("the demo in " + language + ", " + error.message); }
-  })
-]);
+  }
+}
 await camera.close();
 if (wrong.length) { console.error(wrong.join("\n")); process.exitCode = 1; }

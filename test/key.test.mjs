@@ -415,3 +415,27 @@ test("J6.2, J6.1, J7.1 CLI key add hints --store file without hub trouble when k
   assert.match(piShowPlain.stdout, /Built-in Pi: 1\.0\.0/);
   assert.doesNotMatch(piShowPlain.stdout.trim(), /^\{/);
 });
+
+test("S113 custom secret keys preserve uppercase names while known providers stay lowercase and getKey resolves legacy lowercase keys", async t => {
+  const dir = makeTempDir(t);
+  const token = "sk-live-S113-casing-value";
+  const added = await addKey({ provider: "API_TOKEN", store: "file", unchecked: true, value: token, stateDir: dir });
+  assert.equal(added.name, "API_TOKEN");
+  assert.equal(await getKey("API_TOKEN", { stateDir: dir }), token);
+  assert.equal(await getKey("api_token", { stateDir: dir }), token);
+
+  const legacy = await addKey({ provider: "legacy_tok", store: "file", unchecked: true, value: "legacy-val", stateDir: dir });
+  assert.equal(legacy.name, "legacy_tok");
+  assert.equal(await getKey("LEGACY_TOK", { stateDir: dir }), "legacy-val");
+  assert.equal(await getKey("legacy_tok", { stateDir: dir }), "legacy-val");
+
+  const okFetch = async () => ({ ok: true, status: 200, headers: new Headers(), json: async () => ({ data: [{ id: "gpt-test" }] }) });
+  const modelKey = await addKey({ provider: "OpenAI", store: "file", value: "sk-oai-test", stateDir: dir, fetchImpl: okFetch });
+  assert.equal(modelKey.name, "openai");
+
+  await addKey({ provider: "dup", name: "BOTH_KEY", store: "file", unchecked: true, value: "upper-val", stateDir: dir });
+  await addKey({ provider: "dup", name: "both_key", store: "file", unchecked: true, value: "lower-val", stateDir: dir });
+  assert.equal(await getKey("BOTH_KEY", { stateDir: dir }), "upper-val");
+  assert.equal(await getKey("both_key", { stateDir: dir }), "lower-val");
+  assert.equal(await getKey("Both_Key", { stateDir: dir, store: "file" }), undefined);
+});

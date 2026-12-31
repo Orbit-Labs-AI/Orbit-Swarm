@@ -7,7 +7,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/layers-zh-dark.svg">
-    <img src="../assets/diagrams/layers-zh-light.svg" alt="四层像行星的圈层，从外到里是入口、业务、公共机制和记录。蓝线：命令 swarm send vote 到达，权限确认可以发给手机应用分区，guard 没有发现密钥，消息记为 33 号，投递写下七张回执，网页显示四票选一个文件。金线：在网页粘贴三条需求，任务与规划拆成 34 个任务，调度选定模型、账户和机器，Harness 适配启动 Claude Code，检查逐条测试，代码库把成果合入主线。" width="100%">
+    <img src="../assets/diagrams/layers-zh-light.svg" alt="四层像行星的圈层，从外到里是入口、业务、公共机制和记录。蓝线：命令 swarm send vote 到达，权限确认可以发给手机应用分区，guard 没有发现密钥，消息记为 13 号，投递写下七张回执，网页显示四票选一个文件。金线：在网页粘贴三条需求，任务与规划拆成 34 个任务，调度选定模型、账户和机器，Harness 适配启动 Claude Code，检查逐条测试，代码库把成果合入主线。" width="100%">
   </picture><br>
   <em>四层，每一层只依靠下面的层：蓝线是一次投票，金线是一份需求变成代码。</em>
 </p>

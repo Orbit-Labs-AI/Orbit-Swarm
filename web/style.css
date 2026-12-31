@@ -404,8 +404,8 @@ blockquote { padding-inline-start: var(--s16); color: var(--soft); white-space: 
 @container pane (max-width: 759px) {
   main { --edge: 20px; --bleed: 20px; padding-bottom: var(--s32); }
   .headline { grid-template-columns: auto minmax(0, 1fr); }
-  .headline > :is(.away, p), .headline.long > .compose-line { grid-area: 2 / 1 / auto / -1; }
-  .headline > p { flex-wrap: wrap; white-space: normal; overflow: visible; animation: none; }
+  .headline > .away, .headline.long > :is(p, .compose-line) { grid-area: 2 / 1 / auto / -1; }
+  .headline > p { overflow-x: auto; scrollbar-width: none; }
   .headline > p > :has(button) { order: -1; } /* what one can do something about */
   .views { gap: 0 var(--s8); }
   .views-list { gap: var(--s16); }

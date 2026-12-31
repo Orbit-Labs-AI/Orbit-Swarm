@@ -82,7 +82,13 @@ export const scene = (words) => async function play(hub, name, load) {
   const ends = (one) => { hub.tables.session.set(one, { state: "closed", ended: now, moved: now }); said("closed", one); };
 
   at(401, () => { for (const [name, value] of [["userLanguage", words.language], ["boardTitle", words.board.title], ["boardDescription", words.board.about]]) hub.setTo(name, value); });
+  const setupHarnesses = (atTime) => {
+    const steps = ["start", "message", "tool", "stop", "end", "resume", "recall"].map((step) => ({ step, ok: true, ms: Math.round(900 + 700 * roll()) }));
+    for (const [id, version, models] of [["claude", "2.1.358", ["Opus", "Haiku"]], ["codex", "0.180.0", ["GPT-6.3"]], ["pi", "1.12.0", ["Gemini 4", "Kimi", "DeepSeek"]]]) hub.tables.harness.put({ id, use: 1, checked: atTime, version, state: "good", good: { version }, accounts: [{ id: "1" }], models: models.map((name) => ({ id: name, name })), proof: { live: true, steps } });
+    for (const [id, cores, memory, disk, free] of [["here", 16, 64, 994, { cores: 6, memory: 21, disk: 412 }], ["mini", 10, 16, 460, { cores: 7, memory: 7, disk: 96 }]]) hub.tables.resource.put({ id, kind: "machine", person: "user", node: id, have: { cores, memory, disk }, has: ["git"], free, most: {}, load: {}, state: "ready", n: 1, seen: atTime });
+  };
   at(400, () => {
+    setupHarnesses(now);
     opens("pilot", { role: "lead", model: "opus", title: words.board.title, note: words.notes.lead, context: 12 });
     for (const [id, title] of Object.entries(words.zones)) openZone(hub, id, { title, auto: 0 }, "pilot");
     for (const [one, zone, role, model] of LEADERS.slice(1)) opens(one, { role, zone, model, title: words.zones[zone], note: words.notes[zone], context: 9 });
@@ -93,7 +99,7 @@ export const scene = (words) => async function play(hub, name, load) {
     const module = (name, [zone, request, point]) => {
       const [title, why, ...done] = words.modules[name];
       if (hub.tables.task.get(ids[request]).state !== "doing") move(hub, ids[request], "doing", "pilot");
-      ids["module " + name] = addTask(hub, { kind: "module", zone, title, why, parent: ids[request], state: "doing", spec: { covers: [String(point)], done, ...(name === "fast" && FAST) } }, "pilot").id;
+      ids["module " + name] = addTask(hub, { kind: "module", zone, title, why, parent: ids[request], state: "doing", spec: { covers: [String(point)], done, ...(name === "fast" && fastSpec(words)) } }, "pilot").id;
     };
     for (const [name, of] of Object.entries(MODULES)) module(name, of);
     for (const { name, module, kind, size, after } of tasks) {
@@ -222,9 +228,8 @@ export const scene = (words) => async function play(hub, name, load) {
 
   at(0, () => {
     for (const [account, used, hours] of [["anthropic-1", 0.58, 2.4], ["openai-1", 0.71, 1.2], ["google-1", 0.26, 3.6], ["kimi-1", 0.09, 20]]) noted(hub, account, [{ window: "5h", used, resets: NOW + hours * HOUR }, { window: "week", used: used * 0.6, resets: NOW + 62 * HOUR }]);
-    const steps = ["start", "message", "tool", "stop", "end", "resume", "recall"].map((step) => ({ step, ok: true, ms: Math.round(900 + 700 * roll()) }));
-    for (const [id, version, models] of [["claude", "2.1.358", ["Opus", "Haiku"]], ["codex", "0.180.0", ["GPT-6.3"]], ["pi", "1.12.0", ["Gemini 4", "Kimi", "DeepSeek"]]]) hub.tables.harness.put({ id, use: 1, checked: NOW - 12 * MINUTE, version, state: "good", accounts: [{ id: "1" }], models: models.map((name) => ({ name })), proof: { live: true, steps } });
-    for (const [id, cores, memory, disk, free] of [["here", 16, 64, 994, { cores: 6, memory: 21, disk: 412 }], ["mini", 10, 16, 460, { cores: 7, memory: 7, disk: 96 }]]) hub.tables.resource.put({ id, kind: "machine", person: "user", node: id, have: { cores, memory, disk }, has: ["git"], free, most: {}, load: {}, state: "ready", n: 1, seen: NOW });
+    setupHarnesses(NOW - 12 * MINUTE);
+    for (const id of ["here", "mini"]) hub.tables.resource.set(id, { seen: NOW });
     hub.live.queue = new Map(); hub.touch("queue/now");
     human.recordPersonLook(hub, "user", { at: NOW - 1.1 * HOUR });
   });
@@ -242,4 +247,4 @@ export const scene = (words) => async function play(hub, name, load) {
 };
 
 /** The conditions of the module that goes round. */
-const FAST = { limits: { until: "speed.p95 < 200ms", most: 4, budget: { cost: 30 } }, sheet: { pass: "must", until: "speed.p95 < 200ms", wants: [], conditions: [{ name: "unit", by: "command", command: "node --test speed", rule: "failed == 0", must: true, weight: 1 }, { name: "speed", by: "command", command: "node measure.mjs", rule: "p95 < 200ms", must: true, weight: 2 }, { name: "memory", by: "command", command: "node measure.mjs --memory", rule: "mb < 120", must: true, weight: 1 }] } };
+const fastSpec = (words) => ({ limits: { until: "speed.p95 < 200ms", most: 4, budget: { cost: 30 } }, sheet: { pass: "must", until: "speed.p95 < 200ms", wants: [], conditions: [{ name: "unit", by: "command", text: words.checks.unit, command: "node --test speed", rule: "failed == 0", must: true, weight: 1 }, { name: "speed", by: "command", text: words.checks.fast.speed, command: "node measure.mjs", rule: "p95 < 200ms", must: true, weight: 2 }, { name: "memory", by: "command", text: words.checks.fast.memory, command: "node measure.mjs --memory", rule: "mb < 120", must: true, weight: 1 }] } });

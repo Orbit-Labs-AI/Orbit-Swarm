@@ -67,4 +67,4 @@ Can begin now:
 - T34 [ready] key: Explain the legend, 6 behind it
 ```
 
-On the page, click a task to light up everything before and after it; click its title to open it. Groups, zones, agents and single chains are different views of the same tasks. Tags say what kind of work it is, and a [type](../guide/types.md) of your own can ask for more.
+On the page, click a task to light up everything before and after it; click its title to open it. Modules, zones, agents, states and single chains are different views of the same tasks. Tags say what kind of work it is, and a [type](../guide/types.md) of your own can ask for more.

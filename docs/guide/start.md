@@ -53,7 +53,7 @@ After a few seconds a red number stands beside **For you**. Two things wait ther
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/steps/waits-en-dark.webp">
-    <img src="../assets/steps/waits-en-light.webp" alt="The page For you with two things that wait: Ada asks whether she may publish the step-free boarding directions, and the question where the afternoon walk should start, Bay or Cove, is open, with the proposal “Start at Bay for the step-free ramp” and the button Send answer." width="788">
+    <img src="../assets/steps/waits-en-light.webp" alt="The page For you with two things that wait: Ada asks whether she may publish the step-free boarding directions, and the question where the afternoon walk should start, Bay or Cove, is open, with two choices, “Start at Bay” (recommended) and “Start at Cove”, and the button Send answer." width="804">
   </picture>
 </p>
 
@@ -78,7 +78,7 @@ In the second round the test passes, another agent reads the change, and it is m
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/steps/failed-en-dark.webp">
-    <img src="../assets/steps/failed-en-light.webp" alt="How the task Double the scale went, line by line with the time: built, sent back because the unit test failed, reworked by multiplying instead of adding, and passed." width="360">
+    <img src="../assets/steps/failed-en-light.webp" alt="How the task Double the scale went, line by line with the time: built, sent back because the unit test failed, reworked by multiplying instead of adding, and passed." width="513">
   </picture>
 </p>
 

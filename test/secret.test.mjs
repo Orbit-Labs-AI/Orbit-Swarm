@@ -1,3 +1,4 @@
+import "./home.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -7,6 +8,13 @@ import { definition } from "../modules/check/registry.mjs";
 import { digest as definitionDigest } from "../modules/check/sheet.mjs";
 import { local, through } from "../core/rights.mjs";
 import { purpose } from "../modules/repo/host.mjs";
+import { ready } from "../modules/type/registry.mjs";
+import { environment } from "../modules/env/types.mjs";
+import { secretsFor } from "../modules/env/secret.mjs";
+import { addKey } from "../host/key.mjs";
+import { command as runCommand } from "../surface/command.mjs";
+import { declared } from "../core/frame.mjs";
+import { MODULES } from "../core/modules.mjs";
 
 test("S54 a thin member binds local permission to a remote check and refuses a changed digest", async t => {
   const server = kernel(t), folder = join(root, "thin-secret");
@@ -128,4 +136,148 @@ test("S54 bind a pending check to the exact approved definition and active trial
   assert.throws(() => h.modules.member.useSecret(h, use), { status: 403 });
   h.tables.checks.set(id, { pending: { ...grant, base: "stale" } });
   await assert.rejects(authorize(), { status: 403 });
+});
+
+test("S113 approval handshake resolves deadlock without doomed trials, supports legacy lowercase keys, and enforces taint/pending-v2/deny", async t => {
+  const h = kernel(t);
+  h.modules.env.types(h);
+  h.modules.check.types(h);
+  ready(h);
+  h.tables.zone.add({ id: "core", title: "Core", opened: 1 });
+  h.tables.repo.add({ id: "core/default", zone: "core", name: "default", store_id: "s", updated: 1, trunk_tip: "tip1", trunk_state: "green" });
+
+  await addKey({ provider: "API_TOKEN", store: "file", unchecked: true, value: "sk-live-upper-123" });
+  await addKey({ provider: "legacy_sec", store: "file", unchecked: true, value: "sk-live-lower-456" });
+
+  await h.do("type.add", { args: { zone: "core", file: { name: "two-sec.json", text: JSON.stringify({
+    board: "env", id: "twosec", base: "clean", title: "Two secrets", zh: "双密钥",
+    about: "Env with two secrets.", differs: "Injects API_TOKEN and LEGACY_SEC.",
+    rules: { secrets: ["API_TOKEN", "LEGACY_SEC"], net: "none" }
+  }) } } }, local);
+
+  const { id } = await h.do("check.add", { args: { zone: "core", condition: "secleak: `node leak.mjs` (env core:twosec, read exit, keep keep/out.txt)", when: "ask" } }, local);
+  await assert.rejects(
+    h.do("secret.allow", { args: { name: "API_TOKEN", zone: ["core"], for: "check/C" + id } }, local),
+    err => err.status === 403 && /swarm check allow C1/.test(err.message)
+  );
+
+  // check.allow defers trials while required secrets are unapproved and returns clear next-step commands
+  const allowRes = await h.do("check.allow", { args: { id: ["C" + id] } }, local);
+  await new Promise(r => setTimeout(r, 40));
+  assert.deepEqual(allowRes.next, [
+    "swarm secret allow API_TOKEN --zone core --for check/C" + id,
+    "swarm secret allow LEGACY_SEC --zone core --for check/C" + id
+  ]);
+  assert.equal(h.tables.proof.count(), 0);
+
+  // dry preview never writes or launches trials
+  const dry = await h.do("secret.allow", { args: { name: "API_TOKEN", zone: ["core"], for: "check/C" + id }, dry: true }, local);
+  assert.equal(dry.uses[0].digest, h.tables.checks.get(id).digest);
+  assert.equal(h.tables.secret.count(), 0);
+  assert.equal(h.tables.proof.count(), 0);
+
+  // First of two secrets allowed: still waits for second secret before launching trials
+  await h.do("secret.allow", { args: { name: "API_TOKEN", zone: ["core"], for: "check/C" + id } }, local);
+  await new Promise(r => setTimeout(r, 40));
+  assert.equal(h.tables.proof.count(), 0);
+
+  // Second secret allowed under lowercase name -> triggers 3 baseline trials and emits local secret.allowed
+  await h.do("secret.allow", { args: { name: "legacy_sec", zone: ["core"], for: "check/C" + id } }, local);
+  await new Promise(r => setTimeout(r, 40));
+  assert.equal(h.events.count("kind='secret.allowed'"), 2);
+  const trials = h.tables.proof.all("ORDER BY id");
+  assert.equal(trials.length, 3);
+  assert.ok(trials.every(p => p.kind === "trial" && p.about === "check/" + id));
+
+  // check.run immediately while state="new" succeeds for untainted owner, and rejects tainted caller
+  const row = h.tables.checks.get(id);
+  const env = environment(h, row.env, "core");
+  const { ids: [immediateId] } = await h.do("check.run", { args: { what: ["C" + id], again: true } }, local);
+  const immediateProof = h.tables.proof.get(immediateId);
+  assert.equal(immediateProof.kind, "trial");
+  assert.equal(immediateProof.origin, null);
+  const spec = { person: "user", zone: "core", check: id, version: row.version, digest: row.digest,
+    command: row.command, repo: "core/default", commit: "tip1", origin: immediateProof.origin, proof: immediateId };
+  assert.deepEqual(await secretsFor(h, spec, env), { API_TOKEN: "sk-live-upper-123", LEGACY_SEC: "sk-live-lower-456" });
+
+  // Tainted caller on check.run propagates origin=0 and is refused by secretsFor
+  const { ids: [taintedId] } = await h.do("check.run", { args: { what: ["C" + id], again: true } }, { ...local, origin: { n: 1, sources: ["web:untrusted"] } });
+  const taintedProof = h.tables.proof.get(taintedId);
+  assert.equal(taintedProof.origin, 0);
+  await assert.rejects(secretsFor(h, { ...spec, proof: taintedId, origin: taintedProof.origin }, env), /secret/);
+
+  // Once state="on", check.run creates kind="look" and succeeds with exact canonical digest; secret deny revokes
+  h.tables.checks.set(id, { state: "on" });
+  const { ids: [onId] } = await h.do("check.run", { args: { what: ["C" + id], again: true } }, local);
+  assert.equal(h.tables.proof.get(onId).kind, "look");
+  assert.deepEqual(await secretsFor(h, { ...spec, proof: onId }, env), { API_TOKEN: "sk-live-upper-123", LEGACY_SEC: "sk-live-lower-456" });
+
+  // Pending v2 edit requires fresh secret allow for v2 digest before v2 trials start
+  await h.do("check.set", { args: { id: "C" + id, command: "node leak_v2.mjs" } }, local);
+  const proofsBeforeV2 = h.tables.proof.count();
+  const allowV2 = await h.do("check.allow", { args: { id: ["C" + id] } }, local);
+  await new Promise(r => setTimeout(r, 40));
+  assert.equal(allowV2.next?.length, 2);
+  assert.equal(h.tables.proof.count(), proofsBeforeV2);
+
+  // Revoke by uppercase name even when stored as lowercase
+  await h.do("secret.deny", { args: { name: "LEGACY_SEC" } }, local);
+  await assert.rejects(secretsFor(h, { ...spec, proof: onId }, env), { status: 403 });
+});
+
+test("S113 secret allow CLI requires interactive terminal confirmation, previews digest, and gives clear non-TTY error", async t => {
+  const h = kernel(t);
+  h.tables.zone.add({ id: "core", title: "Core", opened: 1 });
+  const digest = "sha256:" + "a".repeat(64);
+  h.tables.checks.add({ id: 1, zone: "core", name: "sec", command: "node leak.mjs", read: "exit", env: "clean",
+    needs: [], turn: "land", digest, state: "on", created: 1, changed: 1 });
+  h.tables.checks.set(1, { allowed: { digest: definitionDigest(definition(h.tables.checks.get(1))) } });
+
+  const table = declared(MODULES);
+  const client = {
+    table,
+    do: (name, args, opts = {}) => h.do(name, { args, dry: opts.dry, key: opts.key }, local)
+  };
+  const argv = ["secret", "allow", "API_TOKEN", "--zone", "core", "--for", "check/C1", "--json"];
+
+  // Non-TTY fails cleanly with interactive terminal message (EN & ZH), never opaque 403
+  await assert.rejects(
+    runCommand(client, argv, { interactive: false, lang: "en" }),
+    err => err.error === "person" && err.status === 403 && /interactive terminal confirmation/i.test(err.message)
+  );
+  await assert.rejects(
+    runCommand(client, argv, { interactive: false, lang: "zh" }),
+    err => err.error === "person" && err.status === 403 && /交互式终端确认/.test(err.message)
+  );
+  assert.equal(h.tables.secret.count(), 0);
+
+  // --dry preview still works non-interactively without writing
+  const dryOut = JSON.parse(await runCommand(client, [...argv, "--dry"], { interactive: false, lang: "en" }));
+  assert.equal(dryOut.uses[0].digest, digest);
+  assert.equal(h.tables.secret.count(), 0);
+
+  // Interactive decline cancels cleanly and shows exact target & digest in prompt
+  const prompts = [];
+  await assert.rejects(
+    runCommand(client, argv, { interactive: true, lang: "en", confirm: async p => { prompts.push(p); return false; } }),
+    err => err.error === "usage" && /cancelled/i.test(err.message)
+  );
+  assert.equal(prompts.length, 1);
+  assert.match(prompts[0], /API_TOKEN/);
+  assert.match(prompts[0], /check\/C1/);
+  assert.match(prompts[0], /sha256:aaaaaaaaaaaa/);
+  assert.equal(h.tables.secret.count(), 0);
+
+  // Interactive confirmation succeeds and stores the exact digest
+  const okOut = JSON.parse(await runCommand(client, argv, { interactive: true, lang: "en", confirm: async () => true }));
+  assert.equal(okOut.uses[0].digest, digest);
+  assert.equal(h.tables.secret.count(), 1);
+
+  // secret.allowed and secret rows stay local and never replicate to the ledger (S54)
+  const ledger = h.join("a");
+  await h.do("secret.allow", { args: { name: "API_TOKEN", zone: ["core"], for: "check/C1" } }, local);
+  const lastLine = h.store.get("SELECT body FROM ledger WHERE name='a' ORDER BY n DESC LIMIT 1");
+  const parsed = JSON.parse(lastLine.body);
+  assert.deepEqual(parsed.rows, []);
+  assert.deepEqual(parsed.events, []);
 });

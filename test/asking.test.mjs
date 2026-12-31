@@ -19,9 +19,9 @@ globalThis.fetch = async (address) => {
   most = Math.max(most, ++under);
   await new Promise((done) => setTimeout(done, 20));
   under--;
-  const [status, body] = answers(address);
+  const [status, body, headers] = answers(address);
   if (!status) throw new TypeError("no line");
-  return new Response(JSON.stringify(body), { status });
+  return new Response(JSON.stringify(body), { status, headers });
 };
 globalThis.EventSource = class {
   constructor(address) { lines.push(this); Object.assign(this, { address, at: Date.now() }); this.heard = {}; this.readyState = 0; this.beats = setInterval(() => { if (this.readyState === 1) this.heard.beat({ data: "{}" }); }, 15_000); queueMicrotask(() => (onLine ?? ((line) => { line.readyState = 1; line.onopen(); line.heard.hello({ data: JSON.stringify(hello) }); }))(this)); }
@@ -206,18 +206,63 @@ test("a line that doesn't get through keeps nobody else waiting: as long as othe
   assert.ok(asked.filter(({ address }) => address.startsWith("/api/boot")).length >= 2, "the page doesn't stay as it was");
 });
 
-test("what somebody presses gets through also where the line never does, and that ends the word of a cut", async () => {
+test("where /api/stream is swallowed whole while ordinary HTTP works, the page polls pictures calmly with no cut-off banner, presses go out promptly, and a returning stream takes over", async () => {
   onLine = () => {};
   device("online");
-  await pass(12_000);
-  assert.match(wordsIn(bar()), /Cut off/, "nothing was answered so far");
+  let said = "";
+  for (let i = 0; i < 60; i++) { await pass(1000); said += wordsIn(bar()); }
+  assert.equal(said, "", "no false cut-off banner while HTTP polling succeeds");
+  assert.equal(state.live, true);
+  const boots = asked.filter(({ address }) => address.startsWith("/api/boot")).length;
+  assert.ok(boots >= 4, "expected periodic /api/boot polling, got " + boots);
   let isThere = false;
   const from = Date.now();
   void ask("pressed").then(() => { isThere = true; });
-  for (let left = 400; left && !isThere; left--) await pass(50);
-  assert.ok(isThere && Date.now() - from <= 13_000, "after " + (Date.now() - from) + " ms");
-  await pass(9000);
+  for (let left = 40; left && !isThere; left--) await pass(50);
+  assert.ok(isThere && Date.now() - from <= 200, "press answered promptly in " + (Date.now() - from) + " ms");
   assert.equal(wordsIn(bar()), "");
+  // After 30 polling rounds it probes SSE again and stays on SSE once streams work
+  onLine = undefined;
+  await pass(310_000, 500);
+  assert.equal(state.live, true);
+  assert.equal(wordsIn(bar()), "");
+  const bootsAfter = asked.filter(({ address }) => address.startsWith("/api/boot")).length;
+  await pass(30_000, 500);
+  assert.equal(asked.filter(({ address }) => address.startsWith("/api/boot")).length, bootsAfter, "once SSE works again, /api/boot polling stops");
+});
+
+test("real offline failure still surfaces the cut-off banner both when /api/stream is swallowed and after entering HTTP polling fallback", async () => {
+  // 1. Swallowed stream + failing HTTP -> Cut off appears on time
+  onLine = () => {};
+  answers = away(0);
+  device("online");
+  await pass(14_000, 100);
+  assert.equal(state.live, false);
+  assert.match(wordsIn(bar()), /Cut off/);
+  answers = well;
+  onLine = undefined;
+  device("online");
+  await pass(1000);
+  assert.deepEqual([state.live, wordsIn(bar())], [true, ""]);
+
+  // 2. Calm HTTP polling fallback -> hub then goes offline (502) -> Cut off appears -> HTTP returns (stream still swallowed) -> calm again
+  onLine = () => {};
+  device("online");
+  await pass(15_000, 100);
+  assert.deepEqual([state.live, wordsIn(bar())], [true, ""]);
+  answers = away(502);
+  await pass(22_000, 100);
+  assert.equal(state.live, false);
+  assert.match(wordsIn(bar()), /Cut off/);
+  answers = well;
+  await pass(30_000, 100);
+  assert.deepEqual([state.live, wordsIn(bar())], [true, ""]);
+
+  // 3. Even when SSE never greets from cold load, Swarm-Version table header on /api/boot populates state.table
+  state.table = undefined;
+  answers = (address) => [...well(address), { "Swarm-Version": '"0.1.1";protocol="5.2";min=0;max=2;table="from-http"' }];
+  await pass(12_000, 100);
+  assert.equal(state.table, "from-http");
 });
 
 test("a line that a proxy refuses while the hub is away leaves the pauses as they are, and the page goes on with a line and not with questions as soon as it is back", async () => {

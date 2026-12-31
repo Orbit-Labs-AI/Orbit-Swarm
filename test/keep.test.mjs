@@ -79,6 +79,27 @@ test("K1 explicit startup registers a managed board once even if the keeper alre
   assert.deepEqual(roots.map(row => row.path), [fs.realpathSync(board)]);
 });
 
+test("K1 J7.4 explicit up does not pollute install.json with a dead root when the port is busy", async t => {
+  const home = fs.mkdtempSync(path.join(root, "port-conflict-"));
+  const dead = path.join(home, "dead-board");
+  fs.mkdirSync(path.join(home, "state"), { recursive: true });
+  fs.mkdirSync(dead, { recursive: true });
+  const install = path.join(home, "state", "install.json");
+  fs.writeFileSync(install, JSON.stringify({ roots: [] }));
+  const blocker = net.createServer().listen(0, "127.0.0.1");
+  await once(blocker, "listening");
+  t.after(() => blocker.close());
+  const busyPort = blocker.address().port;
+  assert.throws(() => execFileSync(process.execPath, ["--input-type=module", "-e",
+    "import { up } from './core/keep.mjs'; await up({ explicit: true });"], {
+    timeout: 8000,
+    env: { ...process.env, SWARM_HOME: home, SWARM_ROOT: dead, SWARM_PORT: String(busyPort) },
+    stdio: "pipe"
+  }));
+  const { roots } = JSON.parse(fs.readFileSync(install, "utf8"));
+  assert.deepEqual(roots, []);
+});
+
 function seeded(seed) {
   let s = seed >>> 0;
   return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 0x100000000);

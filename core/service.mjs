@@ -45,8 +45,15 @@ export function stableLauncher(swarmHome, home = HOME) {
   return path.join(swarmHome || path.join(home, ".orbit-swarm"), "current/bin/swarm");
 }
 
-function configuration({ home = HOME, root = ROOT, port = PORT, boot, user, launcher,
-  swarmHome = process.env.SWARM_HOME || path.join(home, ".orbit-swarm") }) {
+function defaultSwarmHome(options) {
+  if (options.swarmHome) return options.swarmHome;
+  if (options.home) return path.join(options.home, ".orbit-swarm");
+  return process.env.SWARM_HOME || path.join(HOME, ".orbit-swarm");
+}
+
+function configuration(options) {
+  const { root = ROOT, port = PORT, boot, user, launcher } = options;
+  const swarmHome = defaultSwarmHome(options);
   if (boot && (!/^[a-z_][a-z0-9_.-]{0,63}$/i.test(user ?? "") || user === "root")) {
     throw Error("boot service must specify a valid non-root user");
   }
@@ -97,8 +104,8 @@ export function renderSystemd(options) {
 }
 
 export function inspect(options = {}) {
-  const { platform = process.platform, home = HOME, root = ROOT, port = PORT, user, launcher,
-    swarmHome = process.env.SWARM_HOME || path.join(home, ".orbit-swarm") } = options;
+  const { platform = process.platform, home = HOME, root = ROOT, port = PORT, user, launcher } = options;
+  const swarmHome = defaultSwarmHome(options);
   if (!["darwin", "linux"].includes(platform)) throw Error("unsupported service platform: " + platform);
   const mac = platform === "darwin", names = instanceIdentity(options);
   const owner = user ?? os.userInfo().username, label = names.label;

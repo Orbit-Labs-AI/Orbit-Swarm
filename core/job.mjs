@@ -210,7 +210,7 @@ export class Jobs {
     if (state !== "done") {
       const code = result?.code ?? result?.error;
       if (state !== "retry" || result) {
-        h.emit("hub.fault", { ref: job.ref, level: 2, text: why, code, data: { step: job.kind } });
+        h.emit("hub.fault", { ref: job.ref, level: 2, text: why, code, data: { step: job.kind, ...(code && { code }) } });
         h.count("hub.fault");
       }
       if (state === "retry") {
@@ -229,7 +229,7 @@ export class Jobs {
           // The hook's savepoint rolled back. End the attempt without replaying the effect.
           state = "unsure";
           why = error.message;
-          h.emit("hub.fault", { ref: job.ref, level: 2, text: why, code: error.code, data: { step: job.kind } });
+          h.emit("hub.fault", { ref: job.ref, level: 2, text: why, code: error.code, data: { step: job.kind, ...(error.code && { code: error.code }) } });
           h.count("hub.fault");
         }
       }

@@ -103,7 +103,7 @@ This is the second round. In the first the test had failed, and the task went ba
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/steps/proved-en-dark.webp">
-    <img src="../assets/steps/proved-en-light.webp" alt="The conditions of a task, three of three met: the unit tests by a command, 36 passed, and two sentences judged by a tester, each with what he saw." width="460">
+    <img src="../assets/steps/proved-en-light.webp" alt="The conditions of a task, three of three met: the unit tests by a command, 36 passed, and two sentences judged by a tester, each with what he saw." width="332">
   </picture>
 </p>
 
@@ -124,7 +124,7 @@ The first line changes a point, the second adds one, the third strikes one. All 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/steps/changed-en-dark.webp">
-    <img src="../assets/steps/changed-en-light.webp" alt="The points of a request in the words of the person who wrote them, each with how it stands and how many of its tasks are done, and below them a field to add a point or to say what changes." width="608">
+    <img src="../assets/steps/changed-en-light.webp" alt="The points of a request in the words of the person who wrote them, each with how it stands and how many of its tasks are done, and below them a field to add a point or to say what changes." width="860">
   </picture>
 </p>
 

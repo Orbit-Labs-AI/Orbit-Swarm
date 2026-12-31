@@ -75,7 +75,7 @@ a walk needs from: --set from=…
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/steps/own-zh-dark.webp">
-    <img src="../assets/steps/own-zh-light.webp" alt="写“走一遍”这种消息的表单：说明它的用途，有收件人和正文，还有来自文件的“起点”一栏。" width="788">
+    <img src="../assets/steps/own-zh-light.webp" alt="写“走一遍”这种消息的表单：说明它的用途，有收件人和正文，还有来自文件的“起点”一栏。" width="100%">
   </picture>
 </p>
 

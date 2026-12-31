@@ -103,7 +103,7 @@ clear: 读者看得出距离是怎样换算的。
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/steps/proved-zh-dark.webp">
-    <img src="../assets/steps/proved-zh-light.webp" alt="一个任务的完成条件，三条全部满足：单元测试由命令检查，36 项通过；另外两句话由测试员判断，各自写明看到了什么。" width="460">
+    <img src="../assets/steps/proved-zh-light.webp" alt="一个任务的完成条件，三条全部满足：单元测试由命令检查，36 项通过；另外两句话由测试员判断，各自写明看到了什么。" width="332">
   </picture>
 </p>
 
@@ -124,7 +124,7 @@ core-2 point 3@2 updated
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/steps/changed-zh-dark.webp">
-    <img src="../assets/steps/changed-zh-light.webp" alt="需求页上的三条要求，保留提出者的原话，各自写明现在进行到哪一步、几个任务里完成了几个；下面一栏可以增加一条，或者写明要改什么。" width="608">
+    <img src="../assets/steps/changed-zh-light.webp" alt="需求页上的三条要求，保留提出者的原话，各自写明现在进行到哪一步、几个任务里完成了几个；下面一栏可以增加一条，或者写明要改什么。" width="860">
   </picture>
 </p>
 

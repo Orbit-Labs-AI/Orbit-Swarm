@@ -595,3 +595,110 @@ test("Safety-8: dispatch show, task list and signin notices attribute colleague 
   assert.match(readerNotice.why, /reader.*swarm connect/);
   assert.deepEqual(readerNotice.to.sort(), ["reader", "user"]);
 });
+
+test("P5 manual verifiers use canonical model families, unknown manual verifiers cannot bypass security/apart, and build sessions cannot take verify tasks", async t => {
+  const h = kernel(t);
+  openZone(h, "core", {}, "user");
+  const author = person(h, "codex-author", { role: "build", zone: "core", harness: "codex", model: "gpt-6.3-astra", family: "gpt", person: "user" });
+  h.tables.post.add({ session: author.name, zone: "core", role: "build", state: "held", since: h.now() });
+  const task = addTask(h, { id: "sec1", zone: "core", title: "Security boundary", class: "hard", tags: ["security"] }, "user");
+  const sheet = h.modules.check.sheet(h, ["safe: Privilege boundary holds"], { zone: "core" });
+  h.tables.task.set(task.id, { spec: { ...task.spec, sheet, tags: ["security"] } });
+  move(h, task.id, "doing", "hub", { owner: author.name });
+  h.setTo("dispatch", true);
+  h.after = () => {};
+  h.tx(() => handIn(h, task.id, author.name, { note: "Implemented guard" }));
+
+  const proofId = h.tables.task.get(task.id).spec.proof;
+  assert.ok(proofId);
+  assert.deepEqual(h.live.waitingProofs.get(proofId).data.apart, ["gpt"]);
+  assert.equal(h.live.waitingProofs.get(proofId).data.security, true);
+
+  // Manual codex verifier without --model resolves to canonical "gpt" (not "openai") and cannot bypass apart/security
+  h.tables.session.add({ name: "own-codex", hub: "here", role: "verify", origin: "own", harness: "codex", person: "user", state: "idle", zone: "core", since: h.now() });
+  h.tables.post.add({ session: "own-codex", zone: "core", role: "verify", state: "held", since: h.now() });
+  const codexCaller = { name: "own-codex", role: "verify", zone: "core", person: "user", trust: "swarm" };
+  dispatch(h);
+  assert.equal(h.tables.proof.get(proofId).asked.length, 0);
+  await assert.rejects(() => h.do("task.take", { words: ["T" + task.number] }, codexCaller), { status: 409, error: "state" });
+
+  // Manual pi verifier without --model has unknown family and cannot spoof a distinct family to bypass apart/security
+  h.tables.session.add({ name: "own-pi", hub: "here", role: "verify", origin: "own", harness: "pi", person: "user", state: "idle", zone: "core", since: h.now() });
+  h.tables.post.add({ session: "own-pi", zone: "core", role: "verify", state: "held", since: h.now() });
+  const piCaller = { name: "own-pi", role: "verify", zone: "core", person: "user", trust: "swarm" };
+  dispatch(h);
+  assert.equal(h.tables.proof.get(proofId).asked.length, 0);
+  await assert.rejects(() => h.do("task.take", { words: ["T" + task.number] }, piCaller), { status: 409, error: "state" });
+
+  // Author (build) still gets 409 self-verification; unrelated non-verify build session gets 403 right
+  const authorCaller = { name: author.name, role: "build", zone: "core", person: "user", trust: "swarm" };
+  await assert.rejects(() => h.do("task.take", { words: ["T" + task.number] }, authorCaller), { status: 409, error: "state", message: /nobody proves his own work/ });
+  const otherBuild = person(h, "other-build", { role: "build", zone: "core", harness: "claude", model: "claude-opus-5-6", family: "claude", person: "user" });
+  h.tables.post.add({ session: otherBuild.name, zone: "core", role: "build", state: "held", since: h.now() });
+  const buildCaller = { name: otherBuild.name, role: "build", zone: "core", person: "user", trust: "swarm" };
+  await assert.rejects(() => h.do("task.take", { words: ["T" + task.number] }, buildCaller), { status: 403, error: "right" });
+  assert.equal(h.tables.task.get(task.id).state, "verify");
+  assert.equal(h.tables.proof.get(proofId).state, "asking");
+
+  // Two distinct canonical manual families (claude + gemini) satisfy hard + security 2-family verification
+  h.tables.session.add({ name: "own-claude", hub: "here", role: "verify", origin: "own", harness: "claude", person: "user", state: "idle", zone: "core", since: h.now() });
+  h.tables.post.add({ session: "own-claude", zone: "core", role: "verify", state: "held", since: h.now() });
+  h.tables.session.add({ name: "own-gemini", hub: "here", role: "verify", origin: "own", harness: "gemini", person: "user", state: "idle", zone: "core", since: h.now() });
+  h.tables.post.add({ session: "own-gemini", zone: "core", role: "verify", state: "held", since: h.now() });
+  dispatch(h);
+  const ask1 = h.tables.proof.get(proofId).asked;
+  assert.equal(ask1.length, 1);
+  assert.equal(ask1[0].agent, "own-claude");
+  assert.equal(ask1[0].family, "claude");
+  await h.do("check.judge", { words: ["P" + proofId, "safe", "pass", "Verified guard"], options: { saw: ["result:1"] } },
+    { name: "own-claude", role: "verify", zone: "core", person: "user", trust: "swarm" });
+  assert.equal(h.tables.proof.get(proofId).state, "asking");
+  dispatch(h);
+  const ask2 = h.tables.proof.get(proofId).asked;
+  assert.equal(ask2.length, 2);
+  assert.equal(ask2[1].agent, "own-gemini");
+  assert.equal(ask2[1].family, "gemini");
+  await h.do("check.judge", { words: ["P" + proofId, "safe", "pass", "Independently verified guard"], options: { saw: ["result:1"] } },
+    { name: "own-gemini", role: "verify", zone: "core", person: "user", trust: "swarm" });
+  assert.equal(h.tables.proof.get(proofId).state, "met");
+  assert.equal(h.tables.task.get(task.id).state, "done");
+
+  // Even on class=known + security, unknown-family pi cannot supply the second family alongside claude
+  const t2 = addTask(h, { id: "sec2", zone: "core", title: "Known security check", class: "known", tags: ["security"] }, "user");
+  const s2 = h.modules.check.sheet(h, ["safe: Check holds"], { zone: "core" });
+  h.tables.task.set(t2.id, { spec: { ...t2.spec, sheet: s2, tags: ["security"] } });
+  move(h, t2.id, "doing", "hub", { owner: author.name });
+  h.setTo("dispatch", false);
+  h.tx(() => handIn(h, t2.id, author.name, { note: "Done" }));
+  const p2 = h.tables.task.get(t2.id).spec.proof;
+  await h.do("task.take", { words: ["T" + t2.number] }, { name: "own-claude", role: "verify", zone: "core", person: "user", trust: "swarm" });
+  await h.do("check.judge", { words: ["P" + p2, "safe", "pass", "First family ok"], options: { saw: ["result:1"] } },
+    { name: "own-claude", role: "verify", zone: "core", person: "user", trust: "swarm" });
+  h.tables.task.set(t2.id, { verifier: null });
+  await assert.rejects(() => h.do("task.take", { words: ["T" + t2.number] }, piCaller), { status: 409, error: "state" });
+  assert.equal(h.tables.proof.get(p2).state, "asking");
+});
+
+test("#36875 Chinese dayBudget $0 pause notice hints valid 'swarm set dayBudget' clear command that actually clears the cap", async t => {
+  const h = kernel(t);
+  await report(h, look);
+  openZone(h, "ledger", {}, "user");
+  h.live.play = true;
+  h.tables.harness.put({ id: "play", use: 1, version: "1", state: "good", good: { version: "1" },
+    accounts: ["play"], models: [{ id: "play", family: "play" }] });
+  h.setTo("userLanguage", "zh");
+  h.setTo("dayBudget", "$0");
+  const task = addTask(h, { id: "z1", title: "Zero cap task", zone: "ledger", state: "ready" }, "user");
+  h.setTo("dispatch", true);
+  dispatch(h);
+  const notice = h.tables.notice.first("WHERE state='open' AND source='dispatch:day:user'");
+  assert.ok(notice, "expected open dayBudget $0 notice");
+  assert.match(notice.why, /运行 swarm set dayBudget 取消每日上限/);
+  assert.doesNotMatch(notice.why, /dayBudget ''/);
+  // Verify the hinted clear command works without an empty-string arg and unblocks dispatch
+  await h.do("set", { words: ["dayBudget"] });
+  assert.equal(h.setting("dayBudget"), "");
+  dispatch(h);
+  assert.equal(h.tables.notice.count("state='open' AND source='dispatch:day:user'"), 0);
+  assert.equal(h.tables.task.get(task.id).state, "doing");
+});

@@ -1,3 +1,4 @@
+import "./home.mjs";
 import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
 import fs from "node:fs";
@@ -362,14 +363,15 @@ test("S1-04 top localizes Test of titles and hub activity lines in zh and honors
     ...sampleSnapshot(),
     sessions: [{
       name: "ada", state: "working", zone: "core", harness: "play", title: "Test of Scale map",
-      steps: ["Play is working on “Test of Scale map”.", "Round 1 of “Test of Scale map” ended."]
+      steps: ["Play joined to work on “Test of Scale map”.", "Play is working on “Test of Scale map”.", "Round 1 of “Test of Scale map” ended."]
     }],
     tasks: [{ id: "T1", state: "doing", zone: "core", owner: "ada", title: "Test of Scale map" }]
   });
   const frame = plain(renderTopFrame(m));
   assert.match(frame, /测试：Scale map/);
+  assert.match(frame, /Play 开始参与“测试：Scale map”。/);
   assert.match(frame, /Play 正在处理“测试：Scale map”。/);
-  assert.doesNotMatch(frame, /is working on|Test of /);
+  assert.doesNotMatch(frame, /joined to work on|is working on|Test of /);
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "swarm-top-lang-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

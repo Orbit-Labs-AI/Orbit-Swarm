@@ -50,17 +50,23 @@ export function quiet(hub, row, readers) {
   const reset = thread ? db.value(`SELECT max(m.at) FROM message m LEFT JOIN session s ON m.sender=s.name
     WHERE m.thread=? AND m.at>=? AND m.sender<>'hub' AND (s.name IS NULL OR s.role IN ('lead','coord'))`, thread, since) : 0;
   const from = Math.max(since, reset ?? 0, changed ?? 0);
-  const wakes = "m.wakes IN ('true','1','\"working\"') AND m.kind<>'dialogue' AND m.state IN ('open','done') AND m.at>?";
-  const n = thread && db.value("SELECT count(*) FROM message m WHERE m.thread=? AND " + wakes, thread, from);
-  const pair = readers.some(r => hub.tables.session.get(r.name) && db.value(`SELECT count(*) FROM message m JOIN receipt r ON r.message=m.id
-    WHERE ((m.sender=? AND r.reader=?) OR (m.sender=? AND r.reader=?)) AND ${wakes}`, sender, r.name, r.name, sender, from) >= 20);
-  if ((n ?? 0) < 12 && !pair) return;
+  const wakes = "m.wakes IN ('true','1','\"working\"') AND m.kind<>'dialogue' AND NOT EXISTS (SELECT 1 FROM message p WHERE p.id IN (m.re, m.thread) AND p.kind='dialogue') AND m.state IN ('open','done') AND m.at>?";
+  const n = (thread && db.value("SELECT count(*) FROM message m WHERE m.thread=? AND " + wakes, thread, from)) || 0;
+  let pairCount = 0;
+  for (const r of readers) {
+    if (!hub.tables.session.get(r.name)) continue;
+    const count = db.value(`SELECT count(*) FROM message m JOIN receipt r ON r.message=m.id
+      WHERE ((m.sender=? AND r.reader=?) OR (m.sender=? AND r.reader=?)) AND ${wakes}`, sender, r.name, r.name, sender, from) ?? 0;
+    if (count > pairCount) pairCount = count;
+  }
+  if (n < 12 && pairCount < 20) return;
   row.wakes = null;
   hub.count("message.quieted");
   if (db.value("SELECT 1 FROM event WHERE kind='message.chatter' AND zone IS ? AND at>=?", zone, since)) return;
+  const count = n >= 12 ? n : pairCount;
   const tokens = readers.reduce((sum, r) => sum + contextTokens(hub.tables.session.get(r.name)), 0);
-  hub.emit("message.chatter", { by: sender, zone, class: "hang", level: 2, data: { code: "chatter", wakes: n || 20, tokens } });
-  letters(hub, [chiefOf(hub, zone)?.name], "Paused automatic wakes after " + (n || 20) + " messages; estimated context " + tokens + " tokens.", zone);
+  hub.emit("message.chatter", { by: sender, zone, class: "hang", level: 2, data: { code: "chatter", wakes: count, tokens } });
+  letters(hub, [chiefOf(hub, zone)?.name], "Paused automatic wakes after " + count + " messages; estimated context " + tokens + " tokens.", zone);
 }
 
 function priority(row) {

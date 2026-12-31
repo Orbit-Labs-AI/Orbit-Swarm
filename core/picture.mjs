@@ -206,20 +206,21 @@ export class Picture {
           || ["board", "life", "incarnation"].some(k => !current[k] || current[k] !== info[k]))
         throw Error("requires a verified current copy");
     };
-    peer.handle("digest", async (_, from) => {
+    const track = fn => peer.trackCompare ? peer.trackCompare(fn) : fn();
+    peer.handle("digest", (_, from) => track(async () => {
       authorize(from);
       const result = this.sums();
       await this.hub.flushed?.();
       authorize(from);
       return result;
-    });
-    peer.handle("repair", async (remote, from) => {
+    }));
+    peer.handle("repair", (remote, from) => track(async () => {
       authorize(from);
       const repaired = this.repair(remote);
       await this.hub.flushed();
       authorize(from);
       return repaired;
-    });
+    }));
     peer.handle("picture", async ({ base = {} }, from) => {
       authorize(from);
       return this.stream(this.anchors(base), () => authorize(from));

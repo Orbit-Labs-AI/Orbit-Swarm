@@ -132,7 +132,7 @@ export function noticeSeen(hub, ids, caller) {
       if (n.form === "read" && n.state === "open" && n.to.includes(person)) {
         save(hub, n, { seen: n.seen ?? at, state: "settled", settled: at, how: "seen" });
         hub.count("human.settled.seen");
-        hub.emit("notice.settled", { ref: "notice/" + n.id, zone: n.zone, by: person, data: { how: "seen", by: person } });
+        hub.emit("notice.settled", { ref: "notice/" + n.id, zone: n.zone, by: person, data: { type: n.type, to: n.to, how: "seen", by: person } });
       } else if (n.seen == null) hub.tables.notice.set(n.id, { seen: at });
       marked.push({ id: n.id, rev: n.rev });
     }

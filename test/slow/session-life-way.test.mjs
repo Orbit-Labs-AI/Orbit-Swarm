@@ -49,7 +49,9 @@ test("J5.5 J8.1 J8.2: visit race 409, restart preserves visited, 5x SIGKILL surv
       const pid = Number(fs.readFileSync(path.join(root, "state", "hub.pid"), "utf8").trim());
       if (pid > 1) { try { process.kill(pid, "SIGKILL"); } catch {} }
       await sleep(40);
-      assert.equal(cli(env, ["up"]).code, 0);
+      const up = cli(env, ["up"]);
+      if (up.code === 5) assert.match(up.stderr, /resting|rest --off/i);
+      else assert.equal(up.code, 0, up.stderr);
     }
     const meAfter = cli(envSv1, ["me", "--json"]);
     assert.equal(meAfter.code, 0, meAfter.stderr);

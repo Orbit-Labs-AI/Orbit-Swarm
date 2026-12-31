@@ -1,5 +1,6 @@
 import { fail } from "../../core/answer.mjs";
 import { chiefOf } from "../../core/address.mjs";
+import { local, personCaller } from "../../core/rights.mjs";
 import { trialResults } from "./skill.mjs";
 import { hash } from "node:crypto";
 import fs from "node:fs";
@@ -7,7 +8,7 @@ import path from "node:path";
 import { guide as sourceOf, skills } from "../../surface/guides.mjs";
 import { AGENTS, guide } from "../../core/paths.mjs";
 import { compile } from "../../core/rule.mjs";
-import { KIT_PROMPT_MAX, promptSize, serverDigest, serverSecrets, validateKitSizes } from "../../harness/kit.mjs";
+import { KIT_PROMPT_MAX, KIT_SKILL_DESC_MAX, KIT_SKILL_INDEX_MAX, promptSize, serverDigest, serverSecrets, skillIndexSize, validateKitSizes } from "../../harness/kit.mjs";
 import { briefing, packOf } from "../task.mjs";
 import { MODELS, offeredModels } from "../session/models.mjs";
 import { knowledge } from "./skill.mjs";
@@ -181,7 +182,7 @@ function kitRoles(hub, zone, draftWhen) {
   const chain = zone == null ? [null] : [null, ...hub.modules.zone.chain(zone)];
   for (const z of chain) {
     for (const item of layer(hub, z, "preview")) {
-      if (item.kind === "prompt" || item.kind === "instruction") {
+      if (item.kind === "prompt" || item.kind === "instruction" || item.kind === "skill") {
         for (const r of whenValues(item.when, ["role", "roles"])) roles.add(r);
       }
     }
@@ -189,9 +190,12 @@ function kitRoles(hub, zone, draftWhen) {
   return [...roles];
 }
 
-export function checkKitText(hub, row, text, values = {}) {
+export function checkKitText(hub, row, text, values = {}, versionN = null) {
   const slot = slotOf(row.place), kind = slot.split("/")[0], zone = row.zone ?? null;
-  const draft = { ...values, zone, slot, kind, from: where(row), text: plain(text), [isDraft]: true };
+  const ref = where(row);
+  const draft = kind === "skill"
+    ? { ...values, name: values.name ?? slot.slice(kind.length + 1), description: values.description ?? "", zone, slot, kind, from: ref + "@" + (versionN ?? 1), [isDraft]: true }
+    : { ...values, zone, slot, kind, from: ref, text: plain(text), [isDraft]: true };
   for (const z of kitZones(hub, zone, draft.when)) {
     for (const role of kitRoles(hub, z, draft.when)) {
       of(hub, { name: "preview", zone: z, role }, { draft });
@@ -237,7 +241,58 @@ function fitText(hub, kit, draft) {
   }
 }
 
-export function of(hub, session, { show, paths = true, zoneOverride, roleOverride, taskOverride, draft, required } = {}) {
+const skillLine = p => `${p.name ?? ""}: ${p.description ?? ""} ${p.from ?? p.folder ?? ""}`;
+
+function fitSkills(hub, kit, draft) {
+  const zh = hub.setting("userLanguage") === "zh";
+  const candidate = draft && kit.skills.find(p => p[isDraft]);
+  if (candidate) {
+    if (skillIndexSize(kit.skills) <= KIT_SKILL_INDEX_MAX) return;
+    const otherSize = () => skillIndexSize(kit.skills.filter(p => p !== candidate));
+    // Legacy boards may already exceed the limit without this draft; isolate only those existing custom skills first.
+    for (const part of kit.skills.filter(p => p.id && p !== candidate)
+      .sort((a, b) => skillLine(b).length - skillLine(a).length || a.id - b.id)) {
+      if (otherSize() <= KIT_SKILL_INDEX_MAX) break;
+      kit.skills.splice(kit.skills.indexOf(part), 1);
+    }
+    const total = skillIndexSize(kit.skills);
+    if (total <= KIT_SKILL_INDEX_MAX) return;
+    const own = skillLine(candidate).length;
+    fail("large", zh
+      ? `${candidate.from} 的清单项有 ${own} 字符，技能清单将达到 ${total} 字符，超过上限 ${KIT_SKILL_INDEX_MAX}：请缩短说明或限制加载角色。`
+      : `${candidate.from} (${own} characters) would put the skill list at ${total} of ${KIT_SKILL_INDEX_MAX} characters: shorten descriptions or restrict the roles that load it.`);
+  }
+  // Older boards or multi-post combinations may already exceed the limit. Keep shipped skills intact.
+  for (const part of [...kit.skills].filter(p => p.id && String(p.description ?? "").length > KIT_SKILL_DESC_MAX)) {
+    kit.skills.splice(kit.skills.indexOf(part), 1);
+    kit.waits.push({ name: part.slot, digest: part.digest, from: part.from,
+      say: zh ? `说明过长：${part.from}，上限为 ${KIT_SKILL_DESC_MAX} 字符。` : `description too long: ${part.from}; the limit is ${KIT_SKILL_DESC_MAX} characters.` });
+  }
+  if (skillIndexSize(kit.skills) <= KIT_SKILL_INDEX_MAX) return;
+  for (const part of kit.skills.filter(p => p.id)
+    .sort((a, b) => skillLine(b).length - skillLine(a).length || a.id - b.id)) {
+    kit.skills.splice(kit.skills.indexOf(part), 1);
+    kit.waits.push({ name: part.slot, digest: part.digest, from: part.from,
+      say: zh ? `技能清单过长：${part.from}，上限为 ${KIT_SKILL_INDEX_MAX} 字符。` : `skill list too long: ${part.from}; the limit is ${KIT_SKILL_INDEX_MAX} characters.` });
+    if (skillIndexSize(kit.skills) <= KIT_SKILL_INDEX_MAX) break;
+  }
+}
+
+function kitViewer(hub, s, viewer, zone) {
+  if (s.name && s.name !== "preview") {
+    const live = hub.tables.session?.get(s.name);
+    if (live && live.ended == null && live.state !== "closed") {
+      const hasPost = hub.tables.post?.first("WHERE session=? AND ended IS NULL AND state='held'", live.name);
+      if (hasPost) return personCaller(hub, live.person || "user", live.end, live.name);
+    }
+  }
+  if (viewer) return viewer;
+  const person = s.person || "user";
+  if (person === "user") return { ...local, zone: zone ?? s.zone ?? null };
+  return { name: person, person, role: "member", trust: "member", zone: zone ?? s.zone ?? null };
+}
+
+export function of(hub, session, { show, paths = true, zoneOverride, roleOverride, taskOverride, draft, required, viewer } = {}) {
   const s = typeof session === "string" ? hub.tables.session.get(session) : session;
   const roles = s.name === "preview" ? (s.zone || s.role ? [{ zone: s.zone, role: s.role, main: true }] : []) : posts(hub, s);
   const root = s.root ?? s.name ?? "preview";
@@ -253,13 +308,23 @@ export function of(hub, session, { show, paths = true, zoneOverride, roleOverrid
     if (!draft || draft.zone !== z) return list;
     return [...list.filter(p => p.slot !== draft.slot), draft];
   };
+  if (!hub.live.contextSkills && hub.objects && !hub.store.readOnly) install(hub);
   const items = [...program(hub, active.role), ...(hub.live.contextSkills ?? []), ...[null, ...zones].flatMap(fromZone)];
-  for (const ref of task?.spec?.kit ?? []) {
-    const a = resolve(hub, s, address(ref, s.zone));
-    if (!a || boundary(hub, a.zone) !== boundary(hub, s.zone)) fail("missing", "there is no such task kit part");
-    const item = layer(hub, a.zone, root).find(p => p.id === a.id);
-    if (!item) fail("content", "the task does not name a kit part");
-    items.push(item);
+  if (task?.spec?.kit?.length) {
+    const refZone = active.zone ?? task.zone ?? s.zone ?? null;
+    const refBoundary = boundary(hub, refZone);
+    if (active.zone && task.zone && boundary(hub, task.zone) !== refBoundary)
+      fail("missing", "there is no such task kit part");
+    const actor = kitViewer(hub, s, viewer, refZone);
+    for (const ref of task.spec.kit) {
+      const key = address(ref, refZone);
+      const a = resolve(hub, actor, key);
+      if (!a || (viewer && viewer !== actor && !resolve(hub, viewer, key)) || boundary(hub, a.zone) !== refBoundary)
+        fail("missing", "there is no such task kit part");
+      const item = layer(hub, a.zone, root).find(p => p.id === a.id);
+      if (!item) fail("content", "the task does not name a kit part");
+      items.push(item);
+    }
   }
   const result = { session: s.name, posts: roles.map(r => [r.zone, r.role].join("/")),
     prompt: [], instructions: [], skills: [], servers: [], plugins: [], waits: [], away: [] };
@@ -269,6 +334,7 @@ export function of(hub, session, { show, paths = true, zoneOverride, roleOverrid
     if (item.when && factRule(item.when).run(facts) !== true) continue;
     const prior = effective.get(item.slot);
     if (prior?.fixed && prior.from !== item.from) fail("content", prior.from + " is fixed");
+    if (prior?.from === item.from && !item.off) continue;
     if (item.kind === "tools") {
       for (const tool of item.deny ?? []) denied.add(tool);
       must ||= !!item.must;
@@ -331,10 +397,10 @@ export function of(hub, session, { show, paths = true, zoneOverride, roleOverrid
     part.text = personalize(fill(part.text, values), { taskRef, proofRef, chiefName });
   }
   fitText(hub, result, draft);
+  fitSkills(hub, result, draft);
   validateKitSizes(result);
-  const index = result.skills.map(p => p.name + ": " + p.description + " " + p.from).join("\n");
-  if (index.length > 8000) fail("large", "the skill list exceeds 8000 characters: " + index.length);
-  result.size = index.length + [...result.prompt, ...result.instructions].map(p => p.text).join("\n\n").length;
+  const indexLen = skillIndexSize(result.skills);
+  result.size = indexLen + [...result.prompt, ...result.instructions].map(p => p.text).join("\n\n").length;
   result.sources = sources;
   result.digest = sum([sources, result.tools, result.waits.map(w => w.digest)]);
   return result;
@@ -398,6 +464,7 @@ export function show(hub, { agent, role, zone, task, part, behind }, caller) {
   }
   const kit = of(hub, session, {
     paths: caller.proof === "terminal" || caller.name === session.name && !caller.remote,
+    viewer: caller,
     ...(agent && zone !== undefined && { zoneOverride: zone }),
     ...(agent && role !== undefined && { roleOverride: role }),
     ...(agent && task !== undefined && { taskOverride: task })

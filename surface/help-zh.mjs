@@ -84,7 +84,7 @@ export const WORDS_ZH = Object.freeze({
   gone: "将此机器标记为已离线移除",
   guests: "允许访客访问",
   handed: "确认已送达收件人",
-  harness: "要使用的运行器",
+  harness: "要使用的 Harness",
   has: "结果必须包含的内容",
   help: "显示此命令的帮助",
   home: "所在主机或位置",
@@ -156,7 +156,7 @@ export const WORDS_ZH = Object.freeze({
   parts: "要包含的部分",
   patch: "要应用的补丁",
   path: "本机上的路径",
-  period: "要查看的章节",
+  period: "要查看的阶段",
   person: "要包含的成员",
   phone: "生成适合手机访问的链接与二维码",
   planned: "包含已排期的项目",
@@ -166,7 +166,7 @@ export const WORDS_ZH = Object.freeze({
   preview: "预览将发生的变更",
   propose: "你提议的方案",
   protected: "保护目标分支",
-  pulls: "创建拉取请求的方式",
+  pulls: "创建合并请求的方式",
   push: "将变更推送到远端",
   quiet: "省略常规进度输出",
   quota: "允许使用的存储配额",
@@ -179,7 +179,7 @@ export const WORDS_ZH = Object.freeze({
   remove: "要移除的内容",
   "remove-data": "同时删除已存储的数据",
   replaces: "此项所替代的旧记录",
-  repo: "要使用的代码仓库",
+  repo: "要使用的代码库",
   request: "此项对应的需求",
   retention: "各类数据的保留时长",
   rev: "你已读到的修订号",
@@ -362,13 +362,13 @@ export const CMD_ZH = Object.freeze({
   "chapter.close": {
     say: "归档已完成的工作与历史记录；用 --dry 预览，用 --keep 延续条目",
     about: {
-      request: "将此需求及其名下任务一并归档进章节",
-      keep: "要延续带入新章节的条目或任务",
-      base: "用于新章节摘要的本地 Markdown 文件"
+      request: "将此需求及其名下任务一并封存进阶段",
+      keep: "要延续带入新阶段的条目或任务",
+      base: "用于新阶段摘要的本地 Markdown 文件"
     }
   },
-  "chapter.list": { say: "按调用者可见范围列出已归档的章节" },
-  "chapter.reopen": { say: "恢复已关闭的章节，不覆盖关闭后新建的条目" },
+  "chapter.list": { say: "按调用者可见范围列出已封存的阶段" },
+  "chapter.reopen": { say: "将已封存的阶段并回当前，不覆盖封存后新建的条目" },
   "check.add": {
     say: "登记一条新的检查规则等待审核",
     about: {
@@ -406,8 +406,8 @@ export const CMD_ZH = Object.freeze({
   "condition.add": { say: "为任务追加一条额外的完成条件" },
   "condition.drop": { say: "附带原因移除一条任务完成条件" },
   connect: {
-    say: "发现本机可用运行器、在知情同意下执行标明费用的试跑，并给出后续命令",
-    about: { try: "在知情同意下执行真实试跑（加 --no-try 仅检查不试跑）", dir: "按 <运行器>=<目录> 指定账号配置目录（例如 claude=/path）" }
+    say: "发现本机可用 Harness、在知情同意下执行标明费用的试跑，并给出后续命令",
+    about: { try: "在知情同意下执行真实试跑（加 --no-try 仅检查不试跑）", dir: "按 <Harness>=<目录> 指定账户配置目录（例如 claude=/path）" }
   },
   decide: {
     say: "为所在分区拍板定案并发送该项决定",
@@ -435,7 +435,7 @@ export const CMD_ZH = Object.freeze({
     about: {
       install: "仅检查离线安装文件、权限和 PATH",
       fix: "执行安全的自动修复（权限、缺失的命令链接、陈旧备份等）",
-      agent: "为已注册运行器准备脱敏后的离线诊断包",
+      agent: "为已注册 Harness 准备脱敏后的离线诊断包",
       drill: "在隔离示例上启用每月一次的故障演练；加 --no-drill 关闭"
     }
   },
@@ -449,7 +449,7 @@ export const CMD_ZH = Object.freeze({
     about: {
       role: "要使用的角色（plan、build、fix、verify、design、docs、research、reader、lead、coord；完整列表见 swarm type list --board role）",
       talk: "本地对话标识",
-      pid: "父级运行器进程 PID",
+      pid: "父级 Harness 进程 PID",
       born: "父进程启动标识",
       title: "该会话的简短标题"
     }
@@ -535,24 +535,24 @@ export const CMD_ZH = Object.freeze({
     about: { id: "要解除的停止记录编号" }
   },
   "halt.list": { say: "列出当前处于停止状态的对象、开始时间、发起人及各机确认情况" },
-  "harness.add": { say: "添加一份本地 ACP 运行器描述文件" },
-  "harness.check": { say: "在不消耗模型调用的情况下检查可用的运行器" },
-  "harness.drop": { say: "移除一个手动添加的运行器" },
+  "harness.add": { say: "添加一份本地 ACP Harness 描述文件" },
+  "harness.check": { say: "在不消耗模型调用的情况下检查可用的 Harness" },
+  "harness.drop": { say: "移除一个手动添加的 Harness" },
   "harness.list": {
-    say: "列出各运行器的能力与试跑状态",
-    about: { all: "包含已禁用和当前不可用的运行器" }
+    say: "列出各 Harness 的能力与试跑状态",
+    about: { all: "包含已禁用和当前不可用的 Harness" }
   },
   "harness.set": {
-    say: "设置运行器的启停开关与并发上限",
+    say: "设置 Harness 的启停开关与并发上限",
     about: {
-      use: "启用或禁用该运行器（yes 或 no）",
-      dir: "该运行器账号的配置目录（填 default 恢复默认）",
-      most: "该运行器允许的最大并发会话数",
+      use: "启用或禁用该 Harness（yes 或 no）",
+      dir: "该 Harness 账户的配置目录（填 default 恢复默认）",
+      most: "该 Harness 允许的最大并发会话数",
       home: "是否允许读取用户主目录配置（yes 或 no）"
     }
   },
   "harness.try": {
-    say: "检查运行器启动状态，或加 --spend 授权一次真实模型试跑",
+    say: "检查 Harness 启动状态，或加 --spend 授权一次真实模型试跑",
     about: {
       kit: "试跑时一并加载会话工作包",
       spend: "授权此次试跑产生实际模型调用费用"
@@ -812,7 +812,7 @@ export const CMD_ZH = Object.freeze({
     }
   },
   "public.show": { say: "查看本机安装的成员入口地址与到期时间" },
-  "pull.list": { say: "列出已关联的拉取请求（Pull Request）" },
+  "pull.list": { say: "列出已关联的合并请求（Pull Request）" },
   read: {
     say: "读取资料库条目版本、比较差异或选取其中一节",
     about: {
@@ -820,12 +820,12 @@ export const CMD_ZH = Object.freeze({
       to: "将条目内容写入的本地文件路径"
     }
   },
-  "repo.free": { say: "恢复已恢复健康的代码仓库合并队列" },
+  "repo.free": { say: "恢复已恢复健康的代码库合入队列" },
   "repo.get": { say: "将独立副本导出到一个新建的本地目录" },
-  "repo.hold": { say: "冻结该代码仓库的合并队列" },
+  "repo.hold": { say: "冻结该代码库的合入队列" },
   "repo.issue": { say: "将外部议题关联到任务，或导入一条外部议题" },
   "repo.land": { say: "将任务重新排入强制合并检查队列" },
-  "repo.pull": { say: "创建或更新对应的拉取请求" },
+  "repo.pull": { say: "创建或更新对应的合并请求" },
   "repo.revert": { say: "对已合并的任务提交一次经检查的回滚" },
   "repo.set": {
     say: "将分区绑定到本地 Git 仓库并配置合并策略",
@@ -1043,7 +1043,7 @@ export const CMD_ZH = Object.freeze({
   "telemetry.show": { say: "查看遥测授权状态、冻结的待发送报告（如有）及近期上报结果" },
   thread: { say: "按其中任意一条消息的编号查看整段讨论串" },
   top: { say: "通过本地 Unix 套接字事件流运行的终端实时监控看板" },
-  translate: { say: "仅将当前章节中缺少中文标题的任务标题加入翻译队列" },
+  translate: { say: "仅将当前阶段中缺少中文标题的任务标题加入翻译队列" },
   "trouble.add": {
     say: "手工报告一条调度服务无法直接观察到的故障",
     about: {

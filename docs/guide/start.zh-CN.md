@@ -53,7 +53,7 @@ Orbit Swarm · 海港地图：http://127.0.0.1:54321/enter#…
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/steps/waits-zh-dark.webp">
-    <img src="../assets/steps/waits-zh-light.webp" alt="“待你处理”页面，有两件事在等：Ada 问可以不可以发布无障碍登船指南；下午的步行从湾口还是小港出发，这个问题已经打开，写着建议“从湾口出发，那里的坡道没有台阶”，下面是“发送答复”按钮。" width="788">
+    <img src="../assets/steps/waits-zh-light.webp" alt="“待你处理”页面，有两件事在等：Ada 问可以不可以发布无障碍登船指南；下午的步行从湾口还是小港出发，这个问题已经打开，列出“从湾口出发”（推荐）和“从小港出发”两个选项，下面是“发送答复”按钮。" width="804">
   </picture>
 </p>
 
@@ -78,7 +78,7 @@ AssertionError [ERR_ASSERTION]: 三个方格应当正好是三个地图单位。
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/steps/failed-zh-dark.webp">
-    <img src="../assets/steps/failed-zh-light.webp" alt="任务“把比例尺放大一倍”的经过，逐行写明时间：做出第一版，单元测试没有通过而退回，把相加改成相乘后重做，然后通过。" width="360">
+    <img src="../assets/steps/failed-zh-light.webp" alt="任务“把比例尺放大一倍”的经过，逐行写明时间：做出第一版，单元测试没有通过而退回，把相加改成相乘后重做，然后通过。" width="513">
   </picture>
 </p>
 

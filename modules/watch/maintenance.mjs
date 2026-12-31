@@ -424,7 +424,24 @@ export async function makeBackup(hub, why, { key, skipBoot, signal } = {}) {
     });
     hub.count("backup.failed");
     failure(hub, "backup", message);
-    if (why === "night") return { ok: false, why, error: message };
+    if (why === "night") {
+      const now = hub.now(), machine = machineName(hub);
+      const exp = hub.modules.trouble?.expects?.(hub);
+      const expId = `backup@${machine}:nightly-backup`;
+      const rec = exp && hub.store.get("SELECT * FROM expect_deadline WHERE id = ? AND enabled = 1 AND trouble IS NULL", expId);
+      if (rec && now - rec.last_ok >= rec.every) {
+        hub.store.run("UPDATE expect_deadline SET due = min(due, ?) WHERE id = ?", now, expId);
+        exp.checkDue({
+          machine, now,
+          openIncident: (fault, row) => hub.modules.trouble.take(hub, {
+            ...fault,
+            kind: row.kind === "backup" ? "hub.overdue" : fault.kind,
+            data: { ...fault.data, job: row.kind }
+          })?.trouble?.id ?? null
+        });
+      }
+      return { ok: false, why, error: message };
+    }
     throw error;
   }
   const { name, manifest, second } = result, { bytes, objects, tried } = manifest;

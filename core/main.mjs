@@ -161,9 +161,17 @@ export async function begin({
     // Opening jobs must not advance the cursor past an unreviewed gap.
     const marker = path.join(stateDir, "rest"), history = "history\n";
     const gap = hw.status === "gap" && prev.board === meta.boardId;
-    const prior = (gap || mode === "rest") && fs.lstatSync(marker, { throwIfNoEntry: false });
-    if (gap && !prior) fs.writeFileSync(marker, history, { flag: "wx", mode: 0o600, flush: true });
-    if (gap || prior && prior.isFile() && prior.size === history.length && fs.readFileSync(marker, "utf8") === history) {
+    const prior = fs.lstatSync(marker, { throwIfNoEntry: false });
+    const hasHistory = Boolean(prior && prior.isFile() && prior.size === history.length && fs.readFileSync(marker, "utf8") === history);
+    if (gap && !hasHistory) {
+      if (!prior) fs.writeFileSync(marker, history, { flag: "wx", mode: 0o600, flush: true });
+      else if (prior.isFile()) {
+        const tmp = `${marker}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+        fs.writeFileSync(tmp, history, { flag: "wx", mode: 0o600, flush: true });
+        fs.renameSync(tmp, marker);
+      }
+    }
+    if (gap || hasHistory) {
       hub.live.reviewHistory = true;
       mode = "rest";
     }
@@ -293,6 +301,7 @@ if (import.meta.main) {
       const { board, life, seq } = hub.boardMeta();
       process.send({
         alive: hub.mode === "read" ? 0 : seq,
+        ...(hub.live.reviewHistory && { holdSeq: true }),
         board,
         life,
         rssMb: Math.round(mem.rss / 1048576),

@@ -123,7 +123,7 @@ function noticeCopy(hub, group) {
   if (group.kind === "day") {
     const raiseCmd = failure.personal ? "swarm member budget '$40'" : "swarm set dayBudget '$40'";
     const zeroRaiseCmd = failure.personal ? "swarm member budget '$20'" : "swarm set dayBudget '$20'";
-    const clearCmd = failure.personal ? "swarm member budget --off" : "swarm set dayBudget ''";
+    const clearCmd = failure.personal ? "swarm member budget --off" : "swarm set dayBudget";
     const title = zh
       ? (failure.zero ? "工作已暂停：每日预算为 0" : "工作已暂停：今日预算已用完")
       : (failure.zero ? "Work paused: day budget is 0" : "Work paused: day budget is used up");

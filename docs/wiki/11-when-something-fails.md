@@ -56,9 +56,9 @@ swarm log list --since 1h
 ```
 
 ```text
-The hub returned “Double the scale” for correction: unit.  hub  14:13
-Round 1 of “Double the scale” ended.  hub  14:13
-Some conditions are not met.  hub  14:13
+#92  14:13  core  The hub returned “Double the scale” for correction: unit.
+#91  14:13  core  Round 1 of “Double the scale” ended.
+#90  14:13  core  Some conditions are not met.
 ```
 
 ## Walls on Linux

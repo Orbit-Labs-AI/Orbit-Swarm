@@ -1,3 +1,4 @@
+import { deprecatedWhy } from "../harness/index.mjs";
 import { demoLook, sample } from "./machine.mjs";
 import { board, get } from "./type.mjs";
 import { page, fail } from "../core/answer.mjs";
@@ -14,8 +15,8 @@ import { receiveState, state, applyDropShares } from "./dispatch/report.mjs";
 import { loan } from "./dispatch/loan.mjs";
 import { samples, width } from "./dispatch/pace.mjs";
 import { capacityOf, minus } from "./dispatch/queue.mjs";
-import { claim, release, releaseClosed, reserve, reconsider, sweep, rest, wake } from "./dispatch/lease.mjs";
-export { release, reserve, sweep, rest, wake };
+import { claim, release, releaseClosed, cancelWaiting, reserve, reconsider, sweep, rest, wake } from "./dispatch/lease.mjs";
+export { release, reserve, cancelWaiting, sweep, rest, wake };
 
 export const here = hub => hub.ledger?.id ?? "here";
 export const owner = hub => hub.person ?? "user";
@@ -228,7 +229,7 @@ function harnessSupplies(hub, node, machineHas) {
   const off = hub.setting?.("offAccounts") ?? [];
   const harnesses = hub.tables.harness?.all("WHERE state='good' AND use=1") ?? [];
   for (const h of harnesses) {
-    if (h.good?.version !== h.version) continue;
+    if (h.good?.version !== h.version || !h.about && deprecatedWhy(h.id)) continue;
     const jobs = h.most ?? (h.id === "play" && machineHas?.includes("play") ? demo : 4);
     const models = (h.models ?? []).map(m => typeof m === "string" ? { id: m } : m).filter(m => m?.id);
     for (const entry of h.accounts ?? []) {
@@ -551,7 +552,7 @@ export const resource = {
       uses: (w, id) => w.store.get("SELECT count(*) AS items,max(seen) AS last FROM resource WHERE kind=?", id)
     });
   },
-  name: "resource", skill: "swarm-resource", needs: ["machine", "allowance", "task", "type"], playPlaces, report, syncSupplies, publishLocal, changed, here, owner, isOwner, localId, remoteId, observe, provide, accountFor, agentBudget, agentTerms, claim, reserve, release, sweep, rest, wake, usable, renew, receive, receiveState, disconnected, acknowledgeAgents, applyDropShares, join, remote, state, update, publish, effective,
+  name: "resource", skill: "swarm-resource", needs: ["machine", "allowance", "task", "type"], playPlaces, report, syncSupplies, publishLocal, changed, here, owner, isOwner, localId, remoteId, observe, provide, accountFor, agentBudget, agentTerms, claim, reserve, release, cancelWaiting, sweep, rest, wake, usable, renew, receive, receiveState, disconnected, acknowledgeAgents, applyDropShares, join, remote, state, update, publish, effective,
   agentWords, controlAgent, handAgent,
   on: {
     "session.*": reportSoon,
@@ -575,7 +576,7 @@ export const resource = {
   },
   audits: {
     orphanLease: {
-      find: (hub, limit) => hub.tables.lease.all(`WHERE node=? AND state='held' AND ended IS NULL AND run IS NULL
+      find: (hub, limit) => hub.tables.lease.all(`WHERE node=? AND state IN ('held','waits') AND ended IS NULL AND run IS NULL
         AND session IN (SELECT name FROM session WHERE ended IS NOT NULL AND origin='hub' AND machine=?)
         LIMIT ?`, here(hub), here(hub), limit),
       mend(hub, [lease]) {

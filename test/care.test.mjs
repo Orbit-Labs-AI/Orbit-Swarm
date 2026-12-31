@@ -365,3 +365,51 @@ test("S1 S5 S6 chatter reports token counts, circular wait respects working read
   assert.deepEqual(hub.tables.message.get(q.id).plan.raised, ["c1sub", "c1", "user"]);
   assert.ok(hub.tables.notice.first("WHERE cause=?", "message.unanswered:" + q.id));
 });
+
+test("S1 dialogue answers do not count toward the 20-pair chatter brake and pair mute reports real count when n > 0", async t => {
+  const { hub, a, b, tick } = setup(t);
+  hub.tables.session.set("editor", { state: "idle" });
+  const aCaller = speaker(hub, a), bCaller = speaker(hub, b);
+  const dlg = hub.tx(() => send(hub, { type: "dialogue", text: "Discuss design", from: aCaller, to: [b.name], rounds: 6 }));
+  for (let i = 0; i < 10; i++) {
+    tick(1);
+    const who = i % 2 === 0 ? bCaller : aCaller;
+    await hub.do("answer", { words: [String(dlg.id), "dialogue reply " + i] }, who);
+  }
+  // After 10 dialogue replies, 20 normal asks across threads must all wake (including the 11th)
+  for (let i = 0; i < 20; i++) {
+    tick(1);
+    const from = i % 2 === 0 ? aCaller : bCaller;
+    const to = i % 2 === 0 ? "@tester" : "@author";
+    const res = await hub.do("ask", { words: [to + " normal ask " + i] }, { ...from, json: true });
+    assert.equal(hub.tables.message.get(res.id).wakes, true, "normal ask #" + (i + 1) + " should wake");
+  }
+  tick(1);
+  const ask21 = await hub.do("ask", { words: ["@tester normal ask 21"] }, { ...aCaller, json: true });
+  assert.equal(hub.tables.message.get(ask21.id).wakes, null, "21st normal ask trips the 20-pair brake");
+  // Now add 2 replies inside a fresh normal thread (still < 12 thread wakes), then trip pair limit on a thread reply (n > 0)
+  // Reset hour first so we also cleanly verify the pair-limit count when n = 2 and pairCount = 20
+  tick(3600001);
+  const threadRoot = await hub.do("ask", { words: ["@tester thread root"] }, { ...aCaller, json: true });
+  tick(1);
+  const r1 = await hub.do("ask", { words: ["@tester thread follow 1"], options: { re: String(threadRoot.id) } }, { ...aCaller, json: true });
+  tick(1);
+  const r2 = await hub.do("ask", { words: ["@tester thread follow 2"], options: { re: String(threadRoot.id) } }, { ...aCaller, json: true });
+  assert.equal(hub.tables.message.get(r1.id).wakes, true);
+  assert.equal(hub.tables.message.get(r2.id).wakes, true);
+  for (let i = 0; i < 17; i++) {
+    tick(1);
+    const res = await hub.do("ask", { words: ["@tester separate " + i] }, { ...aCaller, json: true });
+    assert.equal(hub.tables.message.get(res.id).wakes, true);
+  }
+  // Now pair has 20 waking messages (threadRoot + 2 replies + 17 separate), threadRoot's thread has n = 2 (< 12)
+  tick(1);
+  const tripped = await hub.do("ask", { words: ["@tester trips pair in thread"], options: { re: String(threadRoot.id) } }, { ...aCaller, json: true });
+  assert.equal(hub.tables.message.get(tripped.id).wakes, null);
+  const ev = hub.events.first("WHERE kind='message.chatter' ORDER BY seq DESC");
+  assert.ok(ev);
+  assert.equal(ev.data.wakes, 20);
+  const notice = hub.tables.message.first("WHERE kind='notice' AND text LIKE 'Paused automatic wakes%' ORDER BY id DESC");
+  assert.ok(notice);
+  assert.match(notice.text, /Paused automatic wakes after 20 messages/);
+});

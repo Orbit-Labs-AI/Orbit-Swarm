@@ -46,7 +46,7 @@ for (const mode of ["none", "local", "all"]) test("C10 only granted files, socke
     const probe = await probeLinuxWall();
     if (!probe.ok) return t.skip(probe.why);
   }
-  const baseParent = mac ? "/private/tmp" : !container && process.platform === "linux" ? os.homedir() : os.tmpdir();
+  const baseParent = mac ? "/private/tmp" : !container && process.platform === "linux" ? "/var/tmp" : os.tmpdir();
   const base = fs.realpathSync(fs.mkdtempSync(path.join(baseParent, ".swarm-walls-")));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
   const place = base + "/place", read = base + "/read", sibling = base + "/private";
@@ -262,4 +262,37 @@ test("C10 sandbox never mounts agent-planted symlinks or macOS Keychain / gh con
     assert.deepEqual(JSON.parse(stdout), { readLeak: true, writeSsh: true });
     assert.equal(fs.readFileSync(secretFile, "utf8"), "ssh-ed25519 ORIGINAL\n");
   }
+});
+
+test("L4 J8.4 Linux demo preflight detects AppArmor bwrap userns denial immediately with actionable fix hint (EN and ZH)", async () => {
+  const { linuxWallHint } = await import("../modules/env/walls.mjs");
+  const { startDemo } = await import("../surface/demo.mjs");
+  const { isProblem } = await import("../core/answer.mjs");
+
+  const denied = { ok: false, code: "apparmor", why: "bubblewrap cannot create an isolated namespace (bwrap: setting up uid map: Permission denied); allow /usr/bin/bwrap userns" };
+  const enHint = linuxWallHint(denied, "en");
+  assert.match(enHint, /AppArmor/);
+  assert.ok(enHint.includes("/etc/apparmor.d/bwrap"));
+  assert.match(enHint, /userns,/);
+  assert.match(enHint, /systemctl reload apparmor/);
+
+  const zhHint = linuxWallHint(denied, "zh");
+  assert.match(zhHint, /AppArmor/);
+  assert.ok(zhHint.includes("/etc/apparmor.d/bwrap"));
+  assert.match(zhHint, /userns,/);
+
+  const t0 = performance.now();
+  await assert.rejects(
+    startDemo({ check: true, open: false, platform: "linux", language: "en", probeWall: async () => denied }),
+    err => isProblem(err) && err.code === "state" && err.status === 409 && err.say.includes("/etc/apparmor.d/bwrap") && /AppArmor/.test(err.say)
+  );
+  assert.ok(performance.now() - t0 < 2000, "demo must fail fast instead of timing out after 30s");
+
+  await assert.rejects(
+    startDemo({ check: true, open: false, platform: "linux", language: "zh", probeWall: async () => denied }),
+    err => isProblem(err) && err.code === "state" && err.say.includes("/etc/apparmor.d/bwrap")
+  );
+
+  const missing = { ok: false, code: "bwrap", why: "no bubblewrap (bwrap) on this machine; install bubblewrap or use a container environment" };
+  assert.match(linuxWallHint(missing, "en"), /apt install bubblewrap/);
 });

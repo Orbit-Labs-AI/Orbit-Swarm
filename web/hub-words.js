@@ -166,7 +166,7 @@ there is no such notice |  | 这一项已不存在。
 there is no notice {n} |  | 这一项已不存在。
 halting {what} requires lead right or ownership | You may not stop {what}. | 你没有停止{what}的权限。
 the end of a halt must be in the future |  | 结束时间应晚于现在。
-there is no halt #{n} | It goes on already. | 已经恢复运行。
+there is no halt #{n} | There is no halt #{n}. | 没有编号为 #{n} 的暂停。
 {who} stopped {what} herself; only a person lets it go on | A person stopped {what}, so only a person lets it go on. | {what}由{who}停止，只能由本人恢复。
 task {id} is no longer stuck | The task moves again; nothing is left to do. | 任务已经恢复进展，无需处理。
 {who} has ended; there is nothing left to allow |  | {who}已经结束，无需再批准。
@@ -197,6 +197,8 @@ Choose a current notice requiring a passkey. |  | 请选择仍在等待通行密
 Confirm this answer with a passkey. |  | 请用通行密钥确认答复。
 Open this notice on localhost or the public HTTPS page to use your passkey. |  | 请从 localhost 或公开的 HTTPS 页面打开通知，再使用通行密钥。
 Choose this answer yourself. |  | 请你本人选择答复。
+there is no {board} type {name} (swarm type list --board {kind}) | There is no {board} type {name} (swarm type list --board {kind}). | 没有{board}类型 {name}（运行 swarm type list --board {kind} 查看）。
+there is no {board} type {name} | There is no {board} type {name}. | 没有{board}类型 {name}。
 there is no task {id} (swarm task list) | There is no such task. | 没有这个任务。
 there is no task {id} | There is no such task. | 没有这个任务。
 this task is already open |  | 任务已经打开。
@@ -230,6 +232,10 @@ the raised ceiling is still spent; use --more | Its budget is used up. Give it m
 the day's budget is used up until {time} | The day's budget is used up. It starts anew at {time}. | 当天的预算已用完，{time}恢复。
 no priced offer fits the remaining budget | What is left of the budget doesn't cover any model whose price is known. | 剩余额度不足以安排已知价格的模型。
 the account cannot take another turn yet |  | 账号额度不足，暂时无法继续。
+role lead is swarm-wide; omit --zone or use --role coord for a zone |  | lead 角色面向整个团队；请省略 --zone，或在分区内改用 --role coord。
+role coord needs a zone; pass --zone |  | coord 角色需要指定分区，请加上 --zone。
+this swarm already has an active lead ({session}); use --after {session} to hand over |  | 团队已有在岗总管（{session}）；如需交接，请加上 --after {session}。
+zone {zone} already has an active coordinator ({session}); use --after {session} to hand over |  | 分区 {zone} 已有在岗协调员（{session}）；如需交接，请加上 --after {session}。
 the account has no room to resume |  | 账号额度不足，暂时无法继续。
 cannot raise trust | It can't get more rights than it began with. | 不能授予比启动时更高的权限。
 unsupported effort for this model |  | 该模型不支持这一思考强度。
@@ -438,6 +444,7 @@ harness trial stopped: {reason} | 接入试运行已停止：{reason}
 no signed-in account here for {id} | 本机没有已登录的 {id} 账户
 name the scope of tag {tag} with --zone | 标签 {tag} 在多个分区中存在，请用 --zone 指明分区
 there is no tag {tag}; did you mean {near}? Add a tag with swarm type add tag.json | 没有标签 {tag}，是否想用 {near}？可用 swarm type add tag.json 添加标签
+Linux isolation is unavailable | Linux 隔离不可用
 `;
 learn(Object.fromEntries(REASONS.trim().split("\n").map((line) => line.split(" | ")).flatMap(([text, zh]) => [[text, zh], [text[0].toUpperCase() + text.slice(1), zh]]))); // a reason also begins a sentence
 
@@ -553,8 +560,10 @@ learn(Object.fromEntries(KNOWN.refusals.map(([text, [, zh]]) => [text, zh])));
 /** The sentences of the hub that the page knows; a test holds them against what the hub really writes. */
 export const PATTERNS = Object.values(KNOWN).flat().map(([pattern]) => pattern);
 
+const BOARD_ZH = { task: "任务", notice: "通知", message: "消息", context: "资料", role: "角色", check: "检查", figure: "指标" };
+const SINGLE_TOKENS = new Set(["id", "n", "board", "kind"]);
 const person = (one) => { const name = one.replace(/^@/, ""), said = nameOf(name); return said === name ? one : said; };
-const value = (name, one) => (["who", "other"].includes(name) ? person(one) : ["what", "why"].includes(name) ? sentences(one) : name === "names" ? listing(one.split(/ waits for | → /)) : one);
+const value = (name, one) => (["who", "other"].includes(name) ? person(one) : ["what", "why"].includes(name) ? sentences(one) : name === "names" ? listing(one.split(/ waits for | → /)) : name === "board" && language() === "zh" ? BOARD_ZH[one] ?? one : one);
 const spaced = (text) => (language() === "zh" ? text.replace(/([\p{Script=Han}])(?=[A-Za-z\d@#])|([A-Za-z\d])(?=[\p{Script=Han}])/gu, "$& ") : text);
 
 function said(list, text) {
@@ -562,7 +571,7 @@ function said(list, text) {
   for (const [pattern, is] of list) {
     const isFn = typeof is === "function";
     const values = pattern.includes("{") ? valuesIn(isFn ? pattern : bare(pattern), isFn ? trimmed : own) : bare(pattern) === own && {};
-    if (!values) continue;
+    if (!values || !isFn && Object.entries(values).some(([k, v]) => SINGLE_TOKENS.has(k) && /\s/.test(v))) continue;
     if (isFn) {
       const res = is(values, trimmed);
       if (res != null) return res;

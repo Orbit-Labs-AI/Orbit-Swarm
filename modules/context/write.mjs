@@ -25,6 +25,8 @@ const relay = Symbol("forwarded relay parts");
 const inFolder = Symbol("file from a checked skill folder");
 const child = place => /^\/kit\/skill\/[^/]+\/(?!SKILL\.md$).+/i.test(place);
 const kit = place => /^\/kit\/([^/]+)\//i.exec(place)?.[1].toLowerCase();
+const isCheckedKit = type => type.is("prompt") || type.is("instruction") || type.is("skill");
+const forbid = message => { throw problemOf("right", message); };
 const setting = (hub, key, value) => hub.settings.has(key) ? hub.setting(key) : value;
 
 export function typeOf(hub, kind, v, zone) {
@@ -159,7 +161,10 @@ export async function checked(hub, caller, target, data, input, holder, origin) 
   }
   if (data.length > cap) fail("this version is too large for its type");
   const values = server ?? parsed(type, row, text, input.data);
-  if (under && !values.off && (type.is("prompt") || type.is("instruction"))) checkKitText(hub, row, text, values);
+  if (under && !values.off && isCheckedKit(type)) {
+    const nextN = input.accept ?? (target.entry ? (hub.store.value("SELECT coalesce(max(n),0)+1 FROM version WHERE entry=?", target.entry.id) ?? 1) : 1);
+    checkKitText(hub, row, text, values, nextN);
+  }
   const digest = data.length > inline ? await hub.objects.put(data, { holder }) : sha(data);
   return { text, bytes: data.length, data: values, digest, body: data.length <= inline ? data : undefined,
     origin: guard?.origin ?? origin ?? null, guard, binary: text == null };
@@ -172,18 +177,28 @@ function review(hub, caller, type, zone, input) {
   return !input[relay] && !may(hub, caller, type.take("change"), zone) || !input.back &&
     (type.is("skill") || type.take("review") && !may(hub, caller, "lead", zone));
 }
-function authorizes(hub, a, v, caller) {
-  if (v.cause === "clash" && v.by !== caller.name && (hub.now() - v.at < settleIn || !may(hub, caller, "lead", a.zone))) return false;
+function authError(hub, a, v, caller) {
+  const whereZone = a.zone ?? "the swarm";
+  if (v.cause === "clash" && v.by !== caller.name && (hub.now() - v.at < settleIn || !may(hub, caller, "lead", a.zone)))
+    return "only the author or whoever leads " + whereZone + " after 30 minutes can settle this clash";
   const type = typeOf(hub, v.kind, v.v, a.zone ?? undefined);
-  if (v.cause === "returned" && !may(hub, caller, "lead", a.zone)) return false;
+  if (v.cause === "returned" && !may(hub, caller, "lead", a.zone))
+    return "only somebody who leads " + whereZone + " can settle returned work";
   const skill = type.is("skill") || child(a.place);
-  if ((skill || type.take("review")) && v.by === caller.name) return false;
+  if ((skill || type.take("review")) && v.by === caller.name)
+    return "you wrote version " + v.n + " yourself: somebody else accepts a " + (skill ? "skill" : type.id);
   if (skill && caller.name !== caller.person) {
     const session = hub.tables.session.get(v.by);
     const author = session ? session.person || "user" : v.by.split("/")[0];
-    if (author === caller.person) return false;
+    if (author === caller.person)
+      return "another agent of the same person cannot accept a skill; ask the person or another member to review it";
   }
-  return may(hub, caller, type.take("change"), a.zone);
+  const need = type.take("change");
+  if (!may(hub, caller, need, a.zone))
+    return need === "lead"
+      ? "only somebody who leads " + whereZone + " accepts a " + type.id
+      : "only somebody with " + need + " access in " + whereZone + " accepts a " + type.id;
+  return null;
 }
 const SHORT_DATA = { status: "status", tag: "tag", tags: "tag", title: "title", reason: "reason", why: "reason" };
 function screenShort(hub, caller, zone, key, where, value) {
@@ -221,12 +236,16 @@ async function plan(hub, input, caller, holder) {
   }
   const head = entry?.version ? version(hub, entry.id, entry.version) ?? absent() : null;
   const pending = input[released] ?? (input.accept ? version(hub, entry.id, input.accept) ?? absent() : null);
-  if (pending && !input[released] && (pending.state !== "beside" || !authorizes(hub, entry, pending, caller))) absent();
+  if (pending && !input[released]) {
+    if (pending.state !== "beside") absent();
+    const denied = authError(hub, entry, pending, caller);
+    if (denied) forbid(denied);
+  }
   const old = !input.offline && entry && (caller.intent?.entry === entry.id ? caller.intent.n : hub.store.value("SELECT n FROM reading WHERE reader=? AND entry=?", caller.name, entry.id));
   const basis = pending ? pending.base : input.base ?? (input.back ? head?.n : old);
   const parents = basis ? [basis].flat().map(n => version(hub, entry?.id ?? absent(), +n) ?? absent()) : [];
   const [base, other] = parents;
-  if (parents.length > 2 || other && (other.state !== "beside" || base.n !== head?.n || !authorizes(hub, entry, other, caller)))
+  if (parents.length > 2 || other && (other.state !== "beside" || base.n !== head?.n || authError(hub, entry, other, caller)))
     fail("give the current head and a version you may settle");
   if (input.digest && !input[released]) await fetchUpload(hub, caller, row.zone, input);
   const src = input[released] ? { digest: pending.digest, origin: pending.origin, fields: pending.data } : source(hub, caller, input, t);
@@ -288,14 +307,19 @@ function commit(hub, p, caller, batch) {
   if (current.entry?.id !== entry?.id || current.entry?.version !== entry?.version || current.entry?.beside !== entry?.beside ||
       current.row.zone !== row.zone || current.row.fold !== row.fold || current.type.v !== type.v ||
       (!pending || input[released]) && p.checkReview !== (child(row.place) || review(hub, caller, type, row.zone, input)) ||
-      pending && !input[released] && !authorizes(hub, entry, pending, caller) || other && !authorizes(hub, entry, other, caller)) changed(!input[relay]);
+      pending && !input[released] && authError(hub, entry, pending, caller) || other && authError(hub, entry, other, caller)) changed(!input[relay]);
   const person = personOf(hub, caller);
+  const nextFor = () => {
+    const maxN = entry ? (hub.store.value("SELECT coalesce(max(n),0) FROM version WHERE entry=?", entry.id) ?? 0) : 0;
+    const baseN = pending?.n ?? maxN + 1;
+    return merged ? Math.max(baseN, maxN) + 1 : baseN;
+  };
   if (input[released]) {
     if (!hub.store.value("SELECT 1 FROM version WHERE entry=? AND n=? AND state='beside' AND cause='guard' AND digest=?",
       entry.id, pending.n, body.digest)) changed();
     const live = merged ?? body;
-    if (decision.state === "head" && kit(row.place) && !live.data?.off && (type.is("prompt") || type.is("instruction"))) {
-      try { checkKitText(hub, row, live.text, live.data); }
+    if (decision.state === "head" && kit(row.place) && !live.data?.off && isCheckedKit(type)) {
+      try { checkKitText(hub, row, live.text, live.data, nextFor()); }
       catch (error) {
         if (!["content", "large"].includes(error?.code)) throw error;
         merged = undefined;
@@ -313,8 +337,8 @@ function commit(hub, p, caller, batch) {
   if (decision.state === "same") return { id: entry.id, path: where(entry), state: "same", version: before, head: before };
   writable(hub, caller, row);
   const live = merged ?? body;
-  if (!input[released] && decision.state === "head" && kit(row.place) && !live.data?.off && (type.is("prompt") || type.is("instruction")))
-    checkKitText(hub, row, live.text, live.data);
+  if (!input[released] && decision.state === "head" && kit(row.place) && !live.data?.off && isCheckedKit(type))
+    checkKitText(hub, row, live.text, live.data, nextFor());
   if (!entry) screenAddress(hub, row, caller);
   const restoredBy = restored(hub, entry);
   enforceRoom(hub, row.zone, (pending ? 0 : body.bytes) + (merged?.bytes ?? 0), {
@@ -508,6 +532,8 @@ export async function accept(hub, word, why, caller, share) {
   }
   const group = waiting(hub, word, caller);
   const inputs = group.map(({ a, v }) => {
+    const denied = authError(hub, a, v, caller);
+    if (denied) forbid(denied);
     if (share != null && (!kit(a.place) || !Number.isInteger(share) || share < 1 || share > 100)) fail("choose a kit share from 1 to 100");
     if (kit(a.place) === "skill" && !why?.trim()) fail("say how you tried this skill");
     const path = "A" + a.id;
@@ -519,7 +545,11 @@ export function decline(hub, word, why, caller) {
   return hub.tx(() => {
     const group = waiting(hub, word, caller);
     for (const { a, v } of group) {
-      if (!why?.trim() || v.by !== caller.name && !authorizes(hub, a, v, caller)) absent();
+      if (!why?.trim()) fail("say why you decline this version");
+      if (v.by !== caller.name) {
+        const denied = authError(hub, a, v, caller);
+        if (denied) forbid(denied);
+      }
       if (a.era != null) fail("this chapter is closed and cannot be edited");
       if (a.zone && hub.tables.zone.get(a.zone)?.state === "closed") fail("this vault or chapter is read only");
       settle(hub, a, v.n, "declined", caller, why);

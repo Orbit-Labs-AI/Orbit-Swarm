@@ -17,6 +17,9 @@ function resolve(hub, use, zone, attempt) {
     const pending = edit && (!attempt || attempt.version === edit.version);
     const target = pending ? edit : row;
     if (pending || row.state === "new") {
+      if (!attempt && row.state === "new" && !row.allowed && !row.pending?.allowed) {
+        throw fail(403, `approve check C${row.id} first (swarm check allow C${row.id}) before allowing a secret for it`);
+      }
       const trial = attempt ? hub.tables.proof.get(attempt.proof ?? -1) : { zone, kind: "trial" };
       if (attempt && (!trial || trial.ended != null || trial.kind !== "trial" || trial.about !== "check/" + row.id ||
           trial.zone !== zone || attempt.version != null && target.version !== attempt.version)) throw refused();
@@ -61,20 +64,40 @@ export async function approveUses(hub, { zone, for: use }, caller) {
     hub.live.memberClient.request("purpose", { use, zone: id })));
 }
 
+export function secretRecord(hub, name) {
+  if (!hub.tables.secret || typeof name !== "string" || !name) return null;
+  const exact = hub.tables.secret.get(name);
+  if (exact) return exact;
+  const lower = name.toLowerCase();
+  const matches = hub.tables.secret.all().filter(row => row.name.toLowerCase() === lower);
+  return matches.length === 1 ? matches[0] : null;
+}
+
+export function hasSecretGrant(hub, { name, person, zone, for: use, digest }) {
+  const record = secretRecord(hub, name);
+  if (!record || record.person !== person) return false;
+  return record.uses.some(entry => entry.for === use && entry.digest === digest &&
+    entry.zone === zone && (entry.until == null || hub.now() < entry.until));
+}
+
 export function allowSecret(hub, { name, zone, for: use, ends }, caller, verified) {
-  const person = owner(hub, caller), now = hub.now(), old = hub.tables.secret.get(name);
+  const person = owner(hub, caller), now = hub.now(), exact = hub.tables.secret.get(name);
+  const old = exact ?? secretRecord(hub, name);
   if (old && old.person !== person || ends != null && ends <= now) throw refused();
   const targets = verified ?? [...new Set(zone)].map(id => resolve(hub, use, id));
   const allowed = targets.map(target => ({ ...target, until: ends ?? null }));
   const retained = (old?.uses ?? []).filter(entry => !allowed.some(next => next.zone === entry.zone && next.for === entry.for));
+  if (old && old.name !== name) hub.tables.secret.drop(old.name);
   hub.tables.secret.put({ name, person, uses: [...retained, ...allowed], at: now });
+  hub.emit("secret.allowed", { by: person, data: { name, uses: allowed, at: now, what: use } });
   return { name, uses: allowed };
 }
 
 export function denySecret(hub, { name }, caller) {
-  if (hub.tables.secret.get(name)?.person !== owner(hub, caller)) throw refused();
-  hub.tables.secret.drop(name);
-  return { name, revoked: true };
+  const record = secretRecord(hub, name);
+  if (record?.person !== owner(hub, caller)) throw refused();
+  hub.tables.secret.drop(record.name);
+  return { name: record.name, revoked: true };
 }
 
 function intended(hub, { person, zone, digest, check, for: use, origin, shared }) {
@@ -94,12 +117,12 @@ export async function checkUse(hub, input) {
 
 function permission(hub, input, verified) {
   const { secretName, person, zone, digest } = input;
-  const name = intended(hub, input), record = hub.tables.secret.get(secretName);
+  const name = intended(hub, input), record = secretRecord(hub, secretName);
   if (!record || record.person !== person) throw refused();
   const target = verified ?? resolve(hub, name, zone, input);
   if (target.digest !== digest || !record.uses.some(entry => entry.for === target.for && entry.digest === digest &&
       entry.zone === zone && (entry.until == null || hub.now() < entry.until))) throw refused();
-  return target;
+  return { target, record };
 }
 
 export function useSecret(hub, input) {
@@ -108,16 +131,16 @@ export function useSecret(hub, input) {
 
 function recordUse(hub, input, verified) {
   return hub.tx(() => {
-    const target = permission(hub, input, verified);
-    hub.tables.secret.set(input.secretName, { last: hub.now() });
-    hub.emit("secret.used", { by: input.person, data: { name: input.secretName, ...target } });
+    const { target, record } = permission(hub, input, verified);
+    hub.tables.secret.set(record.name, { last: hub.now() });
+    hub.emit("secret.used", { by: input.person, data: { name: record.name, ...target } });
     return true;
   });
 }
 
 export async function getSecret(hub, input, getKey) {
-  permission(hub, input, await checkUse(hub, input));
-  const value = await getKey(input.secretName);
+  const { record } = permission(hub, input, await checkUse(hub, input));
+  const value = await getKey(record.name) ?? (record.name !== input.secretName ? await getKey(input.secretName) : undefined);
   if (!value) throw refused();
   recordUse(hub, input, await checkUse(hub, input));
   return value;

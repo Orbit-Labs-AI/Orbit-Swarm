@@ -1,5 +1,6 @@
 // End-to-end agent first-hour journey test (M/views/view-kimi-agent.md, Obs 1-10)
 // Runs the documented agent commands on a fresh isolated board with play.
+import "../home.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";

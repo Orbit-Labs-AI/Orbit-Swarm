@@ -194,6 +194,16 @@ async function secret(prompt = "Key: ") {
   finally { reader.close(); silent.end(); process.stderr.write("\n"); }
 }
 
+async function confirm(prompt) {
+  const { createInterface } = await import("node:readline/promises");
+  const reader = createInterface({ input: process.stdin, output: process.stderr, terminal: true, historySize: 0 });
+  reader.on("SIGINT", () => abort.abort());
+  try {
+    const answer = await reader.question(prompt, { signal: abort.signal });
+    return /^y(es)?$/i.test(answer.trim());
+  } finally { reader.close(); }
+}
+
 async function installed() {
   const [{ declared }, { MODULES }] = await Promise.all([import("../core/frame.mjs"), import("../core/modules.mjs")]);
   return declared(MODULES);
@@ -376,8 +386,9 @@ async function main([first, ...rest], { signal = abort.signal, key } = {}) {
     return await (await import("../surface/mcp.mjs")).serve(mcpClient(active));
   }
   const out = await command(active, words, {
-    signal, key, env, lang, input: () => fs.readFileSync(0), trace: env.SWARM_TRACE,
-    secret: session ? undefined : secret, waitSeconds: Number(env.SWARM_WAIT),
+    signal, key, env, input: () => fs.readFileSync(0), trace: env.SWARM_TRACE,
+    secret: session ? undefined : secret, confirm: session ? undefined : confirm,
+    interactive: !!process.stdin.isTTY, waitSeconds: Number(env.SWARM_WAIT),
     tty: !!process.stdout.isTTY, notice: text => console.error("— " + text),
     write: line => console.log(line), exit: code => { if (Number.isInteger(code)) process.exitCode = code; },
     tell(row) {

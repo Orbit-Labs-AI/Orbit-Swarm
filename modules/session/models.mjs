@@ -10,6 +10,7 @@ export const CLASSES = ["plain", "known", "open", "hard"];
 export const accountOf = id => String(id ?? "").split("/")[0];
 export const windowOf = id => MODELS[keyOf(id)]?.window ?? 200_000;
 export const familyOf = inferFamily;
+export const sessionFamily = s => s ? (s.family ?? familyOf(s.model) ?? (s.origin === "own" ? familyOf(s.harness) : undefined)) : undefined;
 
 /** How hard a session thinks: by the class of its work, one step more for each time that it came back. */
 export function effortOf(name, { class: given, role, tries = 0 } = {}) {

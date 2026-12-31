@@ -10,18 +10,19 @@ import { nextEpoch } from "../task/round.mjs";
 import { allot, budgetWait, expected, scope } from "./purse.mjs";
 import { history } from "./plan.mjs";
 import { change, open } from "../session.mjs";
-import { familyOf, keyOf, resolveModel, MODELS } from "../session/models.mjs";
-import { briefing, group, judge, move, nameOf, packOf, startable } from "../task.mjs";
+import { sessionFamily, keyOf, resolveModel, MODELS } from "../session/models.mjs";
+import { briefing, group, judge, move, nameOf, packOf, participants, startable } from "../task.mjs";
 import { modelLimit, hold, chosen, candidates, select, launchOffer, full, roleOf, branchOf, personOf, rateOf } from "./choice.mjs";
-
-function verifierFamily(s) {
-  return s.family ?? familyOf(s.model) ?? (s.origin === "own"
-    ? (s.harness === "claude" ? "claude" : s.harness === "codex" ? "openai" : s.harness === "gemini" ? "google" : "own")
-    : undefined);
-}
 
 function baseRoleOf(hub, role) {
   return hub.modules.post?.baseRole?.(hub, role) ?? role;
+}
+
+function canVerifyRole(hub, s, zone) {
+  if (!s) return false;
+  const held = hub.tables.post?.all("WHERE session=? AND state='held' AND (until IS NULL OR until>?)", s.name, hub.now()) ?? [];
+  if (held.length) return held.some(p => p.zone === zone && baseRoleOf(hub, p.role) === "verify");
+  return s.zone === zone && baseRoleOf(hub, s.role) === "verify";
 }
 
 function isVerifyOnly(hub, s) {
@@ -47,10 +48,7 @@ function independentOk(hub, task, s) {
 function canVerify(hub, s, zone, { person, isPrivate = false, task, proof, exclude = [] } = {}) {
   if (!s || s.ended != null || s.after || s.era || !localZone(hub, zone)) return false;
   try { within(hub, s, zone); } catch { return false; }
-  const held = hub.tables.post?.all("WHERE session=? AND state='held' AND (until IS NULL OR until>?)", s.name, hub.now()) ?? [];
-  if (held.length) {
-    if (!held.some(p => p.zone === zone && baseRoleOf(hub, p.role) === "verify")) return false;
-  } else if (s.zone !== zone || baseRoleOf(hub, s.role) !== "verify") return false;
+  if (!canVerifyRole(hub, s, zone)) return false;
   if ((isPrivate || s.person) && person !== (s.person || "user")) return false;
   if (exclude.includes(s.name)) return false;
   if (task && !independentOk(hub, task, s)) return false;
@@ -58,7 +56,15 @@ function canVerify(hub, s, zone, { person, isPrivate = false, task, proof, exclu
     if (proof.ended != null || proof.state !== "asking") return false;
     if (proof.asked?.some(a => !a.void && a.agent === s.name && a.names?.every(n => a.done?.includes(n)))) return false;
   }
-  return Boolean(verifierFamily(s));
+  const fam = sessionFamily(s);
+  if (!fam) {
+    if (s.origin !== "own") return false;
+    const isSecurity = Boolean(task?.tags?.includes("security") || proof?.sheet?.security);
+    const isTrial = Boolean(proof?.kind === "trial" && proof?.about?.startsWith("file/"));
+    const level = task?.class ?? proof?.sheet?.level;
+    if (isSecurity || isTrial || ["open", "hard"].includes(level)) return false;
+  }
+  return true;
 }
 
 function idleOwnVerifiers(hub, p, d, zone, task) {
@@ -68,8 +74,8 @@ function idleOwnVerifiers(hub, p, d, zone, task) {
     if (hub.tables.task.count("era IS NULL AND ((owner=? AND state='doing') OR (verifier=? AND state='verify'))", s.name, s.name)) continue;
     if (hasOpenProofInvite(hub, s.name)) continue;
     if (!canVerify(hub, s, zone, { person: p.person, isPrivate: Boolean(d.private || p.sheet.private), task, proof: p, exclude: d.exclude })) continue;
-    const fam = verifierFamily(s);
-    if (d.apart?.includes(fam)) same.push(s);
+    const fam = sessionFamily(s);
+    if (d.apart?.length && (!fam || d.apart.includes(fam))) same.push(s);
     else apart.push(s);
   }
   return { apart, same };
@@ -161,6 +167,8 @@ export function assign(hub, task, name, caller, { transfer, opening, syncPlace }
     if (pack.some(t => t.proof === "checks")) fail("state", "automated checks verify this task");
     if (pack.some(t => t.proof === "human")) fail("person", "a person must judge this task");
     if (!transfer && !opening) {
+      if (pack.some(t => participants(hub, t.id).includes(name))) fail("state", "nobody proves his own work");
+      if (!canVerifyRole(hub, s, task.zone)) fail("right", "only verify sessions take tasks in verification; enter a verify session or ask a zone lead to assign it");
       const taken = pack.find(t => t.verifier && t.verifier !== name && !hub.tables.session.get(t.verifier)?.ended);
       if (taken) fail("state", `T${taken.number} is already assigned to ${taken.verifier}`);
     }
@@ -178,7 +186,7 @@ export function assign(hub, task, name, caller, { transfer, opening, syncPlace }
       if (proof && proof.ended == null && proof.state === "asking" &&
           !proof.asked.some(a => !a.void && a.agent === name && a.names.some(n => !a.done.includes(n)))) {
         hub.modules.check.invite(hub, proof.id, {
-          agent: name, person: s.person ?? proof.person, family: verifierFamily(s),
+          agent: name, person: s.person ?? proof.person, family: sessionFamily(s),
           class: s.model ? s.model + (s.effort ? ":" + s.effort : "") : undefined, epoch
         });
         hub.live.waitingProofs?.delete(proof.id);
@@ -232,7 +240,7 @@ export function assign(hub, task, name, caller, { transfer, opening, syncPlace }
         ? { dollars: 0, hours: 0, tokens: 0 }
         : expected(history(hub).estimate(first, {
           model: keyOf(s.model) ?? s.model, harness: s.harness, account: s.account,
-          family: s.family ?? familyOf(s.model), price: rateOf(hub, s.model, keyOf(s.model))
+          family: sessionFamily(s), price: rateOf(hub, s.model, keyOf(s.model))
         }));
       const delta = allot(levels, est, claim);
       if (!delta) fail("state", budgetWait(hub, claim, levels, [est]).say);
@@ -328,6 +336,11 @@ export function needed(hub, { data: d, zone }) {
   if (!hub.setting("dispatch")) return;
   const bound = p.kind === "real" && p.about?.startsWith("task/");
   const task = bound ? hub.handles.get("task").find(hub, p.about.slice(5)) : undefined;
+  if (bound && task && !task.era && task.state === "held" && task.back === "verify" && task.round === p.round &&
+      task.zone === zone && (!task.person || task.person === p.person) && (!task.spec?.proof || task.spec.proof === p.id)) {
+    pending.delete(d.proof);
+    return;
+  }
   if (bound && (!task || task.era || task.state !== "verify" || task.round !== p.round || task.zone !== zone ||
       task.person && task.person !== p.person || task.spec?.proof && task.spec.proof !== p.id)) {
     pending.delete(d.proof);
@@ -346,7 +359,7 @@ export function needed(hub, { data: d, zone }) {
     const branch = task?.branch ?? null;
     change(hub, s.name, { task: task?.id ?? s.task, zone: s.zone ?? zone, branch: branch ?? s.branch ?? null, title: "Verify P" + p.id, state: "working" });
     hub.modules.check.invite(hub, p.id, { names, agent: s.name, person: s.person ?? p.person,
-      family: verifierFamily(s), class: s.model ? s.model + (s.effort ? ":" + s.effort : "") : undefined, epoch, sameFamily });
+      family: sessionFamily(s), class: s.model ? s.model + (s.effort ? ":" + s.effort : "") : undefined, epoch, sameFamily });
     const label = task ? `P${p.id} for T${task.number}` : `P${p.id}`;
     const needsPlace = Boolean(task && branch && (branch !== s.branch || !s.cwd));
     if (needsPlace) {
@@ -441,7 +454,7 @@ export function prove(hub, first) {
   const author = first.owner && hub.tables.session.get(first.owner);
   const offers = candidates(hub, "verify", null, first.person, first.zone).filter(o =>
     pack.every(task => allowsReview(hub, task, { what: "verify", person: personOf(hub, task) }, o)));
-  const offer = select(hub, null, { role: "verify", apart: author?.family ?? familyOf(author?.model), offers });
+  const offer = select(hub, null, { role: "verify", apart: sessionFamily(author), offers });
   if (!offer) return "no model has room for a test";
   const remote = Boolean(offer.machine && offer.machine !== hub.modules.resource.here(hub));
   if (remote && hub.tables.device.get(offer.machine)?.person !== personOf(hub, first))
@@ -481,7 +494,7 @@ function permitted(hub, name, task, zone) {
       (!t.model || (resolveModel(hub, t.model) ?? t.model) === (resolveModel(hub, worker.model) ?? worker.model)) &&
       (!limits.effort || worker.effort === limits.effort) &&
       (!limits.who?.length || limits.who.includes("@" + name) || limits.who.some(w => postAddrs.has(w))) &&
-      (!t.spec?.apart?.must || !t.spec.apart.families.includes(worker.family ?? familyOf(worker.model)));
+      (!t.spec?.apart?.must || Boolean(sessionFamily(worker)) && !t.spec.apart.families.includes(sessionFamily(worker)));
   });
 }
 

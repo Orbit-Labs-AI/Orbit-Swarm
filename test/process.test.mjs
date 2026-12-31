@@ -4,6 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { root, kernel } from "./kernel.mjs";
 import { empty, fact } from "../harness/shape.mjs";
+import { UncertainIdentity } from "../host/identity.mjs";
 import { start, alive, send, read, stop } from "../host/process.mjs";
 import { trackProcess } from "./cleanup.mjs";
 
@@ -186,8 +187,13 @@ test("stop tolerates transient Darwin EPERM on initial alive/SIGTERM and still r
 test("J8 an agent whose board folder vanishes or whose server stays away ends itself and leaves a line", { timeout: 10000 }, async t => {
   const waitGone = async (claim, ms = 5000) => {
     const end = Date.now() + ms;
-    while (Date.now() < end && alive(claim)) await new Promise(r => setTimeout(r, 100));
-    return !alive(claim);
+    while (Date.now() < end) {
+      try { if (!alive(claim)) return true; }
+      catch (error) { if (!(error instanceof UncertainIdentity)) throw error; }
+      await new Promise(r => setTimeout(r, 100));
+    }
+    try { return !alive(claim); }
+    catch (error) { if (error instanceof UncertainIdentity) return false; throw error; }
   };
   // 1) Board folder removed -> agent exits on its own
   const goneBoard = path.join(root, "gone-board");

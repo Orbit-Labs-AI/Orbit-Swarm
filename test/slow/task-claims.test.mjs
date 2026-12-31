@@ -284,12 +284,16 @@ test("F2.1: task hold/free keeps author and branch, task give transfers WIP snap
     assert.equal(unchanged.state, "doing");
     assert.equal(unchanged.owner, a1.owner);
 
-    // Owner hold -> free returns to the same author on the same branch
+    // Owner hold records a human pause without mutating task state; free lifts it and keeps author and branch
     await world.swarm("task", "hold", t1.id, "pause f2");
-    assert.equal((await world.call("/api/task?id=" + t1.id)).state, "held");
+    const held = await world.call("/api/task?id=" + t1.id);
+    assert.equal(held.state, "doing");
+    assert.equal(held.paused, true);
+    assert.equal(held.owner, a1.owner);
     await world.swarm("task", "free", t1.id);
     const freed = await world.call("/api/task?id=" + t1.id);
     assert.equal(freed.state, "doing");
+    assert.equal(Boolean(freed.paused), false);
     assert.equal(freed.owner, a1.owner);
     assert.equal(freed.branch, a1.task.branch);
 

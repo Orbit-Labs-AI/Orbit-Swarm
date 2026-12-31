@@ -361,10 +361,11 @@ async function step(hub, config, store, row) {
       hub.after(() => queue(hub, config, true));
     }
     if (result.refused) {
+      const detail = result.why || `Git push was refused by remote for ${config.id}.`;
       hub.emit("repo.failed", {
         zone: config.zone, ref: "repo/" + config.id, by: "hub", level: 2,
         class: "repository", code: "push.refused", thing: "repo/" + config.id,
-        text: result.why || `Git push was refused by remote for ${config.id}.`,
+        text: detail, detail,
         data: { repo: config.id, why: result.why ?? "push refused", code: "push.refused" }
       });
       for (const item of items(result)) {
@@ -644,7 +645,7 @@ export function start(hub) {
           kick(hub, config);
         }
       }
-      if (e.kind === "task.doing") renew(hub, hub.tables.task.get(e.ref.slice(5)));
+      if (e.kind === "task.doing" || e.kind === "task.changed" && e.data?.epoch) renew(hub, hub.tables.task.get(e.ref.slice(5)));
       if (e.kind === "task.landing" || e.kind === "task.done") {
         const task = hub.tables.task.get(e.ref.slice(5));
         if (task?.state === "landing") {

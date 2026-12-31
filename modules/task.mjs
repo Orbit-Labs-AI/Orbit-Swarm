@@ -791,6 +791,7 @@ function resumePaused(hub, t, caller) {
     if (ownerRow && !ownerRow.ended && !ownerRow.after && enclosed(hub, t) && !unmet(hub, t.id).length) {
       const epoch = nextEpoch(hub, t);
       move(hub, t.id, "doing", caller.name, { epoch, given: { ...t.given, work: epoch } });
+      hub.emit("task.changed", { ref: "task/" + t.id, zone: t.zone, by: caller.name, data: { title: t.title, what: "resumed", epoch } });
     }
   } else if (t.state === "verify") {
     const verifier = t.verifier;
@@ -1396,6 +1397,7 @@ export const task = {
         }
         if (human) {
           halt(hub, "task/" + t.id, { why }, caller);
+          hub.touch("task/" + t.id);
           weighDependents(hub, t.id);
           inform(hub, t, caller.name, "paused");
           return;
@@ -1415,6 +1417,7 @@ export const task = {
         if (t.state === "held" || t.kind === "request" && t.state === "waiting") go(hub, t.number, caller.name);
         else {
           resumePaused(hub, t, caller);
+          hub.touch("task/" + t.id);
           weighTree(hub, t.id);
           complete(hub, t.id);
           weighDependents(hub, t.id);

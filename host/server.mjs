@@ -131,33 +131,46 @@ export async function startServer(hub, {
   const keep = text => { diagnostics = (diagnostics + text).slice(-65536); };
   let exited = false;
   let exitCode = null;
-  let exitResolve, stdoutResolve;
+  let exitResolve, stdoutResolve, stderrResolve;
   const exitPromise = new Promise(r => { exitResolve = r; });
   const stdoutEndPromise = new Promise(r => { stdoutResolve = r; });
+  const stderrEndPromise = new Promise(r => { stderrResolve = r; });
+
+  let outFlushed = false;
+  const flushOut = () => {
+    if (outFlushed) return;
+    outFlushed = true;
+    const tail = outMasker.flush();
+    if (tail) for (const fn of listeners) fn(tail);
+    stdoutResolve();
+  };
+  let errFlushed = false;
+  const flushErr = () => {
+    if (errFlushed) return;
+    errFlushed = true;
+    const tail = errMasker.flush();
+    if (tail) keep(tail);
+    stderrResolve();
+  };
 
   child.stdout.on("data", chunk => {
     const clean = outMasker.push(chunk);
     if (clean) for (const fn of listeners) fn(clean);
   });
-  child.stdout.on("end", () => {
-    const tail = outMasker.flush();
-    if (tail) for (const fn of listeners) fn(tail);
-    stdoutResolve();
-  });
+  child.stdout.on("end", flushOut);
+  child.stdout.on("close", flushOut);
   child.stderr.on("data", chunk => {
     const clean = errMasker.push(chunk);
     if (clean) keep(clean);
   });
-  child.stderr.on("end", () => {
-    const tail = errMasker.flush();
-    if (tail) keep(tail);
-  });
+  child.stderr.on("end", flushErr);
+  child.stderr.on("close", flushErr);
   child.on("exit", code => {
     exited = true;
     exitCode = code;
     exitResolve(code);
   });
-  const drainedPromise = Promise.all([exitPromise, stdoutEndPromise]).then(() => exitCode);
+  const drainedPromise = Promise.all([exitPromise, stdoutEndPromise, stderrEndPromise]).then(() => exitCode);
 
   return {
     kind: "stdio",
@@ -193,15 +206,27 @@ export async function startServer(hub, {
       return { close, done: drainedPromise };
     },
     async stop() {
-      if (exited) return exitCode;
-      try { child.stdin.end(); } catch {}
-      killGroup(child.pid, "SIGTERM");
-      const timer = setTimeout(() => { if (!exited) killGroup(child.pid, "SIGKILL"); }, stopGraceMs);
-      try {
-        return await exitPromise;
-      } finally {
-        clearTimeout(timer);
+      if (!exited) {
+        try { child.stdin.end(); } catch {}
+        killGroup(child.pid, "SIGTERM");
+        const timer = setTimeout(() => { if (!exited) killGroup(child.pid, "SIGKILL"); }, stopGraceMs);
+        try {
+          await exitPromise;
+        } finally {
+          clearTimeout(timer);
+        }
       }
+      const drainTimer = setTimeout(() => {
+        child.stdout.destroy();
+        child.stderr.destroy();
+      }, Math.min(stopGraceMs, 1000));
+      drainTimer.unref?.();
+      try {
+        await Promise.all([stdoutEndPromise, stderrEndPromise]);
+      } finally {
+        clearTimeout(drainTimer);
+      }
+      return exitCode;
     }
   };
 }

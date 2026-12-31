@@ -294,13 +294,15 @@ test("Ch19 whole-way paired: K6/B13 guard figure parity and S59 setting.changed 
     if (i < 2) await a.client.do("guard.pass", { id, why: "false alarm", one: true });
     else await a.client.do("guard.drop", { id, why: "real attack", one: true });
   }
+  const fgMain = (await a.client.read("figures", { names: ["guard"] })).figures[0];
+  assert.ok(fgMain.all >= 10 && fgMain.n >= 6, `K6: expected main guard n>=6, all>=10, got n=${fgMain.n}, all=${fgMain.all}`);
   await waitUntil(async () => {
     const fg = (await spare.client.read("figures", { names: ["guard"] })).figures[0];
-    return fg.all >= 10 && fg.n >= 6;
-  }, { label: "K6 guard figure replicates to spare" });
-  const fgMain = (await a.client.read("figures", { names: ["guard"] })).figures[0];
+    return (fg.beside?.n ?? 0) >= list.length;
+  }, { label: "K6 guard verdicts replicate to spare" });
   const fgSpare = (await spare.client.read("figures", { names: ["guard"] })).figures[0];
   assert.equal(fgSpare.n, fgMain.n, "K6: spare held count matches main");
   assert.equal(fgSpare.all, fgMain.all, "K6: spare screened count matches main");
   assert.equal(fgSpare.value, fgMain.value, "K6: spare guard rate matches main");
+  assert.equal(fgSpare.beside?.value, fgMain.beside?.value, "K6: spare false-alarm rate matches main");
 });

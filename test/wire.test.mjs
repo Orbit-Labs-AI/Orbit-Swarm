@@ -190,6 +190,9 @@ test("E8 home hands mail over only on a matching receipt and never asks a member
 
 test("P46 a link outage never refunds a paid seat, stale work cannot be revived, late finals settle once", async t => {
   const hub = kernel(t);
+  // Advance the clock on every call so any duplicate hub.now() inside disconnected() would drift below 90_000.
+  let wall = 1_700_000_000_000;
+  hub.now = () => wall++;
   const timers = new Map();
   hub.later = (key, ms, fn) => fn ? timers.set(key, { ms, fn }) : timers.delete(key);
   hub.tables.lease.add({ id: "here:17", node: "peer", what: "check", trace: "here", person: "user", epoch: [1,1],

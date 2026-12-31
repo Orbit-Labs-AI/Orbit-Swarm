@@ -151,6 +151,13 @@ export function figureGuard(hub, ctx) {
       byRule.set(rule, rec);
     }
   }
+  // Clean passes skip screening rows (F-17) but still replicate via guard_print with exact timestamps.
+  let printScreened = 0;
+  for (const row of store.each(`SELECT zone,count(*) n FROM guard_print
+      WHERE at>=? AND at<? GROUP BY zone`, since, until)) {
+    if (scope.rowVisible("guard", row.zone, zone)) printScreened += row.n;
+  }
+  if (printScreened > screened) screened = printScreened;
   if (!store.value("SELECT 1 FROM screening WHERE stage='rules' AND hold IS NULL LIMIT 1")) {
     let dayScreened = 0;
     for (const row of store.each(`SELECT zone,sum(n) n FROM guard_count

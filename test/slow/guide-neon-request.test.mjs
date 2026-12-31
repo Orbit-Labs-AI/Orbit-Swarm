@@ -199,7 +199,9 @@ test("tutorial journey: docs/guide/request.md & wiki/02 end-to-end on a fresh bo
   }
   assert.ok(reviewNotice, "S1-06(2): acceptance notice appears as soon as all points finish, even while pocket is held");
   const pocketRow = JSON.parse(cli("task", "show", "pocket", "--json").stdout);
-  assert.equal(pocketRow.state, "held", "unrelated subtask stayed held while acceptance became available");
+  assert.equal(pocketRow.state, "ready", "human task hold keeps subtask state unchanged while paused");
+  assert.equal(pocketRow.paused, true, "unrelated subtask stayed paused while acceptance became available");
+  assert.equal(pocketRow.owner, undefined, "paused unrelated subtask was never dispatched");
 
   // §8 Inspect and accept from an interactive terminal
   const shownNotice = ptyCli(env, dir, ["notice", "show", "N" + reviewNotice.id]);

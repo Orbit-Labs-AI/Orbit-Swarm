@@ -142,8 +142,9 @@ test("S33/S54 host/server.mjs checks S54 permission before launch, isolates secr
     "process.stdin.on('data', () => {",
     "  process.stdout.write('reply:' + v.slice(0, half));",
     "  setTimeout(() => {",
-    "    process.stderr.write('x'.repeat(70000) + 'diag:' + v + String.fromCharCode(10));",
-    "    process.stdout.write(v.slice(half) + String.fromCharCode(10));",
+    "    process.stderr.write('x'.repeat(70000) + 'diag:' + v + String.fromCharCode(10), () => {",
+    "      process.stdout.write(v.slice(half) + String.fromCharCode(10));",
+    "    });",
     "  }, 10);",
     "});"
   ].join(String.fromCharCode(10));
@@ -291,4 +292,33 @@ test("S54 a server cannot carry an old permission to another command or endpoint
   assert.equal(fetched, false);
   assert.notEqual(serverDigest(changed), digest);
   assert.notEqual(serverDigest({ ...original, args: ["changed"], digest }), digest);
+});
+
+test("S33/S54 host/server.mjs stop() drains and flushes trailing stderr without a newline before returning", { timeout: 5000 }, async t => {
+  const secretValue = "TAIL_SECRET_NO_NEWLINE_7711";
+  const childScript = [
+    "const v = process.env.DOCS_KEY || '';",
+    "process.stdin.on('data', () => {",
+    "  process.stderr.write('tail:' + v, () => {",
+    "    process.stdout.write('ready' + String.fromCharCode(10));",
+    "  });",
+    "});"
+  ].join("\n");
+  const handle = await startServer(null, {
+    session: "ben",
+    shift: 9,
+    zone: "core",
+    server: { name: "tail", command: process.execPath, args: ["-e", childScript], env: { DOCS_KEY: "secret:docs" } },
+    useSecret: async () => true,
+    getSecret: async () => secretValue
+  });
+  t.after(() => handle.stop().catch(() => {}));
+  const ready = Promise.withResolvers();
+  const off = handle.onData(chunk => { if (chunk.includes("ready")) ready.resolve(); });
+  handle.write('{"jsonrpc":"2.0","id":1,"method":"ping"}');
+  await ready.promise;
+  off();
+  await handle.stop();
+  assert.equal(handle.stderr().includes(secretValue), false);
+  assert.equal(handle.stderr().includes("tail:[REDACTED]"), true);
 });

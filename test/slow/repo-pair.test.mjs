@@ -12,7 +12,7 @@ import { credentialHost } from "../../modules/repo/host.mjs";
 import { storeOf } from "../../modules/repo/workplace.mjs";
 import { queue } from "../../modules/repo/line.mjs";
 
-async function drain(h) {
+async function drain(h, expectedFailed = []) {
   for (let i = 0; i < 30; i++) {
     if (h.live.repo.lines.size) await Promise.all(h.live.repo.lines.values());
     else {
@@ -22,7 +22,10 @@ async function drain(h) {
     }
   }
   assert.equal(h.live.repo.lines.size, 0);
-  assert.deepEqual(h.events.all("WHERE kind='repo.failed'").map(e => e.detail), []);
+  assert.deepEqual(
+    h.events.all("WHERE kind='repo.failed'").map(e => ({ ref: e.ref, code: e.code, detail: e.detail })),
+    expectedFailed
+  );
 }
 
 test("H3 linked repositories verify both scoped trees and only a definitive refusal queues one checked compensation", { timeout: 40000 }, async t => {
@@ -80,7 +83,8 @@ test("H3 linked repositories verify both scoped trees and only a definitive refu
   h.tables.forge_outbox.set(intent.id, { state: "queued" });
   await timers.get("forge/" + config("web").remote_host)();
   assert.equal(h.tables.forge_outbox.get(intent.id).state, "refused");
-  await drain(h);
+  const refusedEvent = [{ ref: "repo/core/web", code: "push.refused", detail: "Remote publication refused" }];
+  await drain(h, refusedEvent);
   assert.equal(h.tables.landing.get(consumer.id).state, "held");
   assert.equal(h.tables.task.get(web.id).state, "held");
   const fix = h.tables.task.first("WHERE kind='fix'");
@@ -91,7 +95,7 @@ test("H3 linked repositories verify both scoped trees and only a definitive refu
   const store = storeOf(h, config("api"));
   assert.equal(git(store.dir, "show", store.ref + ":value"), "initial");
   await queue(h, config("web"));
-  await drain(h);
+  await drain(h, refusedEvent);
   assert.equal(h.tables.task.count("kind='fix'"), 1);
   assert.deepEqual(server.writes, ["refs"]);
 });

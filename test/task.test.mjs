@@ -184,3 +184,55 @@ test("S5-07(5b) task.graph prints Can begin now: none and lists ready tasks wait
   assert.match(g.say, /Ready, waiting on active work, pack, or zone:/);
   assert.match(g.say, new RegExp(`T${blocked.number} \\[ready\\] ready-2`));
 });
+
+test("F2 lifting human task.hold wakes dispatch on ready work and renews place, branch, and lease epochs on doing work", async t => {
+  const { mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { add, git } = await import("./repo-fixture.mjs");
+  const hub = kernel(t);
+  await hub.do("zone.open", { words: ["core", "Core"] });
+
+  // 1. Ready task paused and released via task.hold/free must schedule dispatch on halt.off
+  const ready = addTask(hub, { id: "ready-halt", zone: "core", title: "Ready paused work" }, "user");
+  await hub.do("task.hold", { args: { id: ready.id, why: "wait" } }, local);
+  assert.equal(hub.read("task", { id: ready.id }).paused, true);
+  assert.equal(hub.tables.task.get(ready.id).state, "ready");
+  hub.later("dispatch");
+  assert.equal(hub.dueAt("dispatch"), undefined);
+  await hub.do("task.free", { args: { id: ready.id } }, local);
+  hub.reactions.settle();
+  assert.equal(Boolean(hub.read("task", { id: ready.id }).paused), false);
+  assert.ok(hub.dueAt("dispatch") != null, "halt.off must schedule dispatch for unpaused ready work");
+
+  // 2. Doing task paused and released via task.hold/free must renew place, branch, and lease epochs
+  const src = mkdtempSync(join(root, "resume-epoch-"));
+  git(src, "init", "-qb", "main");
+  add(src, "map.mjs", "export const v = 1;\n");
+  await hub.do("repo.set", { words: ["core"], options: { path: src } });
+  hub.modules.repo.start(hub);
+  const writer = person(hub, "writer", { zone: "core", state: "working" });
+  const doing = addTask(hub, { id: "doing-halt", zone: "core", title: "Active work", branch: "topic-halt" }, "user");
+  move(hub, doing.id, "doing", "user", { owner: writer.name, branch: "topic-halt" });
+  const before = hub.tables.task.get(doing.id);
+  const view = await hub.modules.repo.place(hub, { task: doing.id, zone: "core", session: writer.name, role: "work", branch: "topic-halt" });
+  const here = hub.modules.resource.here(hub), now = hub.now();
+  hub.tables.lease.add({
+    id: "lease-resume-1", node: here, what: "work", request: { what: "work" }, digest: "lease-resume-1",
+    takes: {}, allot: {}, used: {}, person: "user", zone: "core", private: 0,
+    task: doing.id, session: writer.name, epoch: before.given.work, state: "held", ahead: now, asked: now, began: now, boot: hub.live.resourceBoot
+  });
+  await hub.do("task.hold", { args: { id: doing.id, why: "pause" } }, local);
+  assert.equal(hub.tables.task.get(doing.id).state, "doing");
+  assert.equal(hub.read("task", { id: doing.id }).paused, true);
+  await hub.do("task.free", { args: { id: doing.id } }, local);
+  hub.reactions.settle();
+  const after = hub.tables.task.get(doing.id);
+  assert.notDeepEqual(after.given.work, before.given.work);
+  const placeRow = hub.tables.place.first("WHERE task=? AND session=? AND role='work' AND state='active'", doing.id, writer.name);
+  const branchRow = hub.tables.branch.get("core/default:topic-halt");
+  const leaseRow = hub.tables.lease.get("lease-resume-1");
+  assert.deepEqual(placeRow.epoch, after.given.work, "active place epoch must match resumed task epoch");
+  assert.deepEqual(branchRow.epoch, after.given.work, "branch epoch must match resumed task epoch");
+  assert.deepEqual(leaseRow.epoch, after.given.work, "active lease epoch must match resumed task epoch");
+  assert.ok(view.cwd);
+});

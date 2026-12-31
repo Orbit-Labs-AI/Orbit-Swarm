@@ -103,7 +103,7 @@ function queue(hub) {
 
 function changed(hub, event) {
   if (event.kind === "task.verify") hub.after(() => verify(hub, hub.tables.task.get(event.ref.slice(5))));
-  if (event.kind === "task.doing") {
+  if (event.kind === "task.doing" || event.kind === "task.changed" && event.data?.epoch) {
     const task = hub.tables.task.get(event.ref.slice(5));
     if (task?.owner) {
       release(hub, task.owner);
@@ -461,6 +461,8 @@ export const dispatching = {
     "session.waiting": restAfterWait, "session.working": working, "session.asleep": (hub, event) => { asleep(hub, event); soon(hub); },
     "proof.needed": needed, "price.set": each(soon), "resource.*": soon, "share.*": shareChanged, "prefer.*": soon, "lease.lapsed": each(onLeaseLapsed),
     "zone.*": each(soon), "board.join": each(changed), "board.cut": each(changed), "task.*": each(changed),
+    "halt.on": each(hub => { offerReady(hub); soon(hub); }),
+    "halt.off": each(hub => { offerReady(hub); soon(hub); }),
     "session.opened": (hub) => { offerReady(hub); soon(hub); },
     "proof.met": (hub) => { releaseIdleOwnVerifiers(hub); soon(hub); },
     "proof.unmet": (hub) => { releaseIdleOwnVerifiers(hub); soon(hub); },

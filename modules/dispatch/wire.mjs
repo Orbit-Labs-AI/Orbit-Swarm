@@ -212,13 +212,13 @@ export function purgeCutDevice(hub, node) {
   });
 }
 
-function armSilence(hub, node, force = false) {
+function armSilence(hub, node, force = false, now = hub.now()) {
   const key = "lease.lapse/" + node;
   if (!force && hub.dueAt(key) != null) return;
   const since = hub.store.value("SELECT min(silentAt) FROM lease WHERE node=? AND state='silent' AND ended IS NULL", node);
   if (since == null) return;
   const lapse = hub.setting("lapse");
-  hub.later(key, Math.max(0, lapse - Math.max(0, hub.now() - since)), () => hub.tx(() => {
+  hub.later(key, Math.max(0, lapse - Math.max(0, now - since)), () => hub.tx(() => {
     for (const row of hub.tables.lease.all("WHERE node=? AND state='silent' AND silentAt=? AND ended IS NULL", node, since)) {
       hub.tables.lease.set(row.id, { state: "lapsed" });
       away(hub, row);
@@ -242,9 +242,10 @@ export function disconnected(hub, node) {
         hub.emit("resource.away", { ref: "resource/" + r.id, by: "hub" });
       }
     }
+    const now = hub.now();
     hub.store.run(`UPDATE lease SET state='silent', silentAt=coalesce(silentAt,?)
-      WHERE node=? AND state IN ('held','silent') AND ended IS NULL`, hub.now(), node);
-    armSilence(hub, node);
+      WHERE node=? AND state IN ('held','silent') AND ended IS NULL`, now, node);
+    armSilence(hub, node, false, now);
   });
 }
 

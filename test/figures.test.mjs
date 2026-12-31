@@ -660,3 +660,23 @@ test("figureOpen ignores waiting tasks and sub-5-minute or small-sample p85 for 
   assert.equal(fig2.rows.find(r => r.task === "r1").slow, false);
   assert.equal(fig2.rows.find(r => r.task === "r2").slow, true);
 });
+
+test("K6: figureGuard counts replicated guard_print passes even when local guard_count is empty", t => {
+  const { hub, now } = makeSwarm(t);
+  const t0 = now - 60_000;
+  // Simulate a spare hub: 2 held rows in screening, 5 total screened texts in replicated guard_print, 0 rows in local guard_count.
+  for (let i = 1; i <= 2; i++) {
+    hub.tables.screening.add({ at: t0 + i * 1000, zone: "core", hub: "main", place: "message", by: "reader",
+      trust: "member", ruleset: 1, stage: "rules", action: "hold", hold: i, good: 1,
+      hits: [{ rule: "override", class: "override" }] });
+  }
+  for (let i = 1; i <= 5; i++) {
+    hub.tables.guard_print.add({ at: t0 + i * 1000, hub: "main", thing: "message:" + i, zone: "core", scope: "public",
+      by: i <= 2 ? "reader" : "hub", readers: "[]", print: "p" + i, size: 10, score: i <= 2 ? 0.9 : 0,
+      action: i <= 2 ? "hold" : "pass", ruleset: 1, trust: "member", copied: 0 });
+  }
+  const fig = readFigures(hub, { names: ["guard"], zone: "core", since: t0, until: now }).figures[0];
+  assert.equal(fig.n, 2);
+  assert.equal(fig.all, 5);
+  assert.equal(fig.value, 400);
+});

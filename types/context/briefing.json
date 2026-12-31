@@ -1,0 +1,7 @@
+{
+  "board": "context", "id": "briefing", "base": "doc", "format": 1, "title": "Briefing", "zh": "简报",
+  "about": "What is new for people who were not there.",
+  "differs": "A report proves a piece of work.",
+  "fields": {},
+  "rules": {"place":"/briefings/{date}-{title}.md"}
+}

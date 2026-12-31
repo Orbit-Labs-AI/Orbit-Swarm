@@ -1,0 +1,111 @@
+{
+  "board": "message",
+  "id": "release",
+  "base": "approval",
+  "title": "Release",
+  "zh": "发布审批",
+  "about": "A version may go out: one who tested it and whoever leads the zone both say yes.",
+  "differs": "An approval counts voices and doesn't ask whose they are. A release needs one voice from each side.",
+  "fields": {
+    "version": {
+      "type": "text",
+      "must": true,
+      "match": "\\d+\\.\\d+\\.\\d+",
+      "zh": "版本号",
+      "about": "the number that goes out"
+    },
+    "subject": {
+      "must": true,
+      "kinds": [
+        "task"
+      ],
+      "about": "the task whose result is released"
+    }
+  },
+  "rules": {
+    "to": [
+      "@here/verify",
+      "@here"
+    ],
+    "due": "4h",
+    "tells": "all",
+    "closes": "count(replies.choice, 'no') > 0 or count(pick(replies, 'as', 'verify').choice, 'yes') > 0 and count(pick(replies, 'as', 'lead').choice, 'yes') > 0",
+    "result": {
+      "yes": "count(pick(replies, 'as', 'verify').choice, 'yes') > 0 and count(pick(replies, 'as', 'lead').choice, 'yes') > 0"
+    }
+  },
+  "line": [
+    "version",
+    "result.yes"
+  ],
+  "cases": [
+    {
+      "say": "both sides say yes",
+      "facts": {
+        "readers": 3,
+        "replies": [
+          {
+            "as": "verify",
+            "choice": "yes"
+          },
+          {
+            "as": "lead",
+            "choice": "yes"
+          }
+        ]
+      },
+      "then": {
+        "closes": true,
+        "result.yes": true
+      }
+    },
+    {
+      "say": "two testers are not enough",
+      "facts": {
+        "readers": 3,
+        "replies": [
+          {
+            "as": "verify",
+            "choice": "yes"
+          },
+          {
+            "as": "verify",
+            "choice": "yes"
+          }
+        ]
+      },
+      "then": {
+        "closes": false,
+        "result.yes": false
+      }
+    },
+    {
+      "say": "one no ends it",
+      "facts": {
+        "readers": 3,
+        "replies": [
+          {
+            "as": "verify",
+            "choice": "yes"
+          },
+          {
+            "as": "lead",
+            "choice": "no"
+          }
+        ]
+      },
+      "then": {
+        "closes": true,
+        "result.yes": false
+      }
+    },
+    {
+      "say": "1.4 is no version",
+      "set": {
+        "version": "1.4",
+        "subject": "T80"
+      },
+      "then": "refused"
+    }
+  ]
+}

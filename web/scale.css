@@ -1,0 +1,4 @@
+/* A scale of marks, one for each task: it stands on the line of the words beside it, like a ruler. */
+.scale { flex: none; align-self: baseline; fill: none; stroke: color-mix(in srgb, var(--soft) 60%, transparent); stroke-width: 2; }
+.scale .done { stroke: var(--good); }
+.scale .busy { stroke: var(--ai); }

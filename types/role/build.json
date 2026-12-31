@@ -1,0 +1,10 @@
+{
+  "board": "role",
+  "id": "build",
+  "title": "Builder",
+  "zh": "开发者",
+  "about": "Implements tasks and their tests in isolated worktrees and hands them in.",
+  "differs": "A fixer diagnoses an existing fault. A builder implements planned tasks.",
+  "fields": {},
+  "rules": {}
+}

@@ -1,0 +1,7 @@
+{
+  "board": "context", "id": "evidence", "base": "file", "format": 1, "title": "Evidence", "zh": "证据",
+  "about": "What a condition was judged by.",
+  "differs": "A verdict gives the judgement, not the evidence.",
+  "fields": {},
+  "rules": {"place":["/tasks/{task}/evidence/{file}","/evidence/{file}"]}
+}

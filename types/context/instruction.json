@@ -1,0 +1,7 @@
+{
+  "board": "context", "id": "instruction", "base": "kit", "format": 1, "title": "Instruction", "zh": "指令",
+  "about": "A rule an agent always reads.",
+  "differs": "A skill is consulted only when needed.",
+  "fields": {},
+  "rules": {"place":"/kit/instruction/{title}.md","change":"lead"}
+}

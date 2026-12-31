@@ -1,0 +1,7 @@
+{
+  "board": "context", "id": "verdict", "base": "doc", "format": 1, "title": "Verdict", "zh": "测试结论",
+  "about": "What one tester tried and what happened.",
+  "differs": "An independent judgement, not the author's report.",
+  "fields": {},
+  "rules": {"place":["/tasks/{task}/verdict-{agent}.md","/verdicts/{date}-{title}.md"]}
+}

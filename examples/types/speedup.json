@@ -1,0 +1,94 @@
+{
+  "board": "task",
+  "id": "speedup",
+  "base": "build",
+  "title": "Speed-up",
+  "zh": "提速",
+  "about": "Makes one figure better until it reaches a goal or a further round hardly helps, and keeps the curve.",
+  "differs": "A build is done when its conditions hold. A speed-up goes on while it pays: it ends at the goal, or with the round that brought too little.",
+  "fields": {
+    "goal": {
+      "type": "number",
+      "must": true,
+      "min": 0,
+      "zh": "目标毫秒数",
+      "about": "the p95 in milliseconds that is enough"
+    },
+    "gain": {
+      "type": "number",
+      "min": 0.01,
+      "max": 0.5,
+      "value": 0.03,
+      "zh": "最小改进",
+      "about": "a round that brings less than this share is the last"
+    }
+  },
+  "rules": {
+    "done": [
+      "same: `npm test` → failed == 0 (read tests)",
+      "speed: `npm run bench` → p95 > 0 (read json, 4 cores, 10 min)"
+    ],
+    "until": "speed.p95 <= goal or round > 1 and speed.p95 > last.speed.p95 * (1 - gain)",
+    "best": "-speed.p95",
+    "most": 8,
+    "else": "accept",
+    "cores": 4
+  },
+  "line": [
+    "goal",
+    "speed.p95"
+  ],
+  "cases": [
+    {
+      "say": "the goal is reached",
+      "facts": {
+        "goal": 500,
+        "round": 2,
+        "speed": {
+          "p95": 480
+        },
+        "last": {
+          "speed": {
+            "p95": 700
+          }
+        }
+      },
+      "then": {
+        "until": true,
+        "best": -480
+      }
+    },
+    {
+      "say": "the first round has nothing to compare with",
+      "facts": {
+        "goal": 500,
+        "round": 1,
+        "speed": {
+          "p95": 900
+        },
+        "last": null
+      },
+      "then": {
+        "until": false
+      }
+    },
+    {
+      "say": "a round that brought two in a hundred is the last",
+      "facts": {
+        "goal": 500,
+        "round": 3,
+        "speed": {
+          "p95": 686
+        },
+        "last": {
+          "speed": {
+            "p95": 700
+          }
+        }
+      },
+      "then": {
+        "until": true
+      }
+    }
+  ]
+}

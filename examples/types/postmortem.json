@@ -1,0 +1,113 @@
+{
+  "board": "context",
+  "id": "postmortem",
+  "base": "report",
+  "title": "Post-mortem",
+  "zh": "事故复盘",
+  "about": "What broke, for how long and why, and what keeps it from coming back.",
+  "differs": "A report says what was done for a task. A post-mortem belongs to a failure, names its causes, and a serious one names the work that follows.",
+  "fields": {
+    "severity": {
+      "type": "one",
+      "choices": [
+        "low",
+        "high",
+        "critical"
+      ],
+      "must": true,
+      "about": "critical: somebody lost data or could not work",
+      "zh": {
+        "title": "严重程度",
+        "low": "轻微",
+        "high": "严重",
+        "critical": "致命"
+      }
+    },
+    "began": {
+      "type": "time",
+      "must": true,
+      "zh": "开始时间"
+    },
+    "lasted": {
+      "type": "span",
+      "must": true,
+      "zh": "持续时间"
+    },
+    "causes": {
+      "type": "list",
+      "min": 1,
+      "max": 9,
+      "must": true,
+      "zh": "原因"
+    },
+    "actions": {
+      "type": "list",
+      "each": {
+        "type": "ref",
+        "kinds": [
+          "task"
+        ]
+      },
+      "max": 20,
+      "value": [],
+      "zh": "后续任务",
+      "about": "the tasks that keep it from coming back"
+    }
+  },
+  "rules": {
+    "place": "/postmortems/{date}-{title}.md",
+    "lasts": true,
+    "outline": [
+      "What people noticed",
+      "Timeline",
+      "Causes",
+      "What held",
+      "What changes"
+    ],
+    "check": "severity == 'low' or count(actions) > 0"
+  },
+  "line": [
+    "severity",
+    "lasted"
+  ],
+  "cases": [
+    {
+      "say": "a small one needs no task",
+      "set": {
+        "severity": "low",
+        "began": 1798700400000,
+        "lasted": "20m",
+        "causes": [
+          "a full disk"
+        ]
+      },
+      "then": {
+        "check": true
+      }
+    },
+    {
+      "say": "a serious one without a task is not finished",
+      "set": {
+        "severity": "critical",
+        "began": 1798700400000,
+        "lasted": "3h",
+        "causes": [
+          "no alarm"
+        ]
+      },
+      "then": {
+        "check": false
+      }
+    },
+    {
+      "say": "causes must be named",
+      "set": {
+        "severity": "low",
+        "began": 1798700400000,
+        "lasted": "20m",
+        "causes": []
+      },
+      "then": "refused"
+    }
+  ]
+}

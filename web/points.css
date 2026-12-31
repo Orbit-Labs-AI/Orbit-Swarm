@@ -1,0 +1,56 @@
+/* A request: his words, point by point, and what has become of each. */
+.request { display: grid; gap: var(--s8); }
+.request-points { width: 100%; border-collapse: collapse; }
+.request-points :is(th, td) { padding: var(--s8) var(--s12) var(--s8) 0; border-bottom: 1px solid var(--line); text-align: start; vertical-align: baseline; }
+.request-points thead th { color: var(--soft); font-size: var(--small); font-weight: var(--regular); }
+.request-points tbody th { width: 40px; }
+.request-points td:nth-child(2) { padding-inline-start: calc(var(--deep, 0) * var(--s16)); }
+.request-points td:nth-child(3) { width: 30%; color: var(--soft); font-size: var(--small); }
+.stands-as > .sign { margin-inline-end: var(--s8); }
+.stands-as > small { display: block; padding-inline-start: var(--s24); color: var(--soft); }
+.stands-as a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.request-points .stands-as.asks { color: var(--warn); }
+.to-accept { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s8) var(--s12); padding-block: var(--s8); }
+.to-accept > b { flex: 1; min-width: 200px; }
+.to-accept > p { flex: 1 1 100%; }
+.request-points .num, .request-row .num { white-space: nowrap; color: var(--soft); font-size: var(--small); }
+.request-points :is(th, td):last-child { width: 56px; padding-inline-end: 0; text-align: end; }
+.request-points tr:not(.behind) { cursor: pointer; }
+.request-points tr:not(.behind):hover > * { background: var(--tint); }
+.request-points .aside { color: var(--soft); }
+.request-points .word { text-decoration: none; }
+.request-points tr.open > *, .request-points .behind > td { border-bottom-color: transparent; }
+.request-points .behind > td { padding-top: 0; border-bottom-color: var(--line); }
+.request-points .behind > td:last-child { width: auto; text-align: start; }
+.point-open { display: grid; gap: var(--s8); padding-bottom: var(--s8); }
+.point-deeds { display: flex; flex-wrap: wrap; gap: var(--s8); }
+.share-of { display: block; height: 4px; border-radius: 2px; background: linear-gradient(var(--ai) 0 0) 0 / var(--share) 100% no-repeat, var(--track); }
+.share-of.over { background-image: linear-gradient(var(--good-area) 0 0); }
+/* The line for one thing more is a quiet one until somebody writes in it. */
+.more-line { display: flex; align-items: flex-end; gap: var(--s8); }
+.more-line > textarea { flex: 1; }
+.more-line > .icon { align-self: center; color: var(--soft); }
+.more-line:is(:focus-within, :has(> textarea:not(:placeholder-shown))) > .icon { display: none; }
+.more-line > textarea:placeholder-shown:not(:focus) { padding-inline: 0; background: none; }
+.more-line > textarea:placeholder-shown:not(:focus) + button:not(:focus) { display: none; }
+.request-row { grid-template-columns: 14px minmax(0, 1fr) auto minmax(0, 200px) 32px 64px 96px 72px; gap: var(--s16); }
+.taken { display: flex; align-items: baseline; justify-content: end; gap: var(--s8); min-width: 0; color: var(--soft); font-size: var(--small); }
+.taken > small { flex: none; }
+.request-row > .soft { color: var(--warn); font-size: var(--small); }
+.request-row > time { text-align: end; }
+@media (max-width: 759px) {
+  .to-accept > b { flex-basis: 100%; }
+  .request-points thead { display: none; }
+  .request-points tr:not(.behind) { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; }
+  .request-points tr:not(.behind) > * { width: auto; border: 0; padding-bottom: 0; }
+  .request-points tr:not(.behind) > td:nth-child(2) { grid-column: 2 / -1; }
+  .request-points tr:not(.behind) > td:nth-child(3) { grid-column: 2; padding-bottom: var(--s12); }
+  .request-row { grid-template-columns: 14px minmax(0, 1fr) auto; }
+  .request-row { gap: 0 var(--s12); padding-block: var(--s8); }
+  .request-row > :is(.share-of, i:empty:not(.sign)) { display: none; }
+  .request-row > time { grid-area: 2 / 2; margin-inline-start: var(--s32); text-align: start; }
+  .request-row > .num { justify-self: end; }
+  .request-row > .num:has(+ .num) { grid-area: 2 / 2; justify-self: start; }
+  .request-row > :is(.soft, .taken) { grid-area: 2 / 3; }
+  .request-row > .soft:not(:empty) + .taken { display: none; }
+}

@@ -1,0 +1,13 @@
+{"type":"agent_start"}
+{"type":"turn_start"}
+{"type":"message_end","message":{"role":"user","content":[{"type":"text","text":"[#1] hi"}]}}
+{"type":"message_end","message":{"role":"assistant","model":"fast","provider":"p","responseId":"a1","durationMs":100,"stopReason":"toolUse","content":[{"type":"text","text":"hi"}],"usage":{"input":5,"cacheRead":6,"cacheWrite":1,"output":2,"totalTokens":14,"cost":{"total":0.001}}}}
+{"type":"tool_execution_start","toolName":"codemode","toolCallId":"cm1","args":{"command":"pwd"}}
+{"type":"tool_execution_start","toolName":"mcp__docs__search","toolCallId":"m1","args":{"q":"x"}}
+{"type":"tool_execution_end","toolName":"mcp__docs__search","toolCallId":"m1","isError":false,"durationMs":12,"result":{"content":[{"type":"text","text":"found"}]}}
+{"type":"tool_execution_end","toolName":"codemode","toolCallId":"cm1","isError":false,"durationMs":40,"result":{"content":[{"type":"text","text":"ok"}]}}
+{"type":"message_end","message":{"role":"assistant","model":"fast","provider":"p","responseId":"a2","durationMs":80,"stopReason":"stop","content":[{"type":"text","text":"done"}],"usage":{"input":5,"cacheRead":6,"cacheWrite":1,"output":2,"totalTokens":14,"cost":{"total":0.001}}}}
+{"type":"extension_ui_request","method":"setStatus","statusKey":"swarm.limit","statusText":"[{\"window\":\"5h\",\"used\":0.25,\"resetAt\":\"2027-01-01T00:00:00.000Z\"}]"}
+{"type":"agent_end","messages":[]}
+{"type":"agent_settled","aborted":false}
+{"type":"response","command":"get_session_stats","success":true,"data":{"contextUsage":{"tokens":42,"contextWindow":1000}}}

@@ -1,0 +1,10 @@
+{
+  "board": "role",
+  "id": "design",
+  "title": "Designer",
+  "zh": "设计师",
+  "about": "Specifies interfaces, schemas, boundaries and user interaction before building.",
+  "differs": "A builder implements the specification. A designer settles the shape and contracts first.",
+  "fields": {},
+  "rules": {}
+}

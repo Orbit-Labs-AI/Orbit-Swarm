@@ -1,0 +1,7 @@
+{
+  "board": "context", "id": "lesson", "base": "doc", "format": 1, "title": "Lesson", "zh": "经验",
+  "about": "One lesson for the next task.",
+  "differs": "A skill covers an entire kind of work.",
+  "fields": {},
+  "rules": {"place":"/lessons/{task}.md","lasts":true}
+}

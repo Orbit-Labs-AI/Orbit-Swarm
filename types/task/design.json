@@ -1,0 +1,17 @@
+{
+  "board": "task",
+  "id": "design",
+  "title": "Design",
+  "zh": "设计",
+  "base": "task",
+  "about": "Decides an interface or a design.",
+  "differs": "A design describes what to build; a build implements it.",
+  "rules": {
+    "role": {
+      "value": "design"
+    },
+    "branch": {
+      "value": "yes"
+    }
+  }
+}

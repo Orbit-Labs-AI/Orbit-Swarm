@@ -1,0 +1,106 @@
+/* The letters, their sizes, the lines they stand on, the distances between things and the colors: one place for the whole page. No other file sets a size, a
+   weight, a line height, a distance or a color of its own. A canvas takes its letters from its own style: ctx.font = getComputedStyle(canvas).font. */
+@font-face { font-family: "Funnel"; src: url(fonts/funnel.woff2) format("woff2"); font-weight: 400 600; font-display: swap; }
+@font-face { font-family: "Source Code"; src: url(fonts/source-code.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
+:root {
+  /* Funnel Sans is fitted to PingFang SC (fonts/make.py): as tall, as heavy, and the middle of a line is the middle of a capital and of a character. */
+  --face: "Funnel", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", sans-serif;
+  --code: "Source Code", ui-monospace, Menlo, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", monospace;
+  /* Six sizes */
+  --small: 13px;   /* what accompanies: when, who, where, how many, heads of columns, words in a chart */
+  --text: 15px;    /* what one reads and presses: rows, buttons, tabs, menus, sentences */
+  --large: 18px;   /* the heading of a part, and the one sentence that says how it went */
+  --head: 22px;    /* the heading of a window or a drawer */
+  --title: 30px;   /* the name of a place or of a page */
+  --figure: 40px;  /* a number that is the point of its place */
+  /* The height of a line follows from its size, in steps of four: 13 on 20, 15 on 24, 18 on 28, 22 on 28, 30 on 36, 40 on 44. */
+  --leading: round(up, .9em + 8px, 4px);
+  --sign: 14px; --icon: 20px;
+  /* Three weights */
+  --regular: 400;  /* what one reads */
+  --medium: 500;   /* the name in a row, the view that is chosen, a word one can press */
+  --bold: 600;     /* headings and numbers that count */
+  /* Distances, all of them steps of four; the hair is for what is nearly one thing: the bars of a figure, the parts of a control */
+  --hair: 2px; --s4: 4px; --s8: 8px; --s12: 12px; --s16: 16px; --s24: 24px; --s32: 32px; --s48: 48px;
+
+  /* Ink on paper by day, light in the night. Four colors have a meaning, and each has only one; a sign says the same by its shape. As with stars, what is
+     young and burns is blue, what has grown old is gold, and red is a giant about to end. */
+  --base: light-dark(#e9ebee, #06080e); --ground: light-dark(#fdfdfc, #0d1119); --raised: light-dark(#ffffff, #1a202b);
+  --ink: light-dark(#141a24, #eef2f7); --soft: light-dark(#535c6a, #9ba6b6); --line: light-dark(#e1e4e8, #222a36); --track: light-dark(#e8ebef, #262e3b);
+  --tint: color-mix(in srgb, var(--ink) 5%, transparent); --press: color-mix(in srgb, var(--ink) 10%, transparent);
+  --night: #0d1119; --night-ink: #dfe5ee;    /* the terminal of an agent, dark in every look */
+  --ai: light-dark(#026faa, #88d2fc);      /* at work, in test, chosen: what is alive now */
+  --good: light-dark(#b08216, #e9c678);    /* done, as a line or a small body */
+  --good-area: var(--good); --on-good: #141a24; --tick: var(--ground);    /* done, as an area; the words on it; the tick in its sign */
+  --good-text: light-dark(#815c0a, #e9c678);    /* done, as a word */
+  --warn: light-dark(#b14802, #fc9252);    /* waits for an answer, on hold, worth a look */
+  --warn-pale: color-mix(in srgb, var(--warn) 45%, var(--track));    /* the same as a large area */
+  --bad: light-dark(#b7162d, #f66b71); --on-bad: var(--ground);    /* went wrong, or can't go on without a person; a number on it */
+  --chosen: light-dark(#fdfdfc, #232a37);    /* the place one is at, on the rail */
+  --ai-pale: color-mix(in srgb, var(--ai) 45%, var(--track)); --ai-tint: color-mix(in srgb, var(--ai) 11%, transparent);    /* a chosen row, an area of a chart */
+  --veil: rgb(0 0 0 / .4); --lift: 0 1px 2px rgb(0 0 0 / .06), 0 8px 32px rgb(0 0 0 / .16);    /* behind a window, and under what lies over the page */
+  --over: 0 12px 64px light-dark(rgb(16 24 40 / .2), rgb(0 0 0 / .7));    /* what was opened, over its place */
+  /* The gold of the O, for the lead */
+  --gold: light-dark(#cdb67c, #e7ddc4);
+  /* A series for charts, in this order. It keeps clear of the four colors above, and also of itself for people who see red or green differently. */
+  --series-1: light-dark(#1f3347, #e2edfb); --series-2: light-dark(#3a90a4, #2d8496); --series-3: light-dark(#b04a72, #fbb0d0); --series-4: light-dark(#396ed6, #5387f2);
+  --series-5: light-dark(#793942, #9c5a5f); --series-6: light-dark(#5a3208, #c1845a); --series-7: light-dark(#978773, #c4b39f); --series-8: light-dark(#36547a, #7596b4);
+  --opus: var(--series-1); --astra: var(--series-2); --neon: var(--series-3); --deepseek: var(--series-4); --kimi: var(--series-5); --minimax: var(--series-6); --helium: var(--series-7); --opus55: var(--series-8);
+}
+/* A second look the reader can choose (say.js): the rail a field of navy ink, white paper, cobalt for what is alive and the champagne of the O for what is done.
+   It gives other values to the same names and nothing else. */
+[data-look="navy"] {
+  --base: light-dark(#101b3d, #060a18); --ground: light-dark(#ffffff, #0c1226); --raised: light-dark(#ffffff, #18213f);
+  --ink: light-dark(#0d1530, #f1f4fc); --soft: light-dark(#4c566f, #a0abc8); --line: light-dark(#e2e6f0, #212b4a); --track: light-dark(#e6eaf5, #243056);
+  --ai: light-dark(#0e4ec8, #77b4ff); --ai-tint: light-dark(#e7edfa, #1d2c54);
+  --good: light-dark(#b28433, #f0cd74); --good-area: #f0cd74; --on-good: #0d1530; --tick: #0d1530; --good-text: light-dark(#7f5b17, #f0cd74);
+  --warn: light-dark(#bd4f00, #ff9550); --bad: light-dark(#cb1e21, #fc6661);
+  --series-1: light-dark(#1d2c4a, #e5eefd); --series-2: light-dark(#1f8a94, #2f9aa6); --series-3: light-dark(#a62d5f, #f58fbb); --series-4: light-dark(#0d92d2, #12a5e6);
+  --series-5: light-dark(#5c1f28, #a8666c); --series-6: light-dark(#8a5536, #c9855f); --series-7: light-dark(#8f8573, #d6cdbb); --series-8: light-dark(#4d6a8c, #7f9cc0);
+}
+[data-look="navy"] .rail { background: var(--base); color: #f1f4fc; }
+/* On the rail the values of the night hold, by day too; what opens from it lies on paper again. The one deed is gold, the place one is at cobalt. */
+[data-look="navy"] .rail > :not([popover]) { color-scheme: dark; --ground: #22305f; --chosen: #22305f; --line: #2a3763; --track: #3a4a80; --tint: rgb(255 255 255 / .08); --press: rgb(255 255 255 / .16); }
+[data-look="navy"] .rail > .new-request { --ink: #f0cd74; --ground: #0d1530; }
+[data-look="navy"] .rail .rail-row[aria-current] { --chosen: #0e4ec8; --ink: #ffffff; --soft: #dbe6ff; --ai: #ffffff; }
+@media (max-width: 759px) { :root { --title: 26px; --figure: 32px; } }
+
+* { line-height: var(--leading); }
+html { font-family: var(--face); font-size: var(--text); font-synthesis: none; font-variant-numeric: tabular-nums lining-nums; text-autospace: normal; text-spacing-trim: trim-start; -webkit-text-size-adjust: 100%; }
+button, input, select, textarea, kbd { font: inherit; line-height: var(--leading); }
+h1, h2, h3, h4, b, strong, th { font-weight: var(--bold); }
+h1, h2, h3, h4 { text-wrap: balance; }
+h1 { font-size: var(--title); }
+h2 { font-size: var(--large); }
+h3, h4 { font-size: var(--text); }
+p, li, dd { text-wrap: pretty; }
+time, small { font-size: var(--small); white-space: nowrap; }
+em { font-style: normal; font-weight: var(--medium); }
+i { font-style: normal; }
+code, pre { font-family: var(--code); overflow-wrap: anywhere; }
+
+/* Signs (icons.js): what one can do on 20 px, how something stands on 14, a model on 12, and never any other size. Each is a box as high as a line, with its
+   drawing on the middle of the words, so no row has to push it about. */
+.icon { --own: var(--icon); color: inherit; }
+.sign { --own: var(--sign); color: var(--soft); }
+.family { --own: 12px; justify-self: center; }
+:is(.icon, .sign, .family) { display: inline-block; flex: none; width: var(--own); white-space: nowrap; }
+:is(.icon, .sign, .family) > svg { width: var(--own); height: var(--own); vertical-align: calc(.355em - var(--own) / 2); fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.icon > svg, .sign .line { stroke: currentColor; }
+.icon.angle { margin-inline: calc(-1 * var(--s4)); }
+.sign .body { fill: currentColor; }
+.sign .cut { stroke: var(--ground); }
+:is(.sign-works, .sign-checks, .sign-lands) { color: var(--ai); }
+.sign-done { color: var(--good-area); }
+.sign-done .cut { stroke: var(--tick); }
+:is(.sign-paused, .sign-warns) { color: var(--warn); }
+:is(.sign-broken, .sign-needs) { color: var(--bad); }
+.family > svg { fill: currentColor; }
+.family.opus { color: var(--opus); }
+.family.opus55 { color: var(--opus55); }
+.family.astra { color: var(--astra); }
+.family.neon { color: var(--neon); }
+.family.helium { color: var(--helium); }
+.family.minimax { color: var(--minimax); }
+.family.deepseek { color: var(--deepseek); }
+.family.kimi { color: var(--kimi); }

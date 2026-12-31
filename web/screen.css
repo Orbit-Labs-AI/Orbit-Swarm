@@ -1,0 +1,8 @@
+/* The visit to an agent's own terminal. It keeps one dark ground in every look, because programs in a terminal choose their colors for one. */
+.window.screen { width: min(1280px, calc(100vw - 48px)); max-width: none; height: min(860px, calc(100dvh - 48px)); max-height: none; padding: var(--s16); overflow: hidden; }
+.window.screen[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: var(--s12); }
+.window.screen:not(:has(> .screen-room))[open] { height: fit-content; width: min(560px, calc(100vw - 24px)); }
+.window.screen > header { justify-content: start; gap: 0 var(--s16); margin: 0; }
+.window.screen > header > p { flex: 1; min-width: 0; font-size: var(--small); }
+.window.screen > footer { justify-content: start; }
+.screen-room { min-height: 0; padding: var(--s8) 0 0 var(--s12); border-radius: var(--round); background: var(--night); color: var(--night-ink); caret-color: var(--night-ink); font-family: var(--code); overflow: hidden; }

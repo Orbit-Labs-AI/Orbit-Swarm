@@ -1,0 +1,7 @@
+{
+  "board": "context", "id": "tools", "base": "kit", "format": 1, "title": "Tools", "zh": "工具集",
+  "about": "The tools a role may use.",
+  "differs": "A server supplies tools, not permissions.",
+  "fields": {"allow":{"type":"list"},"deny":{"type":"list"},"code":{"type":"list"},"must":{"type":"flag"}},
+  "rules": {"place":"/kit/tools/{name}.json","change":"lead"}
+}

@@ -1,0 +1,28 @@
+{
+  "board": "notice",
+  "id": "news",
+  "base": "read",
+  "title": "News",
+  "zh": "阅读",
+  "about": "A report or note placed for a person to read without blocking work.",
+  "differs": "No choice buttons; clears on authenticated read or moves to summary after 14 days.",
+  "fields": {
+    "file": {
+      "type": "text"
+    }
+  },
+  "rules": {
+    "to": [
+      "order"
+    ],
+    "cause": "read:{file}",
+    "group": "news:{zone}",
+    "silence": "wait",
+    "due": "14d",
+    "keep": "no",
+    "proof": "terminal",
+    "voices": 1,
+    "climbs": false,
+    "agent": true
+  }
+}

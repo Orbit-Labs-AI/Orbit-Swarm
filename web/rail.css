@@ -1,0 +1,105 @@
+/* The rail: one height of row, one left edge for signs, one right edge for numbers, sections told apart by distance and a small word. Its colors come from the look (type.css). */
+.rail { position: relative; z-index: 1; min-height: 0; display: flex; flex-direction: column; padding: var(--s16) var(--s12) var(--s12); } /* over the place: what unfolds from the rail, and the row of places on a phone */
+.brand { display: flex; align-items: center; gap: var(--s8); min-height: 40px; margin-bottom: var(--s12); padding-inline: var(--s4) calc(var(--control) + var(--s4)); }
+.brand b { font-size: var(--large); }
+.mark[aria-hidden] { width: 38px; height: 38px; flex: none; margin-inline-start: calc(-1 * var(--s4)); background: url(mark.svg) center / contain no-repeat; }
+.rail :is(.fresh, .scope) { display: none; }
+/* Without a line that stands on every page, whatever else the rail shows. */
+.cut-off > .brief { display: none; }
+.cut-off { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s8); margin: calc(-1 * var(--s8)) 0 var(--s12); padding: var(--s4) var(--s8); border-radius: var(--round); background: color-mix(in srgb, var(--warn) 14%, transparent); font-size: var(--small); font-weight: var(--medium); }
+.find.deed { position: absolute; top: calc(var(--s16) + 2px); left: calc(var(--rail) - var(--s12)); translate: -100%; z-index: 1; }
+.find.deed kbd { margin-inline: var(--s8) var(--s8); }
+.new-request { justify-content: flex-start; gap: var(--s8); min-height: 40px; margin-bottom: var(--s12); padding: 0 var(--s12); }
+.new-request kbd { background: color-mix(in srgb, var(--ground) 22%, transparent); font-weight: var(--regular); }
+kbd { margin-inline-start: auto; padding: 0 var(--s8); border-radius: var(--s4); background: var(--press); font: inherit; font-size: var(--small); }
+.places { display: grid; gap: var(--hair); }
+.rail-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 0 var(--s8); width: 100%; min-height: 34px; padding: 0 var(--s12); border-radius: var(--round); color: var(--soft); transition: background var(--quick), color var(--quick); }
+.rail-row > :first-child { justify-self: center; }
+.rail-row > span:not(.sign, .family, .icon) { overflow: hidden; animation-name: tail; animation-timeline: scroll(self inline); white-space: nowrap; }
+.rail-row > small { text-align: end; }
+.rail-row:hover { background: var(--tint); color: var(--ink); }
+.rail-row:active { background: var(--press); }
+.rail-row:is([aria-current], [aria-pressed="true"]) { background: var(--chosen); color: var(--ink); font-weight: var(--bold); }
+.rail-row[aria-current] > .icon { color: var(--ai); }
+.rail-row > small { font-weight: var(--regular); }
+.rail-row.alert > small { min-width: 20px; padding: 0 var(--s4); border-radius: 10px; background: var(--bad); color: var(--on-bad); font-weight: var(--bold); text-align: center; }
+
+@media (min-width: 1024px) {
+  .rail > .places { flex: 1; min-height: 0; align-content: start; overflow-y: auto; scrollbar-width: thin; }
+  .rail:not(:has(.rail-card)) .scope { display: flex; align-items: center; justify-content: space-between; gap: var(--s8);
+    padding: var(--s8) var(--s12); margin-bottom: var(--s8); color: var(--soft); }
+}
+
+/* What one looks at, and how much of the allowance is used. */
+.rail-card { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); margin-block: var(--s12) var(--s4); padding: var(--s4); border-radius: 12px; background: var(--ground); box-shadow: 0 0 0 1px var(--line); }
+.rail-card > * { padding-inline: var(--s8); border-radius: var(--round); }
+.rail-now { display: flex; align-items: center; padding: 0; }
+.rail-now > .rail-time { flex: 1; min-width: 0; padding-inline: var(--s8); border-radius: var(--round); }
+.rail-card .rail-stop { display: flex; align-items: center; gap: var(--s4); width: auto; max-width: 66%; height: 32px; padding-inline: var(--s8); font-size: var(--small); font-weight: var(--medium); }
+.rail-card .rail-stop > span { min-width: 0; overflow: hidden; animation-name: tail; animation-timeline: scroll(self inline); white-space: nowrap; }
+.rail-stop:is(:hover, :focus-visible) { color: var(--bad); }
+.rail-time { display: flex; align-items: center; justify-content: space-between; gap: var(--s8); min-height: 32px; transition: background var(--quick); }
+.rail-time b { display: flex; align-items: center; gap: var(--s8); min-width: 0; overflow: hidden; animation-name: tail; animation-timeline: scroll(self inline); white-space: nowrap; }
+.rail-time small { flex: none; }
+.rail-time:hover { background: var(--tint); }
+.rail-bars { display: flex; align-items: flex-end; gap: var(--hair); height: 36px; margin-block: var(--hair) var(--s4); }
+.rail-bars i { flex: 1; height: calc(max(3px, var(--n) * 100%)); border-radius: 1.5px; background: var(--good-area); }
+.rail-bars i.none { background: var(--track); }
+.rail-sums { display: flex; justify-content: space-between; gap: var(--s8); min-height: 28px; align-items: center; font-size: var(--small); font-weight: var(--medium); white-space: nowrap; }
+.rail-sums a:hover { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.rail-allowance { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s8); min-height: 28px; }
+.rail-allowance:hover { background: var(--tint); }
+.rail-allowance i { height: 4px; border-radius: 2px; background: linear-gradient(var(--soft) 0 0) 0 / var(--share) 100% no-repeat var(--track); }
+.rail-allowance.near i { background-image: linear-gradient(var(--warn) 0 0); }
+.comforts { display: flex; gap: var(--hair); }
+
+/* What a phone keeps behind More: the places that have no room at its lower edge, the card, and what the reader sets for himself. */
+.more-places { display: none; }
+#more-places > :is(a, button) { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: var(--s12); min-height: 44px; padding: var(--s4) var(--s12); border-radius: var(--round); }
+#more-places > a:hover { background: var(--tint); }
+#more-places > a[aria-current] { color: var(--ai); }
+#more-places > button .icon { color: inherit; }
+#more-places > .rail-card { margin-block: var(--s8) 0; box-shadow: none; background: var(--tint); }
+#more-places > .rail-card :is(button, a) { display: flex; justify-content: space-between; width: auto; min-height: 32px; padding-block: 0; }
+#more-places > .rail-card .rail-sums { padding: 0 var(--s8); color: inherit; }
+#more-places > .rail-card > .rail-allowance { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; }
+
+/* Little room: the places keep their signs and names, everything else waits behind one button. */
+@media (min-width: 1024px) { .rail:has(> .rail-card) :is(.in-card, .comforts .rail-stop) { display: none; } } /* the card has it at hand */
+#more-places .rail-stop { display: none; } /* and so has the top line of a phone */
+@media (max-width: 1023px) {
+  .rail { gap: var(--s8); padding-inline: var(--s8); }
+  .brand { justify-content: center; margin: 0; padding: 0; }
+  :is(.brand b, .places small, .rail > .rail-card, .new-request > span, .new-request kbd, .scope > span) { display: none; }
+  .rail .scope { display: grid; place-items: center; min-height: 40px; border-radius: var(--round); background: var(--ground); box-shadow: 0 0 0 1px var(--line); }
+  .find.deed, .find.deed:is(:hover, :focus-visible) { position: static; translate: none; grid-template-columns: 1fr; width: 100%; }
+  .find.deed > span { display: none; }
+  .new-request { justify-content: center; margin: 0; }
+  .places .rail-row { position: relative; grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: center; gap: var(--hair); min-height: 52px; padding: 0; font-size: var(--small); }
+  .places .alert > small { display: block; position: absolute; top: 2px; left: calc(50% + 4px); }
+  .comforts { flex-direction: column; align-items: center; margin-top: auto; }
+  .cut-off { flex-direction: column; margin: 0; padding-inline: 0; }
+  .cut-off > span:not(.brief) { display: none; }
+  .cut-off > .brief { display: block; }
+}
+@media (max-width: 759px) {
+  .cut-off { display: none; } /* the bar below says it, and the top line has its sign */
+  html { scroll-padding-block-end: calc(76px + env(safe-area-inset-bottom)); } /* the row of places covers nothing that one comes to */
+  .rail { background: var(--ground); flex-flow: row; align-items: center; gap: var(--s4); padding: calc(var(--s8) + env(safe-area-inset-top)) var(--s8) 0 var(--edge); }
+  .rail .fresh { display: inline-flex; align-items: center; gap: var(--s8); }
+  .fresh:has(.live, .lost) { font-size: 0; }
+  .brand { flex: none; gap: var(--s8); min-height: 0; margin-inline-end: var(--s4); }
+  .rail :is(.find.deed, .new-request) { width: var(--control); min-width: var(--control); min-height: var(--control); padding: 0; }
+  .rail .scope { flex: 1; display: flex; align-items: center; gap: var(--s8); width: auto; min-width: 0; min-height: var(--control); padding: 0 var(--s12); font-weight: var(--bold); }
+  .rail .scope > span { display: block; min-width: 0; overflow: hidden; animation-name: tail; animation-timeline: scroll(self inline); white-space: nowrap; }
+  .scope small { display: block; overflow: hidden; animation-name: tail; animation-timeline: scroll(self inline); font-weight: var(--regular); }
+  .scope > .icon { margin-inline-start: auto; color: var(--soft); }
+  .comforts { flex-direction: row; margin: 0; }
+  .quiet.only { display: none; }
+  .places { position: fixed; z-index: 2; inset: auto 0 0; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0; padding: var(--s4) var(--hair) calc(var(--s4) + env(safe-area-inset-bottom)); background: inherit; box-shadow: 0 -1px var(--line); }
+  .places .rail-row { min-height: 50px; }
+  .places [aria-current] { background: none; color: var(--ai); }
+  .places .beyond { display: none; }
+  .places .more-places { display: grid; }
+  #more-places { inset: auto var(--s8) calc(64px + env(safe-area-inset-bottom)) auto; width: 240px; }
+}

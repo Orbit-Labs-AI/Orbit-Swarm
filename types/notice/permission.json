@@ -1,0 +1,70 @@
+{
+  "board": "notice",
+  "id": "permission",
+  "base": "allow",
+  "title": "Permission",
+  "zh": "操作许可",
+  "about": "A harness requests permission to execute one structured operation.",
+  "differs": "Scoped to exact session, local ask ID, and full operation digest; expires to refusal at permitAfter.",
+  "fields": {
+    "agent": {
+      "type": "text",
+      "must": true
+    },
+    "ask": {
+      "type": "text",
+      "must": true
+    },
+    "digest": {
+      "type": "text",
+      "must": true
+    },
+    "exact": { "type": "flag" },
+    "work": { "type": "text" },
+    "work_zh": { "type": "text" },
+    "tool": {
+      "type": "text"
+    },
+    "executable": {
+      "type": "text"
+    },
+    "argv": {
+      "type": "list"
+    },
+    "options": {
+      "type": "text"
+    },
+    "workspace": {
+      "type": "text"
+    }
+  },
+  "rules": {
+    "to": [
+      "own"
+    ],
+    "cause": "permission:{agent}:{ask}:{digest}",
+    "group": "permission:{agent}:{ask}:{digest}",
+    "silence": "no",
+    "due": "30m",
+    "keep": "alike",
+    "proof": "device",
+    "voices": 1,
+    "climbs": false,
+    "agent": false,
+    "choices": [
+      "once",
+      "session",
+      "no"
+    ],
+    "says": {
+      "en": {
+        "title": "{agent} requests permission{work}",
+        "why": "A running session is waiting for your decision on this command."
+      },
+      "zh": {
+        "title": "{agent} 请求许可{work_zh}",
+        "why": "运行中的会话正在等待您批准这项操作。"
+      }
+    }
+  }
+}

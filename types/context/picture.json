@@ -1,0 +1,7 @@
+{
+  "board": "context", "id": "picture", "base": "file", "format": 1, "title": "Picture", "zh": "图片",
+  "about": "A picture to display.",
+  "differs": "Unlike a document it never merges as text.",
+  "fields": {},
+  "rules": {"place":"/pictures/{file}"}
+}

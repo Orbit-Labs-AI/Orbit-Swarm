@@ -1,0 +1,14 @@
+{
+  "board": "message",
+  "id": "result",
+  "base": "note",
+  "title": "Result",
+  "zh": "结果",
+  "about": "What came out of a piece of work, and how one knows.",
+  "differs": "A note mentions something in passing. A result goes to whoever leads the zone and stays with the task.",
+  "rules": {
+    "to": [
+      "@here"
+    ]
+  }
+}

@@ -1,0 +1,77 @@
+name: test
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: "test-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15]
+        part: [0, 1, 2, 3]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ matrix.os == 'ubuntu-latest' && matrix.part == 0 && 0 || 1 }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26 }
+      - run: git config --global user.name test && git config --global user.email test@example.invalid
+      - if: matrix.os == 'ubuntu-latest' && matrix.part == 0
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [ -n "$BASE_SHA" ] && [ "$BASE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null && git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null; then
+            node tools/check-guard-commit.mjs "$BASE_SHA..$HEAD_SHA"
+          else
+            node tools/check-guard-commit.mjs
+          fi
+      - run: ls test/*.test.mjs | awk 'NR % 4 == ${{ matrix.part }}' | xargs node --test --test-timeout=20000 --test-force-exit
+  slow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26 }
+      - run: git config --global user.name test && git config --global user.email test@example.invalid
+      - run: node --test --test-timeout=60000 --test-force-exit test/slow/*.test.mjs
+  release:
+    name: Signed install on ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, target: linux-x64 }
+          - { os: ubuntu-24.04-arm, target: linux-arm64 }
+          - { os: macos-15, target: darwin-arm64 }
+          - { os: macos-15-intel, target: darwin-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with: { node-version: 26 }
+      - name: Build twice, verify the signed archives and run the README in an empty home
+        env:
+          SWARM_RELEASE_TARGET: ${{ matrix.target }}
+        run: node --test --test-timeout=240000 --test-name-pattern='L2 stranger|L3.1|S141' test/docs.test.mjs test/release.test.mjs test/update.test.mjs
+  public-tree:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with: { node-version: 26 }
+      - name: Check the complete history and tree before first publication
+        env:
+          SWARM_FIRST_PUBLICATION: "1"
+        run: node --test --test-timeout=30000 --test-name-pattern='L1' test/docs.test.mjs

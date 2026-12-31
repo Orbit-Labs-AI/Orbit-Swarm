@@ -1,0 +1,7 @@
+{
+  "board": "context", "id": "plugin", "base": "kit", "format": 1, "title": "Plugin", "zh": "插件",
+  "about": "A harness extension pinned to a revision.",
+  "differs": "An extension rather than a tool server.",
+  "fields": {"harness":{"type":"text"},"from":{"type":"text"},"folder":{"type":"text"},"commit":{"type":"text"},"digest":{"type":"text"}},
+  "rules": {"place":"/kit/plugin/{name}.json","change":"admin","runs":"always"}
+}

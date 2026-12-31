@@ -1,0 +1,28 @@
+{
+  "board": "task",
+  "id": "task",
+  "title": "Task",
+  "zh": "任务",
+  "about": "One result with a way to judge it.",
+  "differs": "Choose a narrower type when its way of working fits.",
+  "rules": {
+    "role": {
+      "value": "build"
+    },
+    "judge": {
+      "value": "agent"
+    },
+    "branch": {
+      "value": "no"
+    },
+    "most": {
+      "value": 3
+    },
+    "else": {
+      "value": "hold"
+    },
+    "env": {
+      "value": "clean"
+    }
+  }
+}

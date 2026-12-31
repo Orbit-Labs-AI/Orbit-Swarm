@@ -1,0 +1,15 @@
+{
+  "board": "task",
+  "id": "verify",
+  "title": "Verification",
+  "zh": "验收",
+  "base": "task",
+  "about": "Judges an existing result.",
+  "differs": "Verification returns a verdict and does not change the work.",
+  "rules": {
+    "role": {
+      "value": "verify"
+    },
+    "judge": "self"
+  }
+}

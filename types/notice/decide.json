@@ -1,0 +1,20 @@
+{
+  "board": "notice",
+  "id": "decide",
+  "abstract": true,
+  "title": "Decide",
+  "zh": "选择",
+  "about": "A person chooses a way forward or gives a fact only they know.",
+  "differs": "Unlike allow, it chooses among trade-offs rather than granting a single authority.",
+  "rules": {
+    "to": [
+      "order"
+    ],
+    "silence": "option",
+    "keep": "alike",
+    "proof": "terminal",
+    "voices": 1,
+    "climbs": false,
+    "agent": true
+  }
+}

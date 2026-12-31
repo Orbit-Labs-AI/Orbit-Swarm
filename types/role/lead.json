@@ -1,0 +1,10 @@
+{
+  "board": "role",
+  "id": "lead",
+  "title": "Lead",
+  "zh": "主管",
+  "about": "Plans across zones, settles cross-zone blockers and escalates to people.",
+  "differs": "A coordinator leads one zone. The lead answers for the whole swarm at the root.",
+  "fields": {},
+  "rules": {}
+}

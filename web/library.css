@@ -1,0 +1,51 @@
+/* The folders of the zones beside what lies in the chosen one. */
+.with-folders { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 0 var(--s32); align-items: start; }
+.folders { position: sticky; top: 64px; padding-top: var(--s8); }
+.folders ul { margin: 0 0 0 calc(-1 * var(--s12)); padding: 0; list-style: none; }
+.folders button { display: flex; align-items: center; gap: var(--s8); width: 100%; min-height: 36px; padding: 0 var(--s12) 0 calc(var(--s12) + var(--s16) * var(--deep)); border-radius: var(--round); text-align: start; }
+.folders button > span { min-width: 0; overflow: hidden; white-space: nowrap; animation-name: tail; animation-timeline: scroll(self inline); }
+.folders button > small { margin-inline-start: auto; color: var(--soft); }
+.folders button:hover { background: var(--tint); }
+.folders [aria-current] { background: var(--ai-tint); font-weight: var(--medium); }
+.folders .icon { --own: 16px; color: var(--soft); }
+.headline .warn { color: var(--warn); }
+.headline .warn[aria-pressed="true"], .headline .warn:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+.row.file > .restore { justify-self: end; margin-inline-end: calc(-1 * var(--s12)); }
+
+/* What agents are given, and what they have written down for each other: a name, what it is for, and whose it is. */
+.kit-part { display: grid; grid-template-columns: 220px minmax(0, 1fr) 200px; gap: 0 var(--s24); align-items: baseline; padding-block: var(--s8); border-top: 1px solid var(--line); }
+.stretch + :is(.kit-part, .fold) > summary, .stretch + .kit-part, .kit > .kit-part:first-child { border-top-color: transparent; }
+:is(a, summary).kit-part { transition: background var(--quick), box-shadow var(--quick); }
+:is(a, summary).kit-part:hover { border-radius: 0; background: var(--tint); box-shadow: calc(-1 * var(--bleed)) 0 var(--tint), var(--bleed) 0 var(--tint); }
+.kit-part > b { font-weight: var(--medium); overflow-wrap: anywhere; }
+.kit-part > span { color: var(--soft); }
+.kit-part > small { white-space: normal; }
+.kit-part > .own { color: var(--ink); }
+.kit-part > small > span { display: block; color: var(--soft); }
+.kit > section { margin-top: var(--s16); }
+.kit > section:first-child { margin-top: 0; }
+.kit .fold-body { max-width: 90ch; padding: var(--s8) var(--s16) var(--s24); }
+.kit-tools { display: flex; flex-wrap: wrap; gap: var(--s4) var(--s24); padding-block: var(--s4) var(--s8); }
+.kit-part.skill { grid-template-columns: 220px minmax(0, 1fr) 96px 132px 72px 132px; }
+.verdict { display: flex; align-items: baseline; gap: var(--s8); }
+/* Two shares on one scale: what it was before in gray, what it is now in color. */
+.two-shares { display: grid; gap: var(--s4); align-self: center; }
+.two-shares > i { width: var(--share); height: 4px; border-radius: 2px; background: var(--track); background: color-mix(in srgb, var(--soft) 45%, var(--ground)); }
+.two-shares > .now { background: var(--good-area); }
+@container pane (max-width: 1060px) { .kit-part.skill { grid-template-columns: 180px minmax(0, 1fr) 96px 132px; } .kit-part.skill > small:nth-of-type(n + 2) { display: none; } }
+@container pane (max-width: 759px) {
+  .kit-part, .kit-part.skill { grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--s12); }
+  .kit-part > span { grid-area: 2 / 1 / auto / -1; }
+  .kit-part.skill > .two-shares { display: none; }
+}
+
+/* Every type with what it is for and how it differs from its neighbours. */
+.types dl { display: block; margin: 0; }
+.type { display: grid; grid-template-columns: 200px minmax(0, 1fr) 96px; gap: 0 var(--s24); align-items: baseline; padding-block: var(--s8); border-top: 1px solid var(--line); }
+.stretch + dl > .type:first-child { border-top-color: transparent; }
+.type dt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s8); }
+.type dt small, .type .soft { color: var(--soft); }
+.type dd { margin: 0; }
+.type dd:last-child { font-size: var(--small); text-align: end; }
+@container pane (max-width: 759px) { .type { grid-template-columns: minmax(0, 1fr) auto; } .type dd:not(:last-child) { grid-row: 2; grid-column: 1 / -1; } }

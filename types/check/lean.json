@@ -1,0 +1,64 @@
+{
+  "board": "check",
+  "id": "lean",
+  "base": "exit",
+  "title": "Lean proof",
+  "zh": "Lean 证明",
+  "about": "Read the pinned theorem reports.",
+  "differs": "A proof can have gaps even on success.",
+  "cases": [
+    {
+      "say": "Complete proof holds",
+      "facts": {
+        "code": 0,
+        "errors": 0,
+        "sorry": 0,
+        "foreign": 0,
+        "axioms": 2,
+        "required": 2
+      },
+      "then": {
+        "holds": true,
+        "unknown": false
+      }
+    },
+    {
+      "say": "Sorry axiom fails",
+      "facts": {
+        "code": 0,
+        "errors": 0,
+        "sorry": 1,
+        "foreign": 0,
+        "axioms": 2,
+        "required": 2
+      },
+      "then": {
+        "holds": false,
+        "unknown": false
+      }
+    },
+    {
+      "say": "No required axioms is unknown",
+      "facts": {
+        "code": 0,
+        "errors": 0,
+        "sorry": 0,
+        "foreign": 0,
+        "axioms": 0,
+        "required": 0
+      },
+      "then": {
+        "unknown": true
+      }
+    }
+  ],
+  "rules": {
+    "join": true,
+    "find": {
+      "errors": "\\berror:",
+      "sorry": "declaration uses .?sorry|\\bsorryAx\\b"
+    },
+    "holds": "errors == 0 and sorry == 0 and foreign == 0 and axioms == required",
+    "unknown": "required <= 0 or axioms != required"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "board": "role",
+  "id": "auditor",
+  "base": "verify",
+  "title": "Auditor",
+  "zh": "审计员",
+  "about": "Looks through finished work of several weeks for what slipped past: rights, secrets, licences, promises that were not kept.",
+  "differs": "A tester judges one task against its conditions before it lands. An auditor judges what has landed, across tasks, and opens findings."
+}

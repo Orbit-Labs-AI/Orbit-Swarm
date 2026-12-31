@@ -1,0 +1,48 @@
+{
+  "board": "notice",
+  "id": "load",
+  "base": "allow",
+  "title": "External kit",
+  "zh": "外来配置",
+  "about": "An executable part of a kit from another person asks to run on this machine.",
+  "differs": "Approval binds strictly to the exact content digest; never standing.",
+  "fields": {
+    "digest": {
+      "type": "text",
+      "must": true
+    },
+    "name": {
+      "type": "text"
+    },
+    "from": {
+      "type": "text"
+    }
+  },
+  "rules": {
+    "to": [
+      "own"
+    ],
+    "cause": "load:{digest}",
+    "group": "load:{digest}",
+    "silence": "no",
+    "keep": "no",
+    "proof": "device",
+    "voices": 1,
+    "climbs": false,
+    "agent": false,
+    "choices": [
+      "yes",
+      "no"
+    ],
+    "says": {
+      "en": {
+        "title": "Allow external kit {name}",
+        "why": "Executable configuration from another person needs your approval for this exact version."
+      },
+      "zh": {
+        "title": "是否允许加载外来配置{name}",
+        "why": "来自他人的可执行配置需要您按当前校验值确认。"
+      }
+    }
+  }
+}

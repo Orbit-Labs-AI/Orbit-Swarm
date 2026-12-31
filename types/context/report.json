@@ -1,0 +1,7 @@
+{
+  "board": "context", "id": "report", "base": "doc", "format": 1, "title": "Report", "zh": "报告",
+  "about": "What a task achieved and how to check it.",
+  "differs": "A handover passes on unfinished work.",
+  "fields": {},
+  "rules": {"place":["/tasks/{task}/report.md","/reports/{date}-{title}.md"]}
+}

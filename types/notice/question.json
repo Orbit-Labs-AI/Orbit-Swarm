@@ -1,0 +1,30 @@
+{
+  "board": "notice",
+  "id": "question",
+  "base": "decide",
+  "title": "Question",
+  "zh": "提问",
+  "about": "An agent asks a decision, a message names a person, or a decision task becomes ready.",
+  "differs": "Ordinary questions climb through whoever leads first unless raised by a leader or vote.",
+  "fields": {
+    "about": {
+      "type": "text"
+    },
+    "title": {
+      "type": "text"
+    }
+  },
+  "rules": {
+    "to": [
+      "order"
+    ],
+    "cause": "ask:{about}:{title}",
+    "group": "question:{zone}",
+    "silence": "option",
+    "keep": "exact",
+    "proof": "terminal",
+    "voices": 1,
+    "climbs": true,
+    "agent": true
+  }
+}

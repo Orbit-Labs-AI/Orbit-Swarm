@@ -1,0 +1,97 @@
+{
+  "board": "message",
+  "id": "dialogue",
+  "base": "note",
+  "title": "Dialogue",
+  "zh": "对话",
+  "about": "Two or more talk in turns until all agree or the rounds are used up.",
+  "differs": "A question ends with the answer. Here each reply wakes the others, and the number of rounds is limited.",
+  "cases": [
+    {
+      "say": "Unfinished dialogue within rounds stays open",
+      "facts": {
+        "done": 1,
+        "people": 2,
+        "round": 2,
+        "rounds": 6,
+        "replies": [
+          {
+            "text": "next"
+          }
+        ]
+      },
+      "then": {
+        "closes": false
+      }
+    },
+    {
+      "say": "All agreeing closes as agreed",
+      "facts": {
+        "done": 2,
+        "people": 2,
+        "round": 3,
+        "rounds": 6,
+        "replies": [
+          {
+            "text": "settled"
+          }
+        ]
+      },
+      "then": {
+        "closes": true,
+        "result.agreed": true,
+        "result.text": "settled"
+      }
+    },
+    {
+      "say": "Exceeding rounds closes without agreement",
+      "facts": {
+        "done": 1,
+        "people": 2,
+        "round": 7,
+        "rounds": 6,
+        "replies": [
+          {
+            "text": "open"
+          }
+        ]
+      },
+      "then": {
+        "closes": true,
+        "result.agreed": false
+      }
+    }
+  ],
+  "fields": {
+    "rounds": {
+      "type": "number",
+      "min": 1,
+      "max": 20,
+      "value": 6
+    }
+  },
+  "rules": {
+    "sky": {
+      "tone": "ai",
+      "way": "stay"
+    },
+    "wakes": true,
+    "back": "often",
+    "remind": {
+      "value": "15m"
+    },
+    "due": {
+      "value": "4h"
+    },
+    "reply": {
+      "done": {
+        "type": "flag"
+      }
+    },
+    "closes": "done >= people or round > rounds",
+    "result": {
+      "agreed": "done >= people",
+      "text": "last(replies).text"
+    }
+  }
+}

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="{{language}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#fdfdfc">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0d1119">
+<title>Swarm</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="/w/{{version}}/mark.svg">
+<link rel="apple-touch-icon" href="/w/{{version}}/icons/mark-180.png">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="/w/{{version}}/fonts/funnel.woff2">
+<meta name="parts" content='{{parts}}'>
+<script src="/w/{{version}}/early.js"></script>
+{{styles}}
+{{preload}}
+</head>
+<body>
+<div id="app"><nav class="rail"><p class="brand"><span class="mark"></span><b>Swarm</b></p></nav><div class="pane"><noscript>The board needs JavaScript.</noscript></div></div>
+<script type="application/json" id="boot">{{boot}}</script>
+<script type="module" src="/w/{{version}}/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+{
+  "board": "context", "id": "data", "base": "file", "format": 1, "title": "Data", "zh": "数据",
+  "about": "Structured data for a program.",
+  "differs": "A document is for people to read.",
+  "fields": {},
+  "rules": {"place":"/data/{file}"}
+}

@@ -1,0 +1,12 @@
+{
+  "board": "tag",
+  "id": "flaky",
+  "base": "bug",
+  "title": "Flaky",
+  "zh": "时好时坏",
+  "about": "The same test on the same files sometimes passes and sometimes fails.",
+  "differs": "A bug fails every time with the same input. Something flaky passes when it is repeated, so fifty runs are its proof and not one.",
+  "rules": {
+    "colour": "orange"
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "board": "notice",
+  "id": "send",
+  "base": "allow",
+  "title": "Send out",
+  "zh": "对外发送",
+  "about": "Something is about to leave the swarm permanently, such as a report or a release.",
+  "differs": "Outbound effects cannot be undone once sent; never standing.",
+  "fields": {
+    "what": {
+      "type": "text",
+      "must": true
+    },
+    "target": {
+      "type": "text"
+    }
+  },
+  "rules": {
+    "to": [
+      "order"
+    ],
+    "cause": "send:{what}",
+    "group": "send:{what}",
+    "silence": "no",
+    "keep": "no",
+    "proof": "device",
+    "voices": 1,
+    "climbs": false,
+    "agent": false,
+    "choices": [
+      "yes",
+      "no"
+    ],
+    "says": {
+      "en": {
+        "title": "Confirm sending {what}",
+        "why": "This action publishes or transmits data outside the swarm."
+      },
+      "zh": {
+        "title": "请确认对外发送{what}",
+        "why": "此操作会将内容永久发送到外部，需要您的确认。"
+      }
+    }
+  }
+}

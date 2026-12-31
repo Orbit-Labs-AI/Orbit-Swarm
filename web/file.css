@@ -1,0 +1,60 @@
+/* The page of a file: its text, and beside it its parts, its versions and who goes by which of them. */
+.file-page { display: grid; gap: var(--s32); margin-top: var(--s16); }
+.file-page > * { min-width: 0; }
+.paper .prose { max-width: 90ch; }
+.file-side section + section { margin-top: var(--s32); }
+.file-side section:first-child { margin-top: 0; }
+@container page (min-width: 700px) {
+  .file-page.sided { grid-template-columns: minmax(0, 1fr) 232px; }
+  .file-side { position: sticky; top: 0; align-self: start; max-height: calc(100dvh - 170px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  .contents-fold { display: none; }
+}
+@container page (max-width: 699px) { .file-side .contents, .file-side section:has(.contents) { display: none; } .contents-fold { margin-bottom: var(--s16); } }
+.contents { padding: 0; list-style: none; }
+.contents button, .versions button { display: block; width: 100%; padding: var(--s4) var(--s8); border-radius: var(--round); text-align: start; }
+.contents button { padding-inline-start: calc(var(--s8) + var(--deep, 0) * var(--s16)); color: var(--soft); }
+.contents button:hover { color: var(--ink); }
+.contents button[aria-current] { color: var(--ink); font-weight: var(--bold); }
+:is(.contents, .versions) button:hover { background: var(--tint); }
+
+/* One version: its number, what it did, and small below whose it is. */
+.inside .versions { margin-top: var(--s4); padding: 0; list-style: none; }
+.versions li + li { margin-top: 0; }
+.versions button { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 0 var(--s8); }
+.versions small { grid-column: 2; color: var(--soft); white-space: normal; }
+.versions [aria-current] { background: var(--ai-tint); }
+.versions [aria-current] > b { color: var(--ai); }
+.versions .waits > b, .versions .waits small { color: var(--warn); }
+.versions .declined > :is(b, span) { color: var(--soft); }
+.readers.crew li { grid-template-columns: minmax(0, 1fr) auto; }
+.readers .warn, .facts-line .warn { color: var(--warn); }
+.facts-line > :not(.sign) { margin-inline-start: var(--s12); }
+
+/* What one looks at when it isn't the text in force, with the ways on from it. */
+.look-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s16); padding: var(--s4) var(--s12) var(--s4) var(--s16); border-radius: var(--round); background: var(--ai-tint); }
+.look-line > .deeds { margin-inline-start: auto; }
+/* Two wordings of one place, side by side as long as there is room; what differs is marked in both. */
+.clash { margin-block: var(--s12) var(--s24); }
+.clash-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s8); margin-top: var(--s12); }
+.clash-foot small { flex: 1; color: var(--soft); text-align: end; }
+.clash-foot.join { padding-top: var(--s12); border-top: 1px solid var(--line); }
+.clash-foot .button[aria-pressed="true"] { background: var(--ai-tint); color: var(--ai); }
+.clash-own { display: grid; justify-items: start; gap: var(--s8); margin-top: var(--s12); }
+.clash-own textarea { width: 100%; padding: var(--s12) var(--s16); border: 1px solid var(--line); border-radius: var(--round); background: var(--ground); font: inherit; resize: vertical; }
+.hunk + .hunk { margin-top: var(--s24); }
+.clash-sides { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); border-radius: var(--round); }
+.clash-sides > div { min-width: 0; padding: var(--s12) var(--s16); }
+.clash-sides > div + div { border-inline-start: 1px solid var(--line); }
+.clash-head { display: flex; flex-wrap: wrap; gap: 0 var(--s8); margin-bottom: var(--s4); }
+.clash-head small { color: var(--soft); white-space: normal; }
+.clash mark, .change mark { padding-inline: var(--hair); border-radius: 3px; background: var(--ai-tint); color: inherit; }
+@container page (max-width: 519px) { .clash-sides { grid-template-columns: 1fr; } .clash-sides > div + div { border-inline-start: 0; border-top: 1px solid var(--line); } }
+.change { border-block: 1px solid var(--line); }
+.change p { display: grid; grid-template-columns: 24px minmax(0, 1fr); margin: 0; padding: var(--hair) var(--s8); }
+.change i { color: var(--soft); }
+.change .gone { background: color-mix(in srgb, var(--bad) 7%, transparent); }
+.change .gone mark { background: color-mix(in srgb, var(--bad) 20%, transparent); }
+.change .came { background: color-mix(in srgb, var(--good) 13%, transparent); }
+.change .came mark { background: color-mix(in srgb, var(--good) 36%, transparent); }
+.change .gone i { color: var(--bad); }
+.change .came i { color: var(--good-text); }

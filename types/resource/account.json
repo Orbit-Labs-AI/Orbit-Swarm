@@ -1,0 +1,27 @@
+{
+  "board": "resource",
+  "id": "account",
+  "title": "Account",
+  "zh": "账户",
+  "about": "Concurrent calls and the consumption of one provider account.",
+  "differs": "Concurrent calls and the consumption of one provider account.",
+  "rules": {
+    "amounts": [
+      {
+        "name": "jobs",
+        "unit": "jobs",
+        "returned": true
+      },
+      {
+        "name": "tokens",
+        "unit": "tokens",
+        "returned": false
+      },
+      {
+        "name": "dollars",
+        "unit": "dollars",
+        "returned": false
+      }
+    ]
+  }
+}

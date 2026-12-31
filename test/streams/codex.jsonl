@@ -1,0 +1,18 @@
+{"id":1,"result":{"userAgent":"orbit-swarm/0.180.0"}}
+{"id":101,"result":{"thread":{"id":"thread"},"model":"small"}}
+{"method":"turn/started","params":{"turn":{"id":"t","status":"inProgress"}}}
+{"method":"item/completed","params":{"item":{"type":"userMessage","content":[{"type":"text","text":"[#1] hello"}]}}}
+{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"Starting."}}}
+{"method":"item/started","params":{"item":{"type":"commandExecution","id":"run","command":"touch file","status":"inProgress","durationMs":null}}}
+{"method":"item/commandExecution/requestApproval","id":0,"params":{"command":"touch file"}}
+{"method":"serverRequest/resolved","params":{"requestId":0}}
+{"method":"thread/tokenUsage/updated","params":{"tokenUsage":{"total":{"inputTokens":12,"cachedInputTokens":9,"cacheWriteInputTokens":0,"outputTokens":4,"totalTokens":16},"last":{"inputTokens":12,"cachedInputTokens":9,"cacheWriteInputTokens":0,"outputTokens":4,"totalTokens":16},"modelContextWindow":20000}}}
+{"method":"account/rateLimits/updated","params":{"rateLimits":{"primary":{"usedPercent":50,"windowDurationMins":10080,"resetsAt":1000000}}}}
+{"method":"item/completed","params":{"item":{"type":"commandExecution","id":"run","command":"touch file","status":"completed","durationMs":null}}}
+{"method":"item/completed","params":{"item":{"type":"userMessage","content":[{"type":"text","text":"[#2] hello"}]}}}
+{"method":"thread/tokenUsage/updated","params":{"tokenUsage":{"total":{"inputTokens":24,"cachedInputTokens":18,"cacheWriteInputTokens":0,"outputTokens":8,"totalTokens":32},"last":{"inputTokens":12,"cachedInputTokens":9,"cacheWriteInputTokens":0,"outputTokens":4,"totalTokens":16},"modelContextWindow":20000}}}
+{"method":"account/rateLimits/updated","params":{"rateLimits":{"primary":{"usedPercent":50,"windowDurationMins":10080,"resetsAt":1000000}}}}
+{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"Done."}}}
+{"method":"thread/tokenUsage/updated","params":{"tokenUsage":{"total":{"inputTokens":36,"cachedInputTokens":27,"cacheWriteInputTokens":0,"outputTokens":12,"totalTokens":48},"last":{"inputTokens":12,"cachedInputTokens":9,"cacheWriteInputTokens":0,"outputTokens":4,"totalTokens":16},"modelContextWindow":20000}}}
+{"method":"account/rateLimits/updated","params":{"rateLimits":{"primary":{"usedPercent":50,"windowDurationMins":10080,"resetsAt":1000000}}}}
+{"method":"turn/completed","params":{"turn":{"id":"t","status":"completed","error":null}}}

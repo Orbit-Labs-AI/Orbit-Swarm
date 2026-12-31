@@ -1,0 +1,195 @@
+import { scheduler } from "node:timers/promises";
+
+const DAY = 86400000;
+const retention = {
+  "hub.started": "year", "hub.fault": "year", "hub.disk": "year", "hub.clock": "month",
+  "hub.away": "month", "hub.heavy": "month", "hub.loop": "year", "extension.rests": "year",
+  "extension.back": "year", "log.short": "year", "content.missing": "year",
+};
+
+export const limits = {
+  keepEvents: { value: 400, say: "days to keep annual events" },
+  keepDetails: { value: 30, say: "days to keep diagnostics and monthly events" },
+  logMost: { value: 8, say: "gigabytes for the event log" },
+};
+
+export function upgraded(hub, event) {
+  const alias = hub.aliases?.get(event.kind);
+  return alias ? { ...event, kind: alias.kind, data: alias.data(event.data) } : event;
+}
+
+export function eventScope(chapter) {
+  const line = "CASE WHEN event.origin IS NULL THEN event.seq ELSE event.ledgerSeq END";
+  return {
+    where: [`${chapter == null ? "NOT " : ""}EXISTS (SELECT 1 FROM span s
+      WHERE ${chapter == null ? "" : "s.chapter=? AND "}s.zone IN (coalesce(event.zone,''),event.ref)
+      AND s.origin=coalesce(event.origin,'') AND s.after<${line} AND s.last>=${line})`],
+    values: chapter == null ? [] : [chapter]
+  };
+}
+
+export function history(hub, { after, before, refs, zone, kinds, by, level, trace, chapter, limit = 1000 }) {
+  if (kinds && hub.aliases?.size) {
+    const names = new Set(kinds);
+    for (const [old, alias] of hub.aliases) if (names.has(alias.kind)) names.add(old);
+    kinds = [...names];
+  }
+  const { where, values } = eventScope(chapter);
+  function add(clause, value) {
+    if (value == null) return;
+    where.push(clause);
+    values.push(value);
+  }
+  add("seq>?", after);
+  add("seq<?", before);
+  add("ref IN (SELECT value FROM json_each(?))", refs && JSON.stringify(refs));
+  add("kind IN (SELECT value FROM json_each(?))", kinds && JSON.stringify(kinds));
+  add("zone=?", zone);
+  add("by=?", by);
+  add("level>=?", level);
+  add("trace=?", trace);
+  const sql = "WHERE " + where.join(" AND ") + " ORDER BY seq LIMIT ?";
+  const events = hub.history(sql, ...values, Math.max(0, Math.min(1000, Math.trunc(limit))));
+  return { events, complete: hub.complete };
+}
+
+export function cut(hub, chapter, zones, numbers) {
+  const db = hub.store;
+  hub.commit(() => {
+    if (zones == null) return db.run("DELETE FROM span WHERE chapter=?", chapter);
+    for (const zone of zones) for (const [origin, last] of Object.entries(numbers)) {
+      if (!Number.isSafeInteger(last) || last < 0) throw Error("a cut needs ledger positions");
+      const key = [chapter, zone ?? "", origin];
+      const known = db.value("SELECT last FROM span WHERE chapter=? AND zone=? AND origin=?", ...key);
+      if (known === last) continue;
+      if (known != null) throw Error("a chapter already has a different cut");
+      const after = db.value("SELECT max(last) FROM span WHERE zone=? AND origin=?", zone ?? "", origin) ?? 0;
+      if (last < after) throw Error("a chapter cannot move a ledger backwards");
+      db.run("INSERT INTO span(chapter,zone,origin,after,last) VALUES (?,?,?,?,?)", ...key, after, last);
+    }
+  });
+}
+
+// Each boundary comes from a consumer, never the head allocator or the thinning cursor.
+function safeThrough(h) {
+  const db = h.store;
+  const positions = db.value("SELECT min(seq) FROM reader WHERE name='on' OR name GLOB 'follow *' OR name GLOB 'replay *'");
+  const stuck = db.value("SELECT min(CAST(what AS INTEGER))-1 FROM stuck WHERE step LIKE '% on %'");
+  const rest = db.value("SELECT min(since)-1 FROM rest");
+  return Math.min(...[h.seq, positions, stuck, rest].filter(n => n != null));
+}
+
+const permanent = /^(access|member|grant|vote|decision)\.|\.(decided|erased)$/;
+const evidence = new Set(["guard.held", "guard.set", "guard.recalled", "hub.key", "hub.corrupt", "hub.rest",
+  "task.settled", "task.done", "notice.settled", "policy.changed", "board.restored"]);
+
+const isOpenTrouble = row => Boolean(row && row.solved == null && row.state !== "solved" && row.state !== "left");
+
+function pinned(h, row) {
+  if (row.held || row.kind === "notice.settled") return true;
+  const { trouble } = h.tables;
+  if (trouble) {
+    const open = trouble.columns.includes("state") ? "solved IS NULL AND (state IS NULL OR state NOT IN ('solved','left'))" : "solved IS NULL";
+    if (row.trouble != null && isOpenTrouble(trouble.get(row.trouble))) return true;
+    if (trouble.columns.includes("log")) {
+      const seq = h.ledger && trouble.columns.includes("hub") ? (row.sourceSeq ?? row.seq) : row.seq;
+      const hubFilter = h.ledger && trouble.columns.includes("hub") ? "hub=? AND " : "";
+      const hubArgs = h.ledger && trouble.columns.includes("hub") ? [row.origin ?? h.ledger.id] : [];
+      const logMatch = trouble.columns.includes("opened") ? "(log=? OR opened=?)" : "log=?";
+      const logArgs = trouble.columns.includes("opened") ? [seq, seq] : [seq];
+      if (trouble.first(`WHERE ${open} AND ${hubFilter}${logMatch}`, ...hubArgs, ...logArgs)) return true;
+    }
+  }
+  if (!row.ref || !h.modules.watch) return false;
+  if (h.store.value(`SELECT 1 FROM job j JOIN answer a ON a.body=CAST(j.id AS TEXT)
+    WHERE j.ref=? AND a.state='begun' LIMIT 1`, row.ref)) return true;
+  if (!trouble) return false;
+  const open = trouble.columns.includes("state") ? "solved IS NULL AND (state IS NULL OR state NOT IN ('solved','left'))" : "solved IS NULL";
+  if (trouble.columns.includes("thing") && trouble.first(`WHERE ${open} AND thing=?`, row.ref)) return true;
+  const [type, id] = row.ref.split("/");
+  return (type === "task" || type === "session") && trouble.columns.includes(type) && trouble.first(`WHERE ${open} AND ${type}=?`, id);
+}
+
+// One ordered packet covers all four horizons. A permanent row may still shed unpinned diagnostics.
+function packet(h, now, end, days) {
+  const db = h.store, zones = new Map(), drop = [], clear = [];
+  const pos = db.value("SELECT seq FROM reader WHERE name='thin events'") ?? 0;
+  const safe = Math.min(end, safeThrough(h));
+  if (pos >= safe) return false;
+  const rows = db.each(`SELECT seq,at,kind,zone,ref,held,trouble,origin,sourceSeq,detail IS NOT NULL AS evidence FROM event
+    WHERE seq>? AND seq<=? ORDER BY seq LIMIT 3000`, pos, safe);
+  let seq = pos, seen = 0;
+  for (const e of rows) {
+    seq = e.seq;
+    seen++;
+    if (e.at >= now - DAY) continue;
+    const kind = h.aliases.get(e.kind)?.kind ?? e.kind;
+    const keep = h.kinds.get(kind)?.keep ?? retention[kind];
+    if (!zones.has(e.zone)) {
+      const defaults = { events: days.year, details: days.month };
+      const rule = e.zone && h.modules.zone ? h.modules.zone.retentionOf(h, e.zone, defaults) : defaults;
+      const duration = rule.events ?? Infinity;
+      zones.set(e.zone, {
+        year: duration, month: rule.events === null ? Infinity : Math.min(days.month, duration),
+        day: rule.events === null ? Infinity : Math.min(2, duration),
+        detail: rule.details ?? Infinity
+      });
+    }
+    const span = zones.get(e.zone);
+    const expired = Object.hasOwn(span, keep) && e.at < now - span[keep] * DAY &&
+      !permanent.test(kind) && !evidence.has(kind);
+    if (!expired && !(e.evidence && e.at < now - span.detail * DAY)) continue;
+    if (pinned(h, e)) continue;
+    (expired ? drop : clear).push(seq);
+    if (drop.length + clear.length === 200) break;
+  }
+  const done = seq >= safe || seen < 3000 && drop.length + clear.length < 200;
+  h.commit(() => {
+    if (clear.length) db.run("UPDATE event SET detail=NULL WHERE seq IN (SELECT value FROM json_each(?))", JSON.stringify(clear));
+    if (drop.length) {
+      db.run("DELETE FROM event WHERE seq IN (SELECT value FROM json_each(?))", JSON.stringify(drop));
+      db.run(`INSERT INTO reader(name,seq,at) VALUES('gap',?,?)
+        ON CONFLICT(name) DO UPDATE SET seq=max(seq,excluded.seq),at=excluded.at`, drop.at(-1), now);
+    }
+    db.run("INSERT OR REPLACE INTO reader(name,seq,at) VALUES ('thin events',?,?)", done ? 0 : seq, now);
+  });
+  return !done;
+}
+
+export async function thin(h) {
+  const db = h.store, now = h.now(), end = h.seq;
+  const month = h.setting("keepDetails"), configured = h.setting("keepEvents");
+  const year = Math.min(configured, db.value("SELECT made FROM reader WHERE name='thin budget'") ?? configured);
+  while (!h.closing && !h.rest && packet(h, now, end, { month, year })) await scheduler.yield();
+  if (h.closing || h.rest) return;
+  for (const [sql, older] of [
+    [`DELETE FROM answer WHERE (device,caller,key) IN (SELECT device,caller,key FROM answer
+      WHERE state IN ('done','failed','issued','returned') AND at<? LIMIT 200)`, now - 7 * DAY],
+    ["DELETE FROM job WHERE id IN (SELECT id FROM job WHERE state='failed' AND began<? LIMIT 200)", now - 30 * DAY],
+  ]) {
+    while (db.run(sql, older).changes === 200) {
+      await scheduler.yield();
+      if (h.closing || h.rest) return;
+    }
+  }
+  const budget = h.setting("logMost") * 1024 ** 3;
+  if ((db.value("PRAGMA page_count") - db.value("PRAGMA freelist_count")) * db.value("PRAGMA page_size") <= budget) return;
+  let bytes = 0, seq = 0;
+  while (seq < end && bytes <= budget) {
+    const part = db.get(`SELECT max(seq) AS last,sum(32 + octet_length(kind) + coalesce(octet_length(text),0)
+      + coalesce(octet_length(data),0) + coalesce(octet_length(detail),0)) AS bytes
+      FROM (SELECT seq,kind,text,data,detail FROM event WHERE seq>? AND seq<=? ORDER BY seq LIMIT 3000)`, seq, end);
+    if (!part.last) break;
+    bytes += part.bytes;
+    seq = part.last;
+    await scheduler.yield();
+    if (h.closing || h.rest) return;
+  }
+  if (bytes <= budget) return;
+  const days = Math.max(90, Math.floor(year * .9));
+  if (days >= year) return h.emit("hub.disk", { level: 2, data: { bytes, budget } });
+  h.commit(() => {
+    db.run("INSERT OR REPLACE INTO reader(name,seq,made,at) VALUES ('thin budget',0,?,?)", days, now);
+    h.emit("log.short", { level: 1, data: { days } });
+  });
+}

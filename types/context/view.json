@@ -1,0 +1,7 @@
+{
+  "board": "context", "id": "view", "base": "data", "format": 1, "title": "View", "zh": "视图",
+  "about": "A saved question over entries the reader may see.",
+  "differs": "Results follow permissions, not those of the author.",
+  "fields": {"from":{"type":"list","must":true},"type":{"type":"list"},"where":{"type":"text"}},
+  "rules": {"place":"/views/{title}.json","lasts":true}
+}

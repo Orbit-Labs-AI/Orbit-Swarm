@@ -1,0 +1,10 @@
+{
+  "board": "role",
+  "id": "fix",
+  "title": "Fixer",
+  "zh": "修复者",
+  "about": "Diagnoses reported faults, reproduces them with failing tests and fixes the root cause.",
+  "differs": "A builder delivers planned features. A fixer starts from a concrete defect and regression test.",
+  "fields": {},
+  "rules": {}
+}

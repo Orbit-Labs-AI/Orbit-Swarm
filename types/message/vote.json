@@ -1,0 +1,62 @@
+{
+  "board": "message",
+  "id": "vote",
+  "base": "question",
+  "title": "Vote",
+  "zh": "投票",
+  "about": "Several readers choose one of the options, and the hub counts.",
+  "differs": "A question ends with its first answer. A vote ends when as many as needed have voted, or when its time is up. If everybody is to vote, it ends as soon as the missing votes can't change the outcome.",
+  "cases": [
+    {
+      "say": "A tie at the required count stays open",
+      "facts": { "need": 2, "readers": 3, "replies": [{ "choice": "a" }, { "choice": "b" }] },
+      "then": { "closes": false }
+    },
+    {
+      "say": "A tie closes when everyone has voted",
+      "facts": { "need": 2, "readers": 2, "replies": [{ "choice": "a" }, { "choice": "b" }] },
+      "then": { "closes": true }
+    },
+    {
+      "say": "A lead bigger than the remaining vote cannot change",
+      "facts": { "need": 3, "readers": 3, "replies": [{ "choice": "a" }, { "choice": "a" }] },
+      "then": { "closes": true }
+    }
+  ],
+  "fields": {
+    "options": {
+      "type": "list",
+      "min": 2,
+      "max": 9,
+      "must": true,
+      "about": "what can be chosen"
+    },
+    "need": {
+      "value": "all"
+    }
+  },
+  "rules": {
+    "sky": {
+      "tone": "warn",
+      "way": "return"
+    },
+    "anyone": false,
+    "due": {
+      "value": "30m"
+    },
+    "tells": "all",
+    "reply": {
+      "choice": {
+        "type": "one",
+        "of": "options",
+        "must": true
+      }
+    },
+    "closes": "(count(replies) >= need and margin(replies.choice) > 0) or count(replies) >= readers or (need == readers and margin(replies.choice) > readers - count(replies))",
+    "result": {
+      "choice": "top(replies.choice)",
+      "votes": "tally(replies.choice)",
+      "valid": "margin(replies.choice) > 0 and (count(replies) >= need or (need == readers and margin(replies.choice) > readers - count(replies)))"
+    }
+  }
+}

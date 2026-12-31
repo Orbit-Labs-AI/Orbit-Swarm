@@ -1,0 +1,8 @@
+{
+  "board": "tag",
+  "id": "security",
+  "title": "Security",
+  "zh": "安全",
+  "about": "Protects against unauthorized access, changes or disruption.",
+  "differs": "Evidence is restricted to those working on it."
+}

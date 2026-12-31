@@ -1,0 +1,38 @@
+{
+  "board": "notice",
+  "id": "plan",
+  "base": "decide",
+  "title": "Plan confirmation",
+  "zh": "计划确认",
+  "about": "A planner has questions or proposed marks on points, or an order asked to inspect the plan.",
+  "differs": "Cannot be settled below a person; agreeing binds only the displayed point revisions.",
+  "fields": {
+    "request": {
+      "type": "text",
+      "must": true
+    }
+  },
+  "rules": {
+    "to": [
+      "order"
+    ],
+    "cause": "plan:{request}",
+    "group": "plan:{request}",
+    "silence": "wait",
+    "keep": "no",
+    "proof": "terminal",
+    "voices": 1,
+    "climbs": false,
+    "agent": false,
+    "says": {
+      "en": {
+        "title": "Confirm plan for {request}",
+        "why": "Review the planner's questions and proposed marks before work begins."
+      },
+      "zh": {
+        "title": "请确认{request}的计划",
+        "why": "请查看规划员的疑问和条目标记后再继续。"
+      }
+    }
+  }
+}

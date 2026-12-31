@@ -1,0 +1,18 @@
+{
+  "board": "task",
+  "id": "fix",
+  "title": "Fix",
+  "zh": "修复",
+  "base": "build",
+  "about": "Repairs an existing fault.",
+  "differs": "A fix demonstrates the fault before correcting it.",
+  "rules": {
+    "role": {
+      "value": "fix"
+    },
+    "most": 3,
+    "done": [
+      "regression: The check fails before the fix and passes after it."
+    ]
+  }
+}

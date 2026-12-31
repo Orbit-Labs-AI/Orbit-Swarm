@@ -1,0 +1,20 @@
+{
+  "board": "notice",
+  "id": "review",
+  "abstract": true,
+  "title": "Review",
+  "zh": "验收",
+  "about": "A person accepts completed work or sends specific points back.",
+  "differs": "Only raised when a request finishes; silence always waits and never self-accepts.",
+  "rules": {
+    "to": [
+      "order"
+    ],
+    "silence": "wait",
+    "keep": "no",
+    "proof": "terminal",
+    "voices": 1,
+    "climbs": false,
+    "agent": false
+  }
+}

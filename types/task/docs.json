@@ -1,0 +1,17 @@
+{
+  "board": "task",
+  "id": "docs",
+  "title": "Documentation",
+  "zh": "文档",
+  "base": "task",
+  "about": "Explains an existing feature.",
+  "differs": "Design describes something that does not yet exist.",
+  "rules": {
+    "role": {
+      "value": "docs"
+    },
+    "branch": {
+      "value": "yes"
+    }
+  }
+}

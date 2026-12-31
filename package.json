@@ -1,0 +1,34 @@
+{
+  "name": "orbit-swarm",
+  "version": "0.1.0",
+  "description": "Lets Claude Code, Codex, Pi and other coding agents work on one project together: tasks, messages, checks and merges, on your own computer.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Orbit Labs",
+  "homepage": "https://github.com/Orbit-Labs-AI/Orbit-Swarm",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Orbit-Labs-AI/Orbit-Swarm.git"
+  },
+  "bugs": "https://github.com/Orbit-Labs-AI/Orbit-Swarm/issues",
+  "keywords": [
+    "agents",
+    "swarm",
+    "coding-agent",
+    "claude-code",
+    "codex",
+    "pi",
+    "mcp",
+    "orchestration"
+  ],
+  "engines": {
+    "node": ">=26"
+  },
+  "exports": { "./client": "./surface/client.mjs" },
+  "bin": {
+    "swarm": "bin/swarm"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}

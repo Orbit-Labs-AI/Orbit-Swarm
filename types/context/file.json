@@ -1,0 +1,7 @@
+{
+  "board": "context", "id": "file", "format": 1, "title": "File", "zh": "文件",
+  "about": "A file of any format.",
+  "differs": "Use a specific type when one fits.",
+  "fields": {},
+  "rules": {"place":"/files/{file}","change":"work"}
+}

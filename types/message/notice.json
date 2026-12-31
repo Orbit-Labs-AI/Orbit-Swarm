@@ -1,0 +1,12 @@
+{
+  "board": "message",
+  "id": "notice",
+  "base": "note",
+  "title": "Notice",
+  "zh": "通知",
+  "about": "The hub reports something that concerns the reader's work.",
+  "differs": "Only the hub sends it, so nobody answers it.",
+  "rules": {
+    "may": "hub"
+  }
+}

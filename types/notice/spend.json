@@ -1,0 +1,49 @@
+{
+  "board": "notice",
+  "id": "spend",
+  "base": "allow",
+  "title": "Budget limit",
+  "zh": "追加预算",
+  "about": "A task or request has exhausted its budget.",
+  "differs": "Approves additional spend, accepts current work, or stops the task; never standing.",
+  "fields": {
+    "task": {
+      "type": "text",
+      "must": true
+    },
+    "spent": {
+      "type": "number"
+    },
+    "estimate": {
+      "type": "number"
+    }
+  },
+  "rules": {
+    "to": [
+      "order"
+    ],
+    "cause": "spend:{task}",
+    "group": "spend:{task}",
+    "silence": "no",
+    "keep": "no",
+    "proof": "device",
+    "voices": 1,
+    "climbs": false,
+    "agent": false,
+    "choices": [
+      "more",
+      "enough",
+      "stop"
+    ],
+    "says": {
+      "en": {
+        "title": "Budget reached on {task}",
+        "why": "Work paused because the allotted budget was used up."
+      },
+      "zh": {
+        "title": "{task}已达预算上限",
+        "why": "预算已用完，工作已暂停等待您决定是否追加。"
+      }
+    }
+  }
+}

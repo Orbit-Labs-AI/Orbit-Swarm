@@ -1,0 +1,10 @@
+{
+  "board": "env",
+  "id": "container",
+  "base": "clean",
+  "title": "Isolated image",
+  "zh": "隔离镜像",
+  "about": "Run a clean checkout inside a container.",
+  "differs": "Requires a pinned image digest.",
+  "rules": {}
+}

@@ -1,0 +1,56 @@
+/* The zones as the tree that they are: who coordinates each, who works there, how far it is. */
+.zones tbody th { padding-inline-start: calc(var(--s16) * var(--deep)); }
+.zones th a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.zones th .icon { --own: 16px; margin-inline-start: var(--s4); color: var(--soft); }
+.zones .person { font-weight: var(--regular); }
+.shapes { display: inline-flex; align-items: center; gap: var(--s8); }
+/* What one can do with a zone stands at the end of its row, for whoever has come to it. */
+.zones .act { width: 184px; min-width: 184px; } /* as wide as with the longer name, so that nothing moves when one unfolds */
+.zones .act .deeds { margin-inline-end: 0; } /* past the edge it would make the table scroll sideways */
+@media (hover: hover) { .zones tr:not(:hover, :focus-within) .act .deeds { opacity: 0; } }
+.came li { display: grid; grid-template-columns: 116px minmax(0, 1fr); align-items: baseline; gap: var(--s12); padding-block: var(--s8); border-top: 1px solid var(--line); }
+.came ul { max-width: 760px; }
+
+/* What somebody may do in a zone: five bars, the name below them, and where it comes from. A cell that can be changed lights up as a whole. */
+.right { display: grid; gap: var(--hair); justify-items: start; min-width: 92px; padding: var(--s4) var(--s8); margin-inline-start: calc(-1 * var(--s8)); border-radius: var(--round); font-size: var(--small); font-weight: var(--regular); }
+.right.none { color: var(--soft); }
+button.right:hover, button.right[aria-expanded="true"] { background: var(--tint); }
+.right-bars { display: inline-flex; gap: var(--s4); height: 8px; align-items: center; }
+.right-bars i { width: 14px; height: 4px; border-radius: 2px; background: var(--track); }
+.right-bars i.on { background: var(--ai); }
+.right-in { display: inline-flex; align-items: center; gap: var(--s8); margin-inline-end: var(--s24); }
+.person-head { min-width: 24px; min-height: 28px; font-weight: inherit; }
+.person-head:hover, .person-head[aria-pressed="true"] { color: var(--ai); text-decoration: underline; text-underline-offset: 4px; }
+.whom { display: grid; gap: var(--hair); padding: var(--s8) var(--s12) var(--s12); }
+.menu .whom small { text-align: start; color: var(--soft); }
+.menu.told button:disabled { opacity: .45; cursor: default; background: none; }
+.member-rows > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 var(--s12); padding-block: var(--s8); border-bottom: 1px solid var(--line); }
+.member-rows > li > :is(b, small) { min-width: 0; white-space: normal; }
+.member-rows > li > :is(button, form) { grid-column: 2; grid-row: 1 / span 2; }
+.member-rows > li > button { background: none; font-weight: var(--regular); }
+.member-rows > li > button:hover { background: var(--tint); }
+.member-rows form { display: flex; gap: var(--s8); }
+.member-rows input { width: 104px; min-height: var(--control); padding: 0 var(--s12); border: 1px solid var(--line); border-radius: var(--round); background: var(--ground); }
+.invite-choices { display: flex; flex-wrap: wrap; gap: var(--s16); }
+.invited { display: grid; gap: var(--s16); padding: var(--s24); }
+#invite code { display: block; margin-top: var(--s8); padding: var(--s12); border-radius: var(--round); background: var(--track); overflow-wrap: anywhere; user-select: all; }
+
+/* On a phone each row stands for itself: its name, and below that what the table says in columns, each with its heading before it. */
+@media (max-width: 759px) {
+  .stacked :is(table, tbody) { display: block; }
+  .stacked thead { display: none; }
+  .stacked tr { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4) var(--s16); padding-block: var(--s12); border-bottom: 1px solid var(--line); }
+  .stacked :is(th, td), .stacked :is(th, td):last-child { width: auto; height: auto; padding-block: 0; padding-inline-end: 0; border: 0; }
+  .stacked tbody th { flex: 1 1 100%; white-space: normal; }
+  .stacked td { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s8); min-height: 24px; white-space: normal; }
+  .stacked td[data-of]::before { content: attr(data-of); color: var(--soft); font-size: var(--small); }
+  .stacked td:has(> :is(.right.none, .shapes:empty)) { display: none; }
+  .stacked .right { display: inline-flex; align-items: center; gap: var(--s8); min-width: 0; padding: 0; margin: 0; }
+  .stacked .right-in { width: 100%; margin: 0; }
+  .stacked tr:has(> .act) > th { flex: 1 1 calc(100% - 124px); }
+  .stacked td.act { order: -1; } .stacked th { order: -2; } /* what one can do with it stands beside its name */
+  .halves .group { flex-wrap: wrap; } /* two buttons beside a name have no room in one line */
+  .member-rows > li:has(> form) { grid-template-columns: minmax(0, 1fr); }
+  .member-rows > li > form { grid-column: auto; grid-row: auto; margin-top: var(--s8); }
+  .member-rows form input { flex: 1; min-height: 44px; }
+}

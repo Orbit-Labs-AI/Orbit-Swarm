@@ -1,0 +1,11 @@
+{
+  "board": "env",
+  "id": "here",
+  "title": "This folder",
+  "zh": "当前目录",
+  "about": "Use the caller’s own folder for a local look.",
+  "differs": "No isolation or proof credit.",
+  "rules": {
+    "net": "all"
+  }
+}

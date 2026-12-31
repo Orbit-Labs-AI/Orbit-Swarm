@@ -1,0 +1,7 @@
+{
+  "board": "context", "id": "rubric", "base": "doc", "format": 1, "title": "Rubric", "zh": "评分标准",
+  "about": "Conditions for judging a task.",
+  "differs": "A verdict applies these conditions.",
+  "fields": {},
+  "rules": {"place":"/rubrics/{title}.md","lasts":true}
+}

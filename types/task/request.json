@@ -1,0 +1,14 @@
+{
+  "board": "task",
+  "id": "request",
+  "title": "Request",
+  "zh": "需求",
+  "base": "module",
+  "about": "Records a person's request and its numbered points.",
+  "differs": "A request starts with a person's words rather than a planned subtask.",
+  "rules": {
+    "branch": {
+      "value": "no"
+    }
+  }
+}

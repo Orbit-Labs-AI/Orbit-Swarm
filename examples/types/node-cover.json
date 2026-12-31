@@ -1,0 +1,61 @@
+{
+  "board": "check",
+  "id": "node-cover",
+  "base": "tests",
+  "title": "Coverage by Node",
+  "zh": "Node 自带覆盖率",
+  "about": "The tests pass, and they run at least four of five lines, as the table says that Node prints itself.",
+  "differs": "cover reads an lcov file that some tool has to write. This reads the output, so nothing has to be written or found.",
+  "rules": {
+    "find": {
+      "lines": "all files\\s*\\|\\s*([\\d.]+)",
+      "branches": "all files\\s*\\|[^|]*\\|\\s*([\\d.]+)"
+    },
+    "holds": "lines >= 80"
+  },
+  "line": [
+    "lines",
+    "branches"
+  ],
+  "cases": [
+    {
+      "say": "enough lines",
+      "output": "ℹ all files | 83.33 | 66.67 | 100.00 |",
+      "facts": {
+        "code": 0,
+        "failed": 0,
+        "passed": 12,
+        "total": 12
+      },
+      "then": {
+        "holds": true
+      }
+    },
+    {
+      "say": "too few lines",
+      "output": "ℹ all files | 61.20 | 40.00 | 55.00 |",
+      "facts": {
+        "code": 0,
+        "failed": 0,
+        "passed": 12,
+        "total": 12
+      },
+      "then": {
+        "holds": false
+      }
+    },
+    {
+      "say": "no table in the output proves nothing",
+      "output": "# pass 12",
+      "facts": {
+        "code": 0,
+        "failed": 0,
+        "passed": 12,
+        "total": 12
+      },
+      "then": {
+        "holds": "?"
+      }
+    }
+  ]
+}

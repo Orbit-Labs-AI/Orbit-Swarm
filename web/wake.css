@@ -1,0 +1,22 @@
+/* How it came about, as threads through time. The page gives each wake its place and size; what is written stands over the canvas as text. */
+.wake { position: relative; min-width: 0; }
+.wake .cloth { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.wake.band { height: 100%; min-height: 48px; }
+.wake.band::after { content: ""; position: absolute; inset: auto 8px 22px; height: 3px; border-block: 1px solid color-mix(in srgb, var(--soft) 45%, transparent); background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--soft) 60%, transparent) 0 var(--field), transparent var(--field) calc(2 * var(--field))) calc(var(--first) - 8px) 0; pointer-events: none; }
+.wake.band .hours { position: absolute; inset: auto 0 0; height: 20px; color: var(--soft); font-size: var(--small); }
+.wake.band .hours span { position: absolute; translate: -50% 0; white-space: nowrap; }
+.wake.band .hours .day { color: var(--ink); }
+/* What one has chosen lies on the scale with its life: gray while it rested, blue at work, golden in the test. */
+.wake.band .life i { position: absolute; bottom: 21px; height: 5px; border-radius: 2.5px; background: var(--soft); pointer-events: none; animation: coming .25s ease-out; }
+.wake.band:has(.life i)::after { opacity: .45; }
+.wake.band .life .works { background: var(--ai); }
+.wake.band .life .tested { background: linear-gradient(90deg, var(--ai), var(--gold)); }
+.wake.band .life .asks { background: var(--warn); }
+.wake.band .life .stands { background: var(--bad); }
+.wake.band .life .done { bottom: 19px; height: 9px; border-radius: 50%; background: var(--good-area); translate: -50% 0; box-shadow: 0 0 0 2px var(--ground); }
+.wake.band .stops i { position: absolute; bottom: 19px; width: 9px; height: 9px; border-radius: 50%; background: var(--gold); translate: -50% 0; box-shadow: 0 0 0 2px var(--ground); pointer-events: none; }
+.wake.band .stops .passed { opacity: .45; }
+.wake.band .hand { position: absolute; inset: 0 auto 22px -.75px; width: 1.5px; background: var(--ink); pointer-events: none; }
+.wake.band .hand::after { content: ""; position: absolute; left: 50%; bottom: 0; width: 10px; height: 10px; border-radius: 50%; background: inherit; translate: -50% 50%; }
+.wake.band input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; touch-action: pan-y; }
+.wake.band:has(input:focus-visible) { outline: 2px solid var(--ai); outline-offset: -2px; border-radius: var(--s4); }

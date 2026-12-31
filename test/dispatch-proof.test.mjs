@@ -1,0 +1,450 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { kernel, testOffers, person } from "./kernel.mjs";
+import { local } from "../core/rights.mjs";
+import { account, dispatch } from "../modules/dispatch.mjs";
+import { report, rest, wake, reserve, release } from "../modules/resource.mjs";
+import { openZone } from "../modules/zone.mjs";
+import { addTask, load, handIn, move } from "../modules/task.mjs";
+
+const look = { cores: 10, cpu: 0, memory: 32, free: 26, disk: 100, totalDisk: 160 };
+
+test("P5 a board without a verifier ends the proof with a reason and a next step", t => {
+  const h = kernel(t);
+  openZone(h, "core", {}, "user");
+  h.setTo("dispatch", true);
+  const id = h.modules.check.startProof(h, {
+    subject: { kind: "entry", place: "core:/plan.md", version: 1, digest: "abc" },
+    kind: "real", zone: "core", person: "user", by: "user", sheet: h.modules.check.sheet(h, ["clear: Steps are clear"])
+  });
+  const row = h.tables.proof.get(id);
+  assert.equal(row.state, "undecided");
+  assert.deepEqual(row.lacked, ["clear"]);
+  assert.ok(row.ended && !h.live.waitingProofs.has(id));
+  const words = h.reads.get("proof").words(h.read("proof", { what: "P" + id }));
+  assert.match(words, /verifier.*harness.*--again/i);
+});
+
+test("P5 recovery ignores a superseded task proof and requests a different family first", t => {
+  const h = kernel(t);
+  openZone(h, "core");
+  person(h, "writer", { family: "deepseek", model: "deepseek" });
+  const task = addTask(h, { zone: "core", title: "Recovered work", owner: "writer", state: "verify", class: "plain" }, "user");
+  const base = { about: "task/T" + task.number, kind: "real", zone: "core", person: "user", by: "writer",
+    sheet: h.modules.check.sheet(h, ["clear: Steps are clear"]) };
+  const open = version => h.modules.check.startProof(h, { ...base, subject: { kind: "entry", place: "core:/plan.md", version, digest: "v" + version } });
+  const old = open(1), current = open(2);
+  h.tables.task.set(task.id, { proof: "sheet", spec: { ...task.spec, proof: current } });
+  delete h.live.waitingProofs;
+  h.modules.dispatch.start(h);
+  assert.equal(h.tables.proof.get(old).state, "void");
+  assert.deepEqual([...h.live.waitingProofs.keys()], [current]);
+  assert.deepEqual(h.live.waitingProofs.get(current).data.apart, ["deepseek"]);
+});
+
+test("P5 a completed task's orphan proof cannot block fresh dispatch", async t => {
+  const h = kernel(t);
+  await testOffers(h, look);
+  openZone(h, "core");
+  const task = addTask(h, { title: "Old work", zone: "core", state: "verify" }, "user");
+  const proof = h.modules.check.startProof(h, { about: "task/T" + task.number, kind: "real", zone: "core", person: "user",
+    by: "writer", subject: { kind: "entry", place: "core:/old.md", version: 1 }, sheet: h.modules.check.sheet(h, ["clear: Clear"]) });
+  h.tables.task.set(task.id, { state: "done" });
+  const fresh = addTask(h, { title: "New work", zone: "core", state: "ready", priority: 2 }, "user");
+  h.after = () => {};
+  h.setTo("dispatch", true);
+  dispatch(h);
+  assert.equal(h.tables.proof.get(proof).state, "void");
+  assert.equal(h.live.waitingProofs.size, 0);
+  assert.equal(h.tables.task.get(fresh.id).state, "doing");
+});
+
+test("P5 an unserved member proof cannot wait forever or use the owner's account", async t => {
+  const h = kernel(t);
+  await testOffers(h, look);
+  openZone(h, "core", {}, "user");
+  h.tables.person.add({ id: "alice", at: 1, salt: "a" });
+  h.tables.granted.add({ person: "alice", zone: "core", level: 3, at: 1, by: "user" });
+  h.setTo("dispatch", true);
+  const id = h.modules.check.startProof(h, { subject: { kind: "entry", place: "core:/plan.md", version: 1, digest: "abc" },
+    kind: "real", zone: "core", person: "alice", by: "alice", sheet: h.modules.check.sheet(h, ["clear: Steps are clear"]) });
+  const proof = h.tables.proof.get(id);
+  assert.equal(proof.state, "undecided");
+  assert.equal(proof.facts.missingJudge, "harness");
+  assert.equal(h.tables.lease.count("what='verify'"), 0);
+});
+
+test("C6 a proof need gets a verifier of an eligible family exactly once", async t => {
+  const hub = kernel(t);
+  await testOffers(hub, look);
+  openZone(hub, "core", {}, "user");
+  hub.setTo("dispatch", true);
+  hub.after = () => {};
+  const { sheet, startProof } = hub.modules.check;
+  const request = { subject: { kind: "entry", place: "core:/plan.md", version: 2, digest: "abc" },
+    kind: "real", zone: "core", person: "user", by: "author", epoch: [1, 2], level: "hard",
+    authorFamilies: ["claude"], sheet: sheet(hub, ["clear: Steps are clear"]) };
+  const proof = startProof(hub, request);
+  hub.modules.check.decide(hub, proof);
+  const { asked } = hub.tables.proof.get(proof);
+  assert.equal(asked.length, 1);
+  assert.notEqual(asked[0].family, "claude");
+  assert.equal(hub.tables.session.get(asked[0].agent).role, "verify");
+  assert.equal(hub.tables.lease.count("session=? AND state='held'", asked[0].agent), 1);
+  hub.setTo("dispatch", false);
+  const hidden = startProof(hub, { ...request, private: true, round: 2 });
+  hub.setTo("dispatch", true);
+  hub.emit("proof.needed", { ref: "proof/" + hidden, by: "user", zone: null,
+    data: { proof: hidden, zone: "core", private: true, person: "user", names: ["clear"], kind: "agent",
+      apart: ["claude"], exclude: ["author"] } });
+  assert.equal(hub.tables.proof.get(hidden).asked.length, 1);
+  assert.equal(hub.tables.session.get(hub.tables.proof.get(hidden).asked[0].agent).zone, "core");
+});
+
+test("P2 rest returns account jobs but retains memory, waking rechecks competing work", async t => {
+  const hub = kernel(t);
+  await report(hub, look, [{ id: "here/seat", kind: "account", have: { jobs: 1 } }]);
+  const need = { person: "user", what: "work", account: "seat", memory: 6, cores: 1 };
+  const a = reserve(hub, need);
+  assert.ok(a.held);
+  assert.ok(rest(hub, a.id));
+  assert.equal(hub.tables.lease.get(a.id).takes.here.memory, 6);
+  const b = reserve(hub, need);
+  assert.ok(b.held);
+  assert.equal(wake(hub, a.id), false);
+  await release(hub, b.id, { clean: true });
+  assert.equal(wake(hub, a.id), true);
+  assert.equal(reserve(hub, need).held, undefined);
+});
+
+test("C6 a proof about a task number reserves the raw task id; choice and leases respect the caller", async t => {
+  const hub = kernel(t);
+  await testOffers(hub, look);
+  hub.setTo("dispatch", true);
+  hub.after = () => {};
+  const task = addTask(hub, { id: "small", title: "small", zone: "core", state: "verify", proof: "sheet",
+    class: "open", model: "astra" }, "user");
+  const { sheet, startProof } = hub.modules.check;
+  const proof = startProof(hub, { subject: { kind: "entry", place: "core:/note.md", version: 1, digest: "abc" },
+    kind: "real", zone: "core", person: "user", by: "author", epoch: [1,3], about: "task/T" + task.number,
+    authorFamilies: ["claude"], sheet: sheet(hub, ["clear: Steps are clear"]) });
+  const lease = hub.tables.lease.first("WHERE state='held'");
+  assert.equal(lease.task, task.id);
+  assert.equal(hub.tables.proof.get(proof).asked[0].agent, lease.session);
+  assert.equal(hub.read("leases", { task: task.id }).rows[0].id, lease.id);
+  assert.equal(hub.read("leases", {}, { owner: false }).rows.length, 0);
+  const detail = hub.read("choice", { id: task.id });
+  assert.ok(detail.offers.some(o => o.model === "astra" && o.hours > 0));
+  assert.throws(() => hub.read("choice", { id: task.id }, { owner: false }), /no such task/);
+});
+
+test("C6 one pinned proof, its invitation and the lease all refer to the same assigned task epoch", async t => {
+  const h = kernel(t);
+  await testOffers(h, look);
+  const writer = person(h, "maker");
+  h.tx(() => load(h, "# Work\n## core: Core\n### read: Read\nwhy: scope\ndone: clear: Reader can undo the last change", local));
+  move(h, "read", "doing", "hub", { owner: writer.name });
+  h.setTo("dispatch", true);
+  h.after = () => {};
+  h.tx(() => handIn(h, "read", writer.name, { note: "Read this result" }));
+  const task = h.tables.task.get("read");
+  const proof = h.tables.proof.get(task.spec.proof);
+  assert.equal(task.proof, "sheet");
+  assert.equal(proof.asked.length, 1);
+  const seat = h.tables.lease.first("WHERE task='read' AND what='verify'");
+  assert.equal(task.verifier, seat.session);
+  assert.deepEqual(task.given.verify, seat.epoch);
+  assert.deepEqual(proof.asked[0].epoch, seat.epoch);
+  assert.equal(proof.asked[0].agent, task.verifier);
+});
+
+test("S10 a task, its request and the person's allowance intersect in the same lease transaction", async t => {
+  const h = kernel(t);
+  h.setTo("dayBudget", "$6");
+  await report(h, look);
+  addTask(h, { id: "scope", title: "Scope", zone: "core", kind: "request", state: "doing", spec: { limits: { budget: { cost: 5 } } } }, "user");
+  addTask(h, { id: "leaf", title: "Leaf", zone: "core", parent: "scope", state: "ready", spec: { limits: { budget: { cost: 4 } } } }, "user");
+  const claim = { what: "work", person: "user", zone: "core", task: "leaf", expected: { dollars: .8 } };
+  const grants = Array.from({ length: 4 }, () => reserve(h, claim));
+  assert.equal(grants.filter(r => r.held).length, 3);
+  assert.ok(Math.abs(h.modules.task.budget(h, "leaf").limits[0].reserved.cost - 3.6) < 1e-7);
+  const first = grants[0];
+  const update = { id: first.id, seq: 1, epoch: first.epoch, used: { dollars: 1 } };
+  assert.ok(h.modules.resource.renew(h, update).stop);
+  assert.ok(h.modules.resource.renew(h, update).stop);
+  for (const level of h.modules.task.budget(h, "leaf").limits) {
+    assert.equal(level.spent.cost, 1);
+    assert.ok(level.reserved.cost + level.spent.cost <= 4);
+  }
+});
+
+test("C6 a blocked proof is assigned exactly once when a place returns, including a restart", async t => {
+  const h = kernel(t);
+  await testOffers(h, look);
+  openZone(h, "core", {}, "user");
+  h.setTo("dispatch", true);
+  h.setTo("most", 0);
+  h.after = () => {};
+  const { sheet, startProof } = h.modules.check;
+  const proof = startProof(h, { subject: { kind: "entry", place: "core:/note.md", version: 3, digest: "abc" },
+    kind: "real", zone: "core", person: "user", by: "maker", epoch: [1,3], sheet: sheet(h, ["clear: Steps are clear"]) });
+  assert.equal(h.tables.proof.get(proof).asked.length, 0);
+  h.setTo("most", 2);
+  dispatch(h);
+  dispatch(h);
+  assert.equal(h.tables.proof.get(proof).asked.length, 1);
+  h.setTo("most", 0);
+  const other = startProof(h, { subject: { kind: "entry", place: "core:/second.md", version: 2, digest: "def" },
+    kind: "real", zone: "core", person: "user", by: "maker", epoch: [1,4], sheet: sheet(h, ["small: Small patch"]) });
+  delete h.live.waitingProofs;
+  h.setTo("most", 2);
+  await h.modules.dispatch.start(h);
+  dispatch(h);
+  assert.equal(h.tables.proof.get(other).asked.length, 1);
+  assert.equal(h.tables.lease.count("what='verify' AND ended IS NULL"), 2);
+});
+
+test("J2 C6 a verified non-catalogue offer supplies a planner, author and independent verifier without another account", async t => {
+  const hub = kernel(t);
+  hub.live.play = true;
+  assert.equal(account(hub, "astra"), undefined, "a model in the catalogue is not a verified installation");
+  hub.tables.harness.put({ id: "play", use: 1, version: "1", state: "good", good: { version: "1" },
+    accounts: ["play"], models: [{ id: "play", family: "play" }] });
+  await report(hub, look);
+  hub.setTo("dispatch", true);
+  hub.after = () => {};
+  assert.equal(account(hub, "play"), "play/play");
+  assert.equal(account(hub, "astra"), undefined);
+  const plan = addTask(hub, { id: "request", title: "Plan", kind: "request", zone: "core", state: "ready" }, "user");
+  assert.equal(hub.read("choice", { id: plan.id }).offers[0].model, "play");
+  dispatch(hub);
+  const planner = hub.tables.session.get(hub.tables.task.get(plan.id).owner);
+  assert.equal(planner.harness, "play");
+  assert.equal(planner.role, "plan");
+  const task = addTask(hub, { id: "piece", title: "Implement", zone: "core" }, "user");
+  dispatch(hub);
+  const writer = hub.tables.session.get(hub.tables.task.get(task.id).owner);
+  assert.equal(writer.model, "play");
+  move(hub, task.id, "verify", writer.name, { proof: "sheet" });
+  const { sheet, startProof } = hub.modules.check;
+  const proof = startProof(hub, { subject: { kind: "entry", place: "core:/note.md", version: 3, digest: "abc" },
+    kind: "real", zone: "core", person: "user", by: writer.name, epoch: [1,3], level: "open",
+    about: "task/T" + task.number, authorFamilies: ["play"], sheet: sheet(hub, ["clear: Steps are clear"]) });
+  const [invite] = hub.tables.proof.get(proof).asked;
+  assert.notEqual(invite.agent, writer.name);
+  assert.equal(invite.family, "play");
+  assert.equal(invite.sameFamily, true);
+  assert.equal(hub.tables.session.get(invite.agent).harness, "play");
+});
+
+test("S10 an unpriced urgent child cannot starve a compatible task outside its request", async t => {
+  const h = kernel(t);
+  await testOffers(h);
+  h.after = () => {};
+  addTask(h, { id: "request", title: "Budget cap", kind: "request", state: "doing", zone: "core",
+    spec: { limits: { budget: { cost: 5 } } } }, "user");
+  addTask(h, { id: "urgent", title: "Unknown charge", parent: "request", priority: 0, state: "ready", zone: "core" }, "user");
+  addTask(h, { id: "possible", title: "Other work", priority: 2, state: "ready", zone: "core" }, "user");
+  h.setTo("dispatch", true);
+  dispatch(h);
+  assert.equal(h.tables.task.get("possible").state, "doing");
+  assert.equal(h.tables.task.get("urgent").lacks, "budget");
+  assert.equal(h.tables.lease.count("task='urgent'"), 0);
+});
+
+test("J1 a harness with the resource service can acquire the same lease contract as runs", async t => {
+  const h = kernel(t);
+  await testOffers(h);
+  const claim = await h.modules.resource.claim(h, { what: "work", person: "user", account: "openai-1" });
+  assert.equal(h.tables.lease.get(claim.lease).takes["here/openai-1"].jobs, 1);
+  await claim.release({ clean: true });
+  assert.equal(h.tables.lease.count("ended IS NULL"), 0);
+});
+
+test("S10 a returned task renews only its current author's lease and fences the old sequence", async t => {
+  const h = kernel(t);
+  await testOffers(h);
+  h.after = () => {};
+  const author = person(h, "writer", { origin: "hub", state: "working", person: "user", task: "piece" });
+  const task = addTask(h, { id: "piece", title: "Piece", owner: author.name, zone: "core",
+    state: "verify", epoch: [1,2], given: { work: [1,1], verify: [1,2] } }, "user");
+  const grant = reserve(h, { what: "work", person: "user", session: author.name, task: task.id, epoch: [1,1] });
+  const tester = reserve(h, { what: "verify", person: "user", session: "tester", task: task.id, epoch: [1,2] });
+  const request = { id: grant.id, seq: 1, epoch: [1,1], used: {} };
+  assert.deepEqual(h.modules.resource.renew(h, request).allot, {});
+  move(h, task.id, "doing", "hub", { epoch: [1,3], given: { work: [1,3] } });
+  assert.deepEqual(h.tables.lease.get(grant.id).epoch, [1,3]);
+  assert.deepEqual(h.tables.lease.get(tester.id).epoch, [1,2]);
+  assert.ok(h.modules.resource.renew(h, request).stop);
+  assert.deepEqual(h.modules.resource.renew(h, { ...request, epoch: [1,3] }).allot, {});
+});
+
+test("S10 repair follows the work slot; a missing slot fences fresh and repeated renewals", async t => {
+  const h = kernel(t);
+  await report(h, look);
+  const task = addTask(h, { id: "piece", title: "Piece", zone: "core", owner: "author", state: "verify",
+    epoch: [1,2], given: { work: [1,1], verify: [1,2] } }, "user");
+  const lease = (what, session, epoch) => reserve(h, { what, session, epoch, person: "user", task: task.id });
+  const renew = ({ id, epoch }, seq = 1) => h.modules.resource.renew(h, { id, epoch, seq, used: {} });
+  const verify = lease("verify", "tester", [1,2]);
+  const repair = lease("repair", "fixer", [1,1]);
+  assert.deepEqual(renew(repair).allot, {});
+  move(h, task.id, "doing", "hub", { epoch: [1,3], given: { work: [1,3] } });
+  assert.equal(renew(verify).stop, "inactive lease");
+  assert.equal(renew(repair).stop, "inactive lease");
+  assert.equal(renew(repair, 2).stop, "inactive lease");
+  const work = lease("work", "author", [1,3]);
+  assert.deepEqual(renew(work).allot, {});
+  move(h, task.id, "done", "hub");
+  assert.equal(renew(work, 2).stop, "inactive lease");
+});
+
+test("S10 a blocked day names the missing price and rebooking wakes dispatch", async t => {
+  const h = kernel(t);
+  await testOffers(h, look);
+  h.setTo("dayBudget", "$3");
+  openZone(h, "core");
+  h.modules.usage.book(h, { name: "prior", model: "example-new", person: "user", zone: "core" },
+    [{ at: h.now(), input: 5, output: 1, write: 0, read: 0 }]);
+  const task = addTask(h, { title: "Waiting", zone: "core", state: "ready" }, "user");
+  h.setTo("dispatch", true);
+  dispatch(h);
+  assert.match(h.tables.task.get(task.id).waits, /swarm price set example-new/);
+  assert.match(h.read("choice", { id: task.id }).waits.say, /swarm price set example-new/);
+  h.later("dispatch");
+  await h.do("price.set", { words: ["example-new"], options: { input: "1", read: "0", write: "0", output: "2", since: "2026-01-01" } });
+  assert.ok(h.dueAt("dispatch"));
+});
+
+test("configured model prices admit tasks under dayBudget without inline harness prices", async t => {
+  const h = kernel(t);
+  await report(h, look);
+  h.setTo("dayBudget", "$3");
+  h.tables.harness.put({ id: "codex", use: 1, version: "1", state: "good", good: { version: "1" },
+    accounts: ["codex"], models: [{ id: "gpt-5.6-luna" }] });
+  await h.do("price.set", { words: ["gpt-5.6-luna"], options: { input: "0.25", read: "0.025", write: "0", output: "2", since: "2026-01-01" } });
+  h.after = () => {};
+  addTask(h, { id: "priced", title: "Priced task", zone: "core", state: "ready" }, "user");
+  h.setTo("dispatch", true);
+  dispatch(h);
+  assert.equal(h.tables.task.get("priced").state, "doing");
+  assert.equal(h.tables.task.get("priced").lacks, null);
+});
+
+test("P5 a transient budget reservation queues a verifier until the sibling releases it", async t => {
+  const h = kernel(t);
+  await report(h, look);
+  openZone(h, "core", {}, "user");
+  h.tables.harness.put({ id: "codex", use: 1, version: "1", state: "good", good: { version: "1" },
+    accounts: ["codex"], models: [{ id: "gpt-5.6-luna" }] });
+  h.setTo("dayBudget", "$1");
+  await h.do("price.set", { words: ["gpt-5.6-luna"], options: { input: "0.25", read: "0.025", write: "0", output: "2", since: "2026-01-01" } });
+  h.setTo("dispatch", true);
+  h.after = () => {};
+  const busy = reserve(h, { what: "agent", person: "user", zone: "core", paid: true,
+    expected: { dollars: .95, hours: 1, tokens: 1000 }, turn: { dollars: .05 }, queue: false });
+  assert.equal(busy.allot.dollars, .95);
+  const id = h.modules.check.startProof(h, { subject: { kind: "entry", place: "core:/plan.md", version: 1, digest: "abc" },
+    kind: "real", zone: "core", person: "user", by: "user", sheet: h.modules.check.sheet(h, ["clear: Steps are clear"]) });
+  assert.equal(h.tables.proof.get(id).state, "asking");
+  assert.ok(h.live.waitingProofs.has(id));
+  await release(h, busy.id, { clean: true });
+  dispatch(h);
+  assert.equal(h.tables.proof.get(id).asked.length, 1);
+});
+
+test("proof verification respects prefer rules and configured prices under dayBudget", async t => {
+  const h = kernel(t);
+  await report(h, look);
+  openZone(h, "core", {}, "user");
+  h.setTo("dayBudget", "$3");
+  h.tables.harness.put({ id: "codex", use: 1, version: "1", state: "good", good: { version: "1" },
+    accounts: ["codex"], models: [{ id: "gpt-6.2-astra" }, { id: "gpt-5.6-luna" }] });
+  await h.do("price.set", { words: ["gpt-5.6-luna"], options: { input: "0.25", read: "0.025", write: "0", output: "2", since: "2026-01-01" } });
+  await h.do("prefer.add", { words: ["priority >= 0"], options: { only: "gpt-5.6-luna", why: "cheap" } });
+  h.setTo("dispatch", true);
+  h.after = () => {};
+  const { sheet, startProof } = h.modules.check;
+  const proof = startProof(h, { subject: { kind: "entry", place: "core:/note.md", version: 1, digest: "abc" },
+    kind: "real", zone: "core", person: "user", by: "maker", epoch: [1, 1], authorFamilies: ["deepseek"],
+    sheet: sheet(h, ["clear: Steps are clear"]) });
+  dispatch(h);
+  const [invite] = h.tables.proof.get(proof).asked;
+  assert.ok(invite);
+  assert.equal(h.tables.session.get(invite.agent).model, "gpt-5.6-luna");
+});
+
+test("S5-01 unpriced cross-zone Play usage, unpriced offers, and dayBudget $0 raise one notice per cause and settle when fixed", async t => {
+  const h = kernel(t);
+  await report(h, look);
+  openZone(h, "ledger", {}, "user");
+  h.live.play = true;
+  h.tables.harness.put({ id: "play", use: 1, version: "1", state: "good", good: { version: "1" },
+    accounts: ["play"], models: [{ id: "play", family: "play" }, { id: "play-review", family: "play-review" }] });
+  h.after = () => {};
+  // 1) Cross-zone trial booked capitalized "Play" with zone=""
+  h.modules.usage.book(h, { name: "trial-1", model: "Play", person: "user", zone: "" },
+    [{ id: "tr1", at: h.now(), input: 10, output: 6, read: 0, write: 0 }]);
+  h.setTo("dayBudget", "$20");
+  const t1 = addTask(h, { id: "t1", title: "First", zone: "ledger", state: "ready" }, "user");
+  const t2 = addTask(h, { id: "t2", title: "Second", zone: "ledger", state: "ready" }, "user");
+  h.setTo("dispatch", true);
+  dispatch(h);
+  assert.match(h.tables.task.get(t1.id).waits, /swarm price set Play/);
+  assert.equal(h.read("choice", { id: t1.id }).waits.say, h.tables.task.get(t1.id).waits);
+  const openPrice = h.tables.notice.all("WHERE state='open' AND source LIKE 'dispatch:price:%'");
+  assert.equal(openPrice.length, 1, "one notice for both tasks blocked by unpriced Play");
+  assert.equal(openPrice[0].about.length, 2);
+  // Setting lowercase "play" rebooks "Play" turns and settles the notice
+  await h.do("price.set", { words: ["play"], options: { input: "1", read: "0.1", write: "1", output: "2", since: "2026-01-01" } });
+  dispatch(h);
+  assert.equal(h.tables.notice.count("state='open' AND source LIKE 'dispatch:price:%'"), 0);
+  assert.equal(h.tables.task.get(t1.id).state, "doing");
+
+  // 2) dayBudget "$0" pauses remaining work with one notice, never silently
+  h.setTo("dayBudget", "$0");
+  const t3 = addTask(h, { id: "t3", title: "Third", zone: "ledger", state: "ready" }, "user");
+  dispatch(h);
+  assert.match(h.tables.task.get(t2.id).waits, /day's budget is \$0.*swarm set dayBudget/);
+  assert.equal(h.read("choice", { id: t2.id }).waits.say, h.tables.task.get(t2.id).waits);
+  assert.equal(h.tables.notice.count("state='open' AND source='dispatch:day:user'"), 1);
+  h.setTo("dayBudget", "$20");
+  dispatch(h);
+  assert.equal(h.tables.notice.count("state='open' AND source='dispatch:day:user'"), 0);
+
+  // 3) dayBudget "$20" with no earlier usage and unpriced model reports missing price, not exhausted day
+  const h2 = kernel(t);
+  await report(h2, look);
+  openZone(h2, "ledger", {}, "user");
+  h2.live.play = true;
+  h2.tables.harness.put({ id: "play", use: 1, version: "1", state: "good", good: { version: "1" },
+    accounts: ["play"], models: [{ id: "play", family: "play" }] });
+  h2.setTo("dayBudget", "$20");
+  const tu = addTask(h2, { id: "tu", title: "Unpriced model", zone: "ledger", state: "ready" }, "user");
+  h2.setTo("dispatch", true);
+  dispatch(h2);
+  assert.equal(h2.tables.task.get(tu.id).lacks, "price");
+  assert.match(h2.tables.task.get(tu.id).waits, /No price is recorded for play.*swarm price set play/);
+  assert.equal(h2.tables.notice.count("state='open' AND source LIKE 'dispatch:price:%'"), 1);
+
+  // 4) Member private task notice stays isolated from owner, other members, and guests
+  const h3 = kernel(t);
+  await report(h3, look);
+  openZone(h3, "ledger", {}, "user");
+  h3.tables.person.add({ id: "alice", title: "Alice", state: "open", at: 1, by: "user", salt: "s1" });
+  h3.tables.person.add({ id: "bob", title: "Bob", state: "open", at: 1, by: "user", salt: "s2" });
+  h3.tables.granted.add({ person: "alice", zone: "ledger", level: 3, by: "user", at: 1 });
+  h3.tables.granted.add({ person: "bob", zone: "ledger", level: 3, by: "user", at: 1 });
+  h3.tables.resource.put({ id: "alice.mac", kind: "machine", node: "alice.mac", person: "alice", state: "ready",
+    have: { cores: 4, memory: 16, disk: 50 }, free: { cores: 4, memory: 16, disk: 50 }, has: ["git"], most: {}, load: { each: { memory: [1, 0], cores: [0.5, 0] }, others: { cores: 0, memory: 0 } }, n: 1, seen: h3.now() });
+  h3.live.remoteHarnesses = new Map([["alice.mac", [{ id: "codex", version: "1", state: "good", good: { version: "1" }, use: 1,
+    machine: "alice.mac", person: "alice", accounts: ["openai"], models: [{ id: "gpt-5.6-luna" }] }]]]);
+  await h3.do("price.set", { words: ["gpt-5.6-luna"], options: { input: "1", read: "0", write: "0", output: "2", since: "2026-01-01" } });
+  h3.setTo("dayBudget", "$0");
+  addTask(h3, { id: "priv", title: "Secret Alice work", zone: "ledger", person: "alice", private: 1, state: "ready" }, "alice");
+  h3.setTo("dispatch", true);
+  dispatch(h3);
+  const privNotices = h3.tables.notice.all("WHERE state='open' AND source LIKE 'dispatch:day:alice:priv:%'");
+  assert.equal(privNotices.length, 1);
+  assert.deepEqual(privNotices[0].to, ["alice"]);
+});

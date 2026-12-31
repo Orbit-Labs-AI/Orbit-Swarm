@@ -1,0 +1,81 @@
+{
+  "board": "message",
+  "id": "question",
+  "base": "note",
+  "title": "Question",
+  "zh": "提问",
+  "about": "The sender can't go on well without an answer.",
+  "differs": "It wakes its readers and stays open until enough of them have answered.",
+  "cases": [
+    {
+      "say": "No replies yet stays open",
+      "facts": {
+        "need": 1,
+        "replies": []
+      },
+      "then": {
+        "closes": false
+      }
+    },
+    {
+      "say": "Enough replies close with the last text",
+      "facts": {
+        "need": 1,
+        "replies": [
+          {
+            "text": "done"
+          }
+        ]
+      },
+      "then": {
+        "closes": true,
+        "result.text": "done"
+      }
+    }
+  ],
+  "fields": {
+    "options": {
+      "type": "list",
+      "min": 2,
+      "max": 9,
+      "about": "proposed choices, each as key|label|tradeoff"
+    },
+    "need": {
+      "type": "count",
+      "value": 1,
+      "about": "how many answers close it"
+    },
+    "recommend": {
+      "type": "text",
+      "about": "key of a proposed choice"
+    },
+    "because": {
+      "type": "text",
+      "max": 140,
+      "about": "why the sender recommends that choice"
+    },
+    "propose": {
+      "type": "text",
+      "about": "suggested answer to a free-text question"
+    }
+  },
+  "rules": {
+    "sky": {
+      "tone": "warn",
+      "way": "each"
+    },
+    "wakes": true,
+    "back": "once",
+    "anyone": true,
+    "remind": {
+      "value": "15m"
+    },
+    "due": {
+      "value": "1d"
+    },
+    "closes": "count(replies) >= need",
+    "result": {
+      "text": "last(replies).text"
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "board": "resource",
+  "id": "thing",
+  "title": "Counted resource",
+  "zh": "计数资源",
+  "about": "A limited number of concurrent users of a shared item.",
+  "differs": "A limited number of concurrent users of a shared item.",
+  "rules": {
+    "amounts": [
+      {
+        "name": "jobs",
+        "unit": "jobs",
+        "returned": true
+      }
+    ]
+  }
+}

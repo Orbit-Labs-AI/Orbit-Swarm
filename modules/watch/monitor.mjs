@@ -1,0 +1,157 @@
+import { execFile } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { promisify } from "node:util";
+import { fileURLToPath } from "node:url";
+import { checkpoint } from "../../core/far.mjs";
+import { machineName, stateDirOf } from "../../core/move.mjs";
+import { DB, ROOT } from "../../core/paths.mjs";
+import { DAY_MS, HOUR_MS, classifyDiskLevel, classifyWalState, decideMemoryAction,
+  evaluateProbeResult, forecastDiskFull } from "../../core/watch-policy.mjs";
+
+const GB = 2 ** 30, MB = 2 ** 20;
+const size = file => fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0;
+const round = (number, places) => Number(number.toFixed(places));
+export const dbFileOf = hub => hub.store.file === ":memory:" ? DB : hub.store.file;
+
+export function cacheOf(hub) {
+  return hub.live.watch ??= {
+    startedAt: hub.now(), samples: [], disk: { freeGb: null, stateGb: 0, full: null },
+    database: { mb: 0, walMb: 0, checkedAt: null, check: "ok" },
+    backup: { lastAt: null, tried: false, second: null, encrypted: false, secondLastAt: null, secondError: null },
+    public: { at: null, seenAt: null, ok: null, certDays: null, keyDays: null },
+    clock: { jumpMs: 0 }, loop: { lagP99Ms: 0, slowSteps: 0 }
+  };
+}
+
+export function emit(hub, kind, data, fields = {}) {
+  return hub.emit(kind, { ref: "machine/" + machineName(hub), by: "hub", zone: null, data, ...fields });
+}
+
+export async function checkDisk(hub, options = {}) {
+  const { now = hub.now(), stateDir = stateDirOf(hub), marks = hub.setting("diskMarks") } = options;
+  let { freeBytes, stateBytes } = options;
+  if (freeBytes == null) {
+    const stat = fs.statfsSync(fs.existsSync(stateDir) ? stateDir : ROOT);
+    freeBytes = stat.bavail * stat.bsize;
+  }
+  const db = dbFileOf(hub);
+  stateBytes ??= size(db) + size(db + "-wal") + size(db + "-shm");
+  const freeGb = round(freeBytes / GB, 2), stateGb = round(stateBytes / GB, 3);
+  const c = cacheOf(hub), samples = options.samples ?? c.samples;
+  if (!options.samples && (!samples.length || now - samples.at(-1).at >= 12 * HOUR_MS)) {
+    samples.push({ at: now, bytes: stateBytes });
+    if (samples.length > 65) samples.shift();
+  }
+  const forecast = forecastDiskFull(samples, freeBytes, now);
+  const status = classifyDiskLevel(freeBytes / GB, marks);
+  const full = forecast?.fullMonth ?? null, changed = status.mark !== c.disk.mark;
+  c.disk = { freeGb, stateGb, full, ...status, uploadsPaused: status.stopUploadsRuns };
+  if (status.warn && (changed || options.forceEmit)) {
+    emit(hub, "hub.disk", { freeGb, mark: status.mark, full, topDir: options.topDir ?? "state" }, {
+      level: status.level, class: "machine", code: status.blockWrites ? "disk.full" : "disk.low",
+      thing: "disk/" + machineName(hub), text: `Disk free space (${freeGb} GiB) crossed ${status.mark} GiB mark.`
+    });
+  }
+  const cachesCleared = status.clearCaches && !hub.objects.held;
+  if (cachesCleared) await (options.clearCaches ? options.clearCaches() : hub.objects.sweep());
+  return { freeGb, stateGb, forecast, status, cachesCleared };
+}
+
+export async function checkWal(hub, options = {}) {
+  const { now = hub.now(), dbFile = dbFileOf(hub), marks = hub.setting("walMarks") } = options;
+  const wal = () => round((options.walBytes ?? size(dbFile + "-wal")) / MB, 2);
+  const walMb = wal(), windows = hub.live.windows;
+  let activeReaders = options.activeReaders ?? 0, recycled = 0;
+  const pinnedBy = [], idle = [];
+  for (const [id, entry] of windows ?? []) {
+    const active = entry.active || entry.busy;
+    if (active) activeReaders++;
+    else if (now - entry.lastUsed >= 30000) idle.push([id, entry]);
+    pinnedBy.push(active ? "window:active" : "window:idle");
+  }
+  if (hub.objects.held) {
+    activeReaders++;
+    pinnedBy.push("backup:copy");
+  }
+  const decision = classifyWalState({ walMb, marks, activeReaders });
+  if (decision.recycleIdleWindows) {
+    for (const [id, entry] of idle) {
+      entry.close();
+      windows.delete(id);
+      recycled++;
+    }
+  }
+  const mode = decision.checkpoint;
+  if (mode === "TRUNCATE") await hub.flushed();
+  const checkpointed = mode && !hub.store.readOnly && hub.store.file !== ":memory:"
+    ? { mode, ...await checkpoint(hub, mode) } : null;
+  const afterWalMb = wal();
+  Object.assign(cacheOf(hub).database, { mb: round(size(dbFile) / MB, 2), walMb: afterWalMb });
+  if (decision.emitFault) {
+    emit(hub, "hub.wal", { walMb, checkpointed: checkpointed?.busy === 0, pinnedBy: pinnedBy.slice(0, 10) }, {
+      level: decision.level, class: "data", code: decision.level === 3 ? "wal.high" : "wal.warn",
+      thing: "wal/" + machineName(hub), text: `WAL reached ${walMb} MiB (checkpoint ${mode}, recycled ${recycled} idle windows).`
+    });
+  }
+  return { walMb, afterWalMb, decision, recycled, checkpointed, activeReaders, pinnedBy };
+}
+
+export function checkMemory(hub, { now = hub.now(), usage = process.memoryUsage(),
+  mostMb = hub.setting("memoryMost"), requestRestart = message => process.send?.(message) } = {}) {
+  const rssMb = round(usage.rss / MB, 1), heapMb = round(usage.heapUsed / MB, 1);
+  const c = cacheOf(hub);
+  c.restarts ??= JSON.parse(hub.store.value("SELECT value FROM setting WHERE name='watch.memoryRestarts'") ?? "[]");
+  const decision = decideMemoryAction({ rssMb, heapMb, mostMb, now, restartTimestamps: c.restarts });
+  c.restarts = decision.restartTimestamps;
+  if (decision.exceeded) {
+    hub.store.run("INSERT OR REPLACE INTO setting(name,value) VALUES ('watch.memoryRestarts',?)", JSON.stringify(c.restarts));
+    emit(hub, "hub.heavy", { ...decision.summary, action: decision.action }, {
+      level: decision.openTrouble ? 3 : 1, class: "machine", code: decision.openTrouble ? "memory.repeated" : "memory.high",
+      thing: "memory/" + machineName(hub), text: `Hub RSS ${rssMb} MiB exceeded ${mostMb} MiB; scheduling quiet restart.`
+    });
+    requestRestart({ again: "memory" });
+  }
+  return { rssMb, heapMb, mostMb, decision };
+}
+
+const probeFile = fileURLToPath(new URL("../../core/probe.mjs", import.meta.url));
+async function probe(address, { collectOnly = false } = {}) {
+  try {
+    const args = [probeFile, new URL(address).origin, ...(collectOnly ? ["--collect"] : [])];
+    const { stdout } = await promisify(execFile)(process.execPath, args,
+      { timeout: 10000, maxBuffer: 16384, env: {} });
+    return JSON.parse(stdout);
+  } catch (error) {
+    return { ok: false, stage: "tunnel", error: error.killed ? "Public check timed out." : "Public check failed." };
+  }
+}
+
+async function ping(url, payload) {
+  const res = await fetch(url, { method: "POST", body: JSON.stringify(payload), redirect: "error",
+    headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(10000) });
+  await res.body?.cancel();
+  if (!res.ok) throw Error("The external monitor did not accept the ping.");
+}
+
+export async function probeFront(hub, { publicUrl = hub.live.public?.at?.[0]?.url, now = hub.now(),
+  probeFn = probe, collectOnly, keyDays = null, deadManUrl = hub.setting("deadManUrl"), deadManFetch = ping } = {}) {
+  const c = cacheOf(hub);
+  const collector = collectOnly ?? (Boolean(hub.settings.has("collect") && hub.setting("collect")) &&
+    !hub.live.public?.pages && !(hub.tables.device?.count("state='open' AND kind='node'") > 0));
+  const raw = publicUrl ? await (probeFn === probe ? probe(publicUrl, { collectOnly: collector }) : probeFn(publicUrl)) : { ok: true };
+  const result = evaluateProbeResult({ keyDays, ...raw }, {
+    certWarnDays: hub.setting("certWarnDays"), keyWarnDays: hub.setting("keyWarnDays"),
+    prevFailing: c.public.stage && c.public.stage !== "ok", prevStage: c.public.stage
+  });
+  const { stage, ok, certDays, error, level } = result;
+  const at = publicUrl || null;
+  c.public = { at, seenAt: now, ok, stage, certDays, keyDays: result.keyDays };
+  if (result.notify) {
+    emit(hub, "hub.front", { at, stage, certDays, error }, {
+      level, class: "network", code: "front." + stage, thing: "front/" + machineName(hub), text: error
+    });
+  }
+  if (deadManUrl && ok) await deadManFetch(deadManUrl, { ok, at: now });
+  return result;
+}

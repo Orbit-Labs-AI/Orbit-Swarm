@@ -1,0 +1,401 @@
+#!/usr/bin/env -S node --disable-warning=ExperimentalWarning
+import fs from "node:fs";
+import path from "node:path";
+import { fail, exitCode } from "../core/answer.mjs";
+import { languageOf } from "../core/words.mjs";
+import { checkStop, CODE, DB, PORT, SOCKET, STATE } from "../core/paths.mjs";
+import { some, span, split } from "../core/text.mjs";
+import { attach, watch, native, nativeHelp, detectConversation, startVisit } from "../surface/attach.mjs";
+import { complete, completion, help as renderHelp, overview } from "../surface/help.mjs";
+import { guide } from "../surface/guides.mjs";
+import { zhError } from "../surface/zh.mjs";
+
+const { env } = process;
+const lang = languageOf(env), zh = lang === "zh";
+const input = process.argv.slice(2);
+const end = input.includes("--") ? input.indexOf("--") : input.length;
+const json = input.slice(0, end).includes("--json");
+const argv = input.filter((word, i) => i >= end || word !== "--json");
+const assigned = "SWARM_DOOR" in env;
+const entering = argv[0] === "enter" && !assigned && !env.SWARM_SESSION && !env.ORBIT_SESSION && !env.SWARM_SHIFT &&
+  !env.SWARM_ZONE && !env.ORBIT_ZONE && !(Number(env.REX_AGENT_DEPTH) > 0);
+const session = assigned || env.SWARM_SESSION || env.ORBIT_SESSION || env.SWARM_SHIFT || env.SWARM_ZONE || env.ORBIT_ZONE ||
+  Number(env.REX_AGENT_DEPTH) > 0 || (!entering && (env.PI_CODING_AGENT || env.PI_SESSION_ID));
+const abort = new AbortController();
+
+async function server(action, ...rest) {
+  const { stopBoard, keeperOwner, replacement, socketListening, status } = await import("../core/keep-control.mjs");
+  if (action) {
+    const { ROOT, STATE, DB } = await import("../core/paths.mjs");
+    const { words, options } = split(rest);
+    if (action === "leave") {
+      if (rest.length) fail("usage", "swarm server leave");
+      const { leaveServer } = await import("../surface/join.mjs");
+      const result = await leaveServer(DB);
+      return json ? result : (zh ? `已断开 ${result.device}。` : "Disconnected " + result.device + ".");
+    }
+    if (action === "try") {
+      const { tryBackup } = await import("../core/restore.mjs");
+      const res = await tryBackup(words[0] ?? null, { stateDir: STATE });
+      return json ? res : (zh ? `已校验备份 ${res.dir}（检查 ${res.objectsChecked} 个对象，用时 ${res.seconds ?? 0} 秒）` : `verified ${res.dir} (${res.objectsChecked} objects in ${res.seconds ?? 0} s)`);
+    }
+    if (action === "restore") {
+      const [target] = words;
+      if (words.length !== 1 || !fs.statSync(target, { throwIfNoEntry: false })?.isDirectory()) {
+        fail("usage", "not a Swarm backup; supply a verified backup directory: swarm server restore <dir> [--erased FILE] [--ack-gap]");
+      }
+      const { restoreBackup } = await import("../core/restore.mjs");
+      const res = await restoreBackup(target, { targetRoot: ROOT, erasedFile: options.erased,
+        ackGap: Boolean(options["ack-gap"]), skipBoot: false });
+      if (json) return res;
+      const next = res.accessReviewRequired ? " Before reopening, check " + res.review.join(", ") + ". Never repeat an external action without checking its receipt." : "";
+      return `Restored ${target} into ${ROOT} (life ${res.life}; access review ${res.accessReviewRequired ? "pending" : "clear"}).` + next;
+    }
+    if (action === "access-review") {
+      const { isAccessReviewPending, completeAccessReview } = await import("../core/restore.mjs");
+      if (options.approve) {
+        if (session) throw new Error("only the local owner in person may approve post-restore access review");
+        const res = completeAccessReview(STATE, { reviewedBy: "user" });
+        return json ? res : "post-restore access review approved; external ingress may resume";
+      }
+      const pending = isAccessReviewPending(STATE);
+      return json ? { pending } : (pending ? "access review pending; run swarm server access-review --approve" : "no access review pending");
+    }
+    if (action === "backup-key") {
+      if (session) throw new Error("only the local owner in person may manage the backup recovery key");
+      const { createBackupKeyStore } = await import("../core/backup-crypto.mjs");
+      const store = createBackupKeyStore({ stateDir: STATE });
+      const sub = words[0] ?? (options.import ? "import" : "show");
+      if (sub === "import" || options.import) {
+        if (typeof options.import === "string" || words.length > 1 || (words.length === 1 && words[0] !== "import")) {
+          throw new Error("never pass a recovery key in command arguments; pipe via stdin or enter at the prompt");
+        }
+        const recovery = await secret("Recovery key: ");
+        const res = store.importKey(recovery);
+        return json ? { ok: true, keyId: res.keyId } : `imported backup key (${res.keyId})`;
+      }
+      if (sub === "rotate") {
+        const res = store.rotate();
+        return json ? { ok: true, keyId: res.keyId, recoveryKey: res.recoveryKey } : `rotated backup key (${res.keyId}); save recovery key once:\n${res.recoveryKey}`;
+      }
+      if (sub === "show") {
+        const res = store.showOnce();
+        return json ? { ok: true, keyId: res.keyId, recoveryKey: res.recoveryKey } : `recovery key (shown once, ${res.keyId}):\n${res.recoveryKey}`;
+      }
+      throw new Error("swarm server backup-key [show | rotate | --import]");
+    }
+    if (action === "retire") {
+      if (session) fail("right", "Only the local owner may retire this server.");
+      if (rest.length !== 1 || rest[0] !== "--yes") fail("usage", "Retirement is permanent. Verify your export first, then re-run with --yes.");
+      if (await socketListening(SOCKET) || Boolean(keeperOwner(ROOT))) {
+        using active = await client({ signal: abort.signal });
+        const result = await active.do("server.retire", { yes: true }, { signal: abort.signal });
+        await stopBoard(ROOT);
+        return json ? result : result.say;
+      }
+      if (!fs.existsSync(DB)) fail("missing", "There is no board to retire.");
+      const { Store } = await import("../core/store.mjs");
+      const { Hub } = await import("../core/hub.mjs");
+      const { decommission } = await import("../core/export.mjs");
+      const store = new Store(DB);
+      let hub;
+      try {
+        hub = new Hub(store);
+        const res = await decommission(hub, { confirm: true, stateDir: STATE }, { name: "user", role: "user", agent: false, remote: false });
+        return json ? res : res.say;
+      } finally {
+        await hub?.close?.();
+        store.close();
+      }
+    }
+    if (action === "fetch") {
+      if (words.length !== 2 || Object.keys(options).length) fail("usage", "swarm server fetch <backup> <ref>");
+      const { archive } = await import("../surface/program.mjs");
+      using active = await client({ signal: abort.signal });
+      const result = await archive(active, { source: words[0], ref: words[1], signal: abort.signal });
+      return json ? result : result.say;
+    }
+    if (["show", "backups", "check", "backup", "rest", "key", "move"].includes(action) && (await socketListening(SOCKET) || Boolean(keeperOwner(ROOT)))) {
+      using active = await client({ signal: abort.signal });
+      const prev = action === "rest" && (options.on || options.off) && !options.dry ? keeperOwner(ROOT)?.hub ?? null : null;
+      const { command } = await import("../surface/command.mjs");
+      const answer = await command(active, ["server", action, ...rest, ...(json ? ["--json"] : [])],
+        { env, lang, signal: abort.signal, input: () => fs.readFileSync(0), secret });
+      if (prev) await replacement(prev);
+      if (action !== "backup" || !json) return answer;
+      const result = JSON.parse(answer);
+      return { ...result, file: path.join(STATE, "backups", result.id) };
+    }
+    if (action === "show") return server();
+    if (action === "backups") {
+      const { listBackups } = await import("../core/backup.mjs");
+      const data = listBackups(STATE);
+      return json ? data : (data.length ? data.map(b => `${b.id} ${b.why} ${b.bytes}B tried=${b.tried}`).join("\n") : (zh ? "暂无已校验的备份。" : "no verified backups"));
+    }
+    if (action === "check" && (!rest.length || options.full)) {
+      const { checkIntegrityChild } = await import("../core/doctor.mjs");
+      const res = await checkIntegrityChild(DB, { full: Boolean(options.full), objects: Boolean(options.full) });
+      if (!res.ok) fail("broken", "integrity check failed: " + res.check);
+      return json ? res : "ok: " + DB;
+    }
+    if (action === "backup" && !rest.length) {
+      const { backup } = await import("../core/backup.mjs");
+      const { name, manifest } = await backup({ root: ROOT });
+      return json ? { ok: true, id: name, file: path.join(STATE, "backups", name), bytes: manifest.bytes, tried: manifest.tried.ok } : (zh ? "已校验备份 " + name : "Verified backup " + name);
+    }
+    if (["rest", "key", "move", "backup"].includes(action)) fail("state", "start the hub with swarm up");
+    fail("usage", "swarm help server");
+  }
+  const s = await status();
+  if (json) return s;
+  const mib = n => (n / 1048576).toFixed(1) + " MiB";
+  if (zh) {
+    return [
+      `守护进程 ${s.keeper ?? "未运行"}；调度服务 ${s.pid ?? "未运行"}：${s.ok ? "正常" : s.error ?? "需要关注"}`,
+      s.rss && `已运行 ${span(s.uptime * 1000)}，内存 ${mib(s.rss)}；事件 #${s.seq}`,
+      `数据库：${s.db}（${mib(s.bytes)}，含 WAL）`,
+      "最近备份：" + (s.backup ?? "无（可运行 swarm server backup）"),
+      "套接字：" + s.socket,
+      s.page && `网页：${s.page}（${s.readers} 个打开页）`,
+      s.activity && `${s.activity.sessions} 个活跃会话，${s.activity.jobs} 个任务`,
+      s.copyAdviceZh ?? s.copyAdvice,
+      s.recovery,
+      !s.error && "日志：" + s.log
+    ].filter(Boolean).join("\n");
+  }
+  return [
+    `keeper ${s.keeper ?? "down"}; hub ${s.pid ?? "down"}: ${s.ok ? "healthy" : s.error ?? "needs attention"}`,
+    s.rss && `up ${span(s.uptime * 1000)}, ${mib(s.rss)} resident; event ${s.seq}`,
+    `database ${s.db} (${mib(s.bytes)} including WAL)`,
+    "last backup: " + (s.backup ?? "none; swarm server backup"),
+    "socket: " + s.socket,
+    s.page && `page: ${s.page} (${some(s.readers, "reader")})`,
+    s.activity && `${some(s.activity.sessions, "open session")}, ${some(s.activity.jobs, "job")}`,
+    s.copyAdvice,
+    s.recovery,
+    !s.error && "log: " + s.log
+  ].filter(Boolean).join("\n");
+}
+
+async function secret(prompt = "Key: ") {
+  if (!process.stdin.isTTY) return (await import("../host/key.mjs")).readSecretFromStream(process.stdin);
+  const { createInterface } = await import("node:readline/promises");
+  const { Writable } = await import("node:stream");
+  const silent = new Writable({ write(_bytes, _encoding, done) { done(); } });
+  const reader = createInterface({ input: process.stdin, output: silent, terminal: true, historySize: 0 });
+  reader.on("SIGINT", () => abort.abort());
+  process.stderr.write(prompt);
+  try { return await reader.question("", { signal: abort.signal }); }
+  finally { reader.close(); silent.end(); process.stderr.write("\n"); }
+}
+
+async function installed() {
+  const [{ declared }, { MODULES }] = await Promise.all([import("../core/frame.mjs"), import("../core/modules.mjs")]);
+  return declared(MODULES);
+}
+
+async function client(options) {
+  const { connect } = await import("../surface/client.mjs");
+  if (assigned) return connect({ door: env.SWARM_DOOR, ...options });
+  if (session) fail("auth", "this session needs an assigned SWARM_DOOR");
+  if (!options.completing) {
+    checkStop();
+    const { socketListening, startKeeper } = await import("../core/keep-control.mjs");
+    if (!await socketListening(SOCKET)) await startKeeper();
+  }
+  return connect({ door: SOCKET, ...options });
+}
+
+async function suggestions(words) {
+  const signal = AbortSignal.timeout(280);
+  try {
+    using active = await client({ signal, timeout: 250, completing: true });
+    return complete(active.table, words).join("\n");
+  } catch (error) {
+    if (signal.aborted || error.error === "away" || error.error === "auth") {
+      if (assigned || session || error.error === "auth") return "";
+      return complete(await installed(), words).join("\n");
+    }
+    throw error;
+  }
+}
+
+async function main([first, ...rest], { signal = abort.signal, key } = {}) {
+  if (first === "--complete") return suggestions(input.slice(1));
+  if (first === "guide" && !assigned) return guide(rest[0]);
+  if (first === "completion") return completion(rest[0]);
+  const help = ["help", "--help", "-h"].includes(first) || input.slice(0, end).some(v => v === "--help" || v === "-h");
+  if (session && (["keep", "up", "down", "restart", "server", "service", "uninstall", "update"].includes(first) ||
+      first === "link" && rest[0] === "serve") && !help) fail("auth", "only the local owner controls this installation");
+  if (!help) {
+    if (first === "keep") return (await import("../core/keep.mjs")).keep();
+    if (first === "up") {
+      await (await import("../core/keep.mjs")).up({ explicit: true });
+      const info = await (await import("../core/keep-control.mjs")).status();
+      const notice = !json && !info.line ? await (await import("../surface/program.mjs")).showTerminalTelemetryNotice(env) : null;
+      const withNotice = text => notice ? text + "\n\n" + notice : text;
+      if (info.copyAdvice) return withNotice(zh ? (info.copyAdviceZh ?? info.copyAdvice) : info.copyAdvice);
+      if (!info.ok) fail("broken", info.error ?? "the hub did not start");
+      const url = info.page ?? `http://127.0.0.1:${PORT}/`;
+      if (info.line?.state === "cut") {
+        const why = info.line.why ? (zh ? `（${info.line.why}）` : ` (${info.line.why})`) : "";
+        return zh
+          ? `本设备已被服务器断开${why}。请运行 swarm server leave 解除连接；本地工具仍在 ${url}`
+          : `This device was cut off from the server${why}. Run swarm server leave to unlink this board; local tools remain at ${url}`;
+      }
+      if (info.line?.state === "waits") {
+        return zh
+          ? `本设备正在等待服务器确认。请将 6 位配对码交给邀请人执行 swarm member allow。看板地址：${url}`
+          : `This device is waiting for confirmation on the server. Give your six-digit code to the inviter to run swarm member allow. The board: ${url}`;
+      }
+      if (info.nodeLeft) {
+        return withNotice(zh
+          ? `此安装已从之前的服务器断开。若要加入新看板，请先运行 swarm down 再执行 swarm join <邀请码>；本地看板地址：http://127.0.0.1:${PORT}/`
+          : `This installation left its previous server. To join another board, run swarm down && swarm join <code>; local board: http://127.0.0.1:${PORT}/`);
+      }
+      return withNotice(zh
+        ? `看板地址：${url}；运行 swarm open 获取登录链接`
+        : "the board: " + url + "; sign in with swarm open");
+    }
+    if (first === "down") {
+      if (rest.length && (rest.length !== 1 || rest[0] !== "--agents")) fail("usage", "swarm down [--agents]");
+      const agents = rest.includes("--agents");
+      const { down } = await import("../core/keep.mjs");
+      const ended = await down({ agents });
+      if (!ended) {
+        const { ROOT } = await import("../core/paths.mjs");
+        const { copiedMessage, inspectCopy } = await import("../core/picture.mjs");
+        const copied = inspectCopy(ROOT);
+        if (copied) {
+          const advice = copiedMessage(copied, lang);
+          return zh
+            ? `此目录是看板副本，调度服务未在此目录运行（未影响原看板）。${advice}`
+            : `This folder is a copy of another board; no hub was running here (the original board was not touched). ${advice}`;
+        }
+      }
+      if (zh) {
+        return (ended ? "调度服务已停止" : "调度服务未在运行") +
+          (agents ? "；受管 Agent 已一并停止。" : "；独立运行的 Agent 保持运行（加 --agents 可一并停止）。");
+      }
+      const status = ended ? "the hub has ended" : "it was not running";
+      return status + (agents ? "; managed agents stopped" : "; detached agents stay running (swarm down --agents to stop them)");
+    }
+    if (first === "restart") { checkStop(); await (await import("../core/keep-control.mjs")).again(); return zh ? "调度服务已重新启动。" : "the hub runs again"; }
+    if (first === "server" && !["export", "handoff", "inherit", "drill"].includes(rest[0])) return server(...rest);
+    if (first === "link" && rest[0] === "serve") {
+      if (rest.length > 1 || json) fail("usage", "swarm link serve takes no options; it carries the SSH stream");
+      await (await import("../core/link.mjs")).serve();
+      return;
+    }
+    if (native.has(first) && (first !== "pi" || !rest.length || rest[0].startsWith("--"))) {
+      if (session) fail("person", "start the conversation from the local terminal");
+      if (json) fail("usage", "the native interface needs an interactive terminal");
+      using active = await client({});
+      const code = await startVisit(active, first, rest, signal);
+      process.exitCode ??= code;
+      return;
+    }
+    const { OFFLINE_COMMANDS, dispatchProgram } = await import("../surface/program.mjs");
+    if (Object.hasOwn(OFFLINE_COMMANDS, first) && !(first === "demo" && rest[0] === "clock")) {
+      if (session && first !== "version") fail("auth", "only the local person controls this installation");
+      const result = await dispatchProgram(argv, { env, json, cwd: process.cwd(), isTTY: !!process.stdin.isTTY && !!process.stdout.isTTY });
+      if (result.handled) {
+        process.exitCode = result.exitCode;
+        return json ? result.json : result.text;
+      }
+    }
+  }
+  if (first === "settle" && !help && !process.stdin.isTTY && !session) fail("person", "answer at the local terminal or on the board");
+  if (help && input.length === 1 && !session && !fs.existsSync(SOCKET))
+    return zh ? renderHelp(await installed(), [], { lang }) : overview(fs.readFileSync(path.join(CODE, "docs/commands.md"), "utf8"));
+  const { command, mcpClient } = await import("../surface/command.mjs");
+  const words = argv.length ? [...input] : ["state", ...input];
+  if (help) {
+    const i = first === "help" ? 1 : 0;
+    if (native.has(argv[i]) && argv[i] !== "pi") return nativeHelp(argv[i], lang);
+  }
+  if (first === "enter" && !help && !assigned) {
+    const hasOpt = name => words.some(w => w === name || w.startsWith(name + "="));
+    if (!hasOpt("--harness") && !hasOpt("--talk") && !hasOpt("--pid")) {
+      const detected = detectConversation(env, process.ppid);
+      if (detected) {
+        words.push("--harness", detected.harness);
+        if (detected.talk) words.push("--talk", detected.talk);
+        else if (detected.pid && detected.born) words.push("--pid", String(detected.pid), "--born", String(detected.born));
+      }
+    }
+  }
+  if (!session && !fs.existsSync(SOCKET)) {
+    const table = await installed();
+    if (help) return command({ table }, words, { env, lang });
+    const { parse } = await import("../surface/line.mjs");
+    parse(table, words);
+  }
+  const firstRun = !first && !json && !session && !fs.existsSync(DB);
+  using active = await client({ signal: first === "attach" ? undefined : signal, schema: help || first === "mcp" });
+  if (firstRun) {
+    const { firstStart } = await import("../surface/program.mjs");
+    return await firstStart(active, env);
+  }
+  const bareNotice = !first && !json && !session
+    ? await (await import("../surface/program.mjs")).showTerminalTelemetryNotice(env)
+    : null;
+  if (first === "open" && !help && !json && !session && process.stdout.isTTY && !rest.includes("--no-browser") && !rest.includes("--phone") && !rest.includes("--svg")) {
+    const { parse } = await import("../surface/line.mjs");
+    const { args } = parse(active.table, words);
+    const { url } = await active.do("open", { ...args, browser: true });
+    const { execFile } = await import("node:child_process");
+    await new Promise((resolve, reject) => execFile(process.platform === "darwin" ? "open" : "xdg-open", [url],
+      { timeout: 5000 }, error => error ? reject(Error("could not open the board; try swarm open --no-browser")) : resolve()));
+    return;
+  }
+  if ((first === "attach" || first === "watch") && !help) {
+    if (session && first === "attach") fail("person", "only the local owner can take over an agent");
+    const { parse } = await import("../surface/line.mjs");
+    const { args } = parse(active.table, words);
+    if (first === "watch") return await watch(active, args.name, { signal: abort.signal, json, write: console.log });
+    const code = await attach(active, args, signal);
+    process.exitCode ??= code;
+    return;
+  }
+  if (first === "mcp" && !help) {
+    if (rest.length > 1 || json) fail("usage", "swarm mcp [server]");
+    if (rest.length) return await active.bridge(rest[0], env.SWARM_SHIFT, process.stdin, process.stdout);
+    return await (await import("../surface/mcp.mjs")).serve(mcpClient(active));
+  }
+  const out = await command(active, words, {
+    signal, key, env, lang, input: () => fs.readFileSync(0), trace: env.SWARM_TRACE,
+    secret: session ? undefined : secret, waitSeconds: Number(env.SWARM_WAIT),
+    tty: !!process.stdout.isTTY, notice: text => console.error("— " + text),
+    write: line => console.log(line), exit: code => { if (Number.isInteger(code)) process.exitCode = code; },
+    tell(row) {
+      if (json) return console.log(JSON.stringify(row));
+      if (row.wait) console.error(row.wait);
+      for (const stream of ["stdout", "stderr"]) if (row[stream]) process[stream].write(Buffer.from(row[stream], "base64"));
+    }
+  });
+  return bareNotice && typeof out === "string" ? out + "\n\n" + bareNotice : bareNotice ?? out;
+}
+
+async function run() {
+  if (session || argv[0] !== "halt" || !fs.existsSync(SOCKET)) return main(argv);
+  const { parse } = await import("../surface/line.mjs");
+  const { name, form, args } = parse(await installed(), input);
+  if (name !== "halt" || form.help || form.dry || args.what && args.what !== "*" || args.off || args.id != null || args.ends != null) return main(argv);
+  const { emergency } = await import("../modules/human/halt.mjs");
+  return emergency({ stateDir: STATE, dbFile: DB, why: args.why, once: form.once, json, signal: abort.signal },
+    options => main(argv, options));
+}
+
+process.once("SIGINT", () => { abort.abort(); process.exitCode = 130; });
+try {
+  const value = await run();
+  if (value !== undefined && value !== "") console.log(typeof value === "string" ? value : JSON.stringify(value));
+} catch (error) {
+  if (!abort.signal.aborted) {
+    const details = typeof error?.toJSON === "function" ? error.toJSON()
+      : error?.error ? { ...error, say: error.say ?? error.message } : { error: "broken", status: 500, say: error.message };
+    console.error(json ? JSON.stringify(details) : (zh ? zhError(details) : details.say));
+    process.exitCode = error.exitCode ?? exitCode(details);
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "board": "task",
+  "id": "decision",
+  "title": "Decision",
+  "zh": "决定",
+  "base": "task",
+  "about": "Asks a person to resolve a choice in the plan.",
+  "differs": "A decision waits for a person instead of a worker.",
+  "rules": {
+    "judge": "person"
+  }
+}

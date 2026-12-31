@@ -1,0 +1,71 @@
+{
+  "board": "message",
+  "id": "relay",
+  "base": "question",
+  "title": "Relay",
+  "zh": "接力",
+  "about": "Goes along a route. Each station reads everything before it and adds its part; the whole returns to the sender.",
+  "differs": "A question reaches all readers at once. A relay builds one text, in order.",
+  "cases": [
+    {
+      "say": "More stations left stays open",
+      "facts": {
+        "station": 2,
+        "stations": 3,
+        "replies": [
+          {
+            "id": 10
+          }
+        ],
+        "skipped": []
+      },
+      "then": {
+        "closes": false
+      }
+    },
+    {
+      "say": "Past the last station closes with parts and skipped",
+      "facts": {
+        "station": 4,
+        "stations": 3,
+        "replies": [
+          {
+            "id": 10
+          },
+          {
+            "id": 11
+          }
+        ],
+        "skipped": [
+          "bob"
+        ]
+      },
+      "then": {
+        "closes": true,
+        "result.parts": [
+          10,
+          11
+        ],
+        "result.missing": [
+          "bob"
+        ]
+      }
+    }
+  ],
+  "rules": {
+    "sky": {
+      "tone": "ai",
+      "way": "station"
+    },
+    "anyone": false,
+    "way": "line",
+    "wait": {
+      "value": "30m"
+    },
+    "closes": "station > stations",
+    "result": {
+      "parts": "replies.id",
+      "missing": "skipped"
+    }
+  }
+}

@@ -1,0 +1,81 @@
+/* Forms: names at the left, what one fills in at the right, on one line with each other. A field is a soft ground and gets its line only with the cursor or with a mistake, so that a form
+   isn't a heap of boxes. */
+.compose { display: grid; gap: var(--s12); min-width: 0; }
+.field { display: grid; grid-template-columns: 96px minmax(0, 1fr); column-gap: var(--s16); align-items: start; }
+.field.whole { grid-template-columns: minmax(0, 1fr); }
+.field-name { padding-block: calc((var(--control) - 1lh) / 2); color: var(--soft); font-size: var(--small); --leading: 20px; }
+.field-room { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s8); min-width: 0; }
+.field-room > :is(textarea, .picker, .segments) { flex: 1 1 100%; }
+:is(.field-wrong, .field-warns) { flex: 1 1 100%; color: var(--bad); font-size: var(--small); }
+.field-warns { color: var(--warn); }
+.compose :is(.line, textarea, .picker) { min-width: 0; min-height: var(--control); border: 1px solid transparent; border-radius: var(--round); background: var(--tint); transition: border-color var(--quick), background var(--quick); }
+.compose :is(.line, textarea) { padding: var(--s4) var(--s12); }
+.compose .line { flex: 1 1 240px; }
+.compose .line.short { flex: 0 1 96px; }
+.compose .line.when { flex: 0 1 220px; }
+.compose .line.hour { flex: 0 1 112px; }
+.compose :is(.line, textarea):hover, .picker:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.compose :is(.line, textarea):focus, .picker:focus-within { outline: none; border-color: var(--ai); background: var(--ground); }
+.field.wrong :is(.line, textarea, .picker) { border-color: var(--bad); }
+.compose textarea { display: block; width: 100%; max-height: 46dvh; padding-block: var(--s8); resize: vertical; field-sizing: content; }
+@supports (field-sizing: content) { .compose textarea { resize: none; } }
+.picker { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); padding: var(--s4); cursor: text; }
+.picker > input { flex: 1 1 100px; min-width: 0; height: 28px; padding: 0 var(--s8); border: 0; outline: none; background: none; }
+.chip { display: inline-flex; align-items: center; max-width: 100%; height: 28px; padding-inline-start: var(--s8); border-radius: 6px; background: var(--ai-tint); color: var(--ai); font-weight: var(--medium); }
+.chip > span { min-width: 0; overflow: hidden; white-space: nowrap; animation-name: tail; animation-timeline: scroll(self inline); }
+.chip > button { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: inherit; opacity: .7; }
+.chip > button:hover { opacity: 1; background: var(--press); }
+.chip .icon { --own: 14px; }
+.menu.found { width: min(480px, calc(100vw - 16px)); }
+.menu.found > button { grid-template-columns: minmax(0, 1fr) auto; }
+.menu.found [aria-selected="true"] { background: var(--tint); }
+.segments { display: flex; flex-wrap: wrap; gap: var(--s4); }
+.segments > button { min-height: var(--control); padding: 0 var(--s16); border-radius: var(--round); background: var(--tint); font-weight: var(--medium); overflow-wrap: anywhere; }
+.segments > button:hover { background: var(--track); }
+.segments > [aria-checked="true"] { background: var(--ai-tint); color: var(--ai); box-shadow: inset 0 0 0 1px var(--ai); }
+label.tick { display: inline-flex; align-items: center; gap: var(--s8); min-height: var(--control); cursor: pointer; }
+label.tick > input { flex: none; width: 18px; height: 18px; accent-color: var(--ai); }
+:is(.usual, .with) { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s8); min-width: 0; }
+.field .button.select { height: var(--control); color: var(--ink); font-weight: var(--regular); }
+
+/* What it is going to be stands first, on one line that scrolls where it has no room. */
+.kind-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s8); margin-inline-start: calc(-1 * var(--s12)); } /* its words stand on the edge of the page, not its grounds */
+.kinds { display: flex; align-items: center; gap: var(--s4); min-width: 0; overflow-x: auto; scrollbar-width: none; animation-name: tail; animation-timeline: scroll(self inline); }
+.kinds > button { flex: none; height: var(--chip); padding: 0 var(--s12); border-radius: var(--round); color: var(--soft); font-weight: var(--medium); white-space: nowrap; transition: background var(--quick), color var(--quick); }
+.kinds > button:hover { background: var(--tint); color: var(--ink); }
+.kinds > [aria-checked="true"] { background: var(--ink); color: var(--ground); }
+.compose > .says { color: var(--soft); font-size: var(--small); max-width: 88ch; }
+.compose > footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: var(--s4) var(--s8); margin-top: var(--s4); }
+.compose > footer > p { flex: 1; min-width: 200px; font-size: var(--small); text-align: end; }
+.compose > footer .quiet-one[aria-pressed="true"] { background: var(--track); }
+.compose .other { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s8); padding: var(--s8) var(--s12); border-radius: var(--round); background: color-mix(in srgb, var(--warn) 12%, transparent); font-size: var(--small); }
+.compose .other > span { flex: 1 1 240px; }
+.brought { display: flex; flex-wrap: wrap; gap: var(--s4) var(--s16); }
+.brought > li { display: inline-flex; align-items: center; gap: var(--s4); min-width: 0; font-size: var(--small); }
+.brought > li[aria-busy] { color: var(--soft); }
+.brought > li.wrong { color: var(--bad); }
+.brought .icon { --own: 16px; }
+.points-read { max-height: 200px; overflow-y: auto; scrollbar-width: thin; }
+.points-read > li { display: grid; grid-template-columns: 36px minmax(0, 1fr); padding-inline-start: calc(var(--deep) * var(--s16)); }
+.points-read > li > b { color: var(--soft); font-weight: var(--medium); }
+
+/* The place for it above the messages: one line until somebody writes. */
+.compose-line { display: flex; align-items: center; justify-content: space-between; gap: var(--s16); width: 100%; min-height: 44px; padding: 0 var(--s12) 0 var(--s16); border-radius: var(--round); background: var(--tint); color: var(--soft); transition: background var(--quick), color var(--quick); }
+.compose-line:hover { background: var(--track); color: var(--ink); }
+.headline > .compose-line { align-self: center; min-height: var(--control); }
+.headline > .compose-place { grid-area: 2 / 1 / auto / -1; padding-top: var(--s8); }
+.compose-line > span { min-width: 0; overflow: hidden; white-space: nowrap; animation-name: tail; animation-timeline: scroll(self inline); }
+.compose-place { padding-bottom: var(--s8); }
+.window.wide { width: min(780px, calc(100vw - 24px)); }
+.window.wide > header { margin: var(--s16) var(--s16) 0 var(--s24); }
+.window.wide > form { gap: var(--s12); padding-top: var(--s12); }
+@media (max-width: 759px) {
+  .field { grid-template-columns: minmax(0, 1fr); }
+  .field-name { padding-block: 0 var(--s4); }
+  .compose :is(.line, textarea, .picker), .segments > button, .kinds > button, .field .button.select { min-height: 44px; }
+  .picker > input, .chip, .chip > button { height: 36px; }
+  .chip > button { width: 36px; }
+  .compose > footer > p { flex-basis: 100%; text-align: start; }
+  .window.wide { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; border-radius: 0; }
+  .compose-line kbd { display: none; }
+}

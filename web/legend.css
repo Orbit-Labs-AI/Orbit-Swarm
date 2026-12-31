@@ -1,0 +1,22 @@
+/* The key: each sign as it is drawn on the page, its name, and what it means. */
+.menu.key { inset: 0; margin: auto; width: min(420px, calc(100vw - 24px)); max-height: min(620px, calc(100dvh - 24px)); padding: 0; overflow: hidden; }
+.menu.key:popover-open { display: flex; }
+.key > div { flex: 1; padding: var(--s16); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+@supports (animation-timeline: scroll()) { .key > div { mask-image: linear-gradient(#000 calc(100% - var(--after)), transparent); animation: goes-after linear both; animation-timeline: scroll(self block); animation-range: calc(100% - 44px) 100%; } } /* more follows below */
+@supports (position-area: block-end span-inline-start) { .menu.key { inset: auto; position-area: block-end span-inline-start; position-try: most-height flip-block; max-height: min(620px, calc(100% - 14px)); margin: var(--s8) 0; } }
+.menu.portrait { inset: 0; margin: auto; display: none; gap: var(--s12); width: min(360px, calc(100vw - 24px)); padding: var(--s16); }
+.menu.portrait:popover-open { display: grid; }
+@supports (position-area: block-end span-inline-start) { .menu.portrait { inset: auto; position-area: block-end span-inline-start; position-try: most-height flip-block; } }
+.portrait label { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 0 var(--s8); align-items: baseline; }
+.portrait label span { display: grid; }
+.menu.portrait small { color: var(--soft); text-align: start; white-space: normal; overflow: visible; }
+.menu.portrait > .button { display: inline-flex; width: auto; justify-self: start; }
+.key section + section { margin-top: var(--s16); }
+.key h3 { margin-bottom: var(--s4); color: var(--soft); font-size: var(--small); font-weight: var(--regular); }
+.key dl { grid-template-columns: 28px minmax(0, 1fr); gap: var(--s4) var(--s8); align-items: baseline; font-size: var(--small); }
+.key dt { display: flex; align-self: start; align-items: center; min-height: 20px; color: inherit; }
+.key dd { display: grid; grid-template-columns: minmax(84px, auto) minmax(0, 1fr); gap: 0 var(--s12); }
+.key dd b { font-weight: var(--bold); white-space: nowrap; }
+.key dd span { color: var(--soft); }
+.key p { padding: 0; }
+.key .fill i { width: 24px; }

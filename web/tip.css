@@ -1,0 +1,4 @@
+/* One sentence about what one rests on: small and dark in both lights, above everything, in nobody's way. */
+.tooltip { position: fixed; inset: auto; width: max-content; max-width: min(300px, calc(100vw - 16px)); margin: 0; padding: var(--s8) var(--s12); border: 0; border-radius: 8px; background: light-dark(var(--ink), var(--track)); color: light-dark(var(--ground), var(--ink)); box-shadow: 0 0 0 1px light-dark(transparent, var(--press)), var(--lift); font-size: var(--small); white-space: pre-line; text-wrap: pretty; overflow-wrap: anywhere; pointer-events: none; }
+.tooltip { transition: opacity var(--press), translate var(--press); }
+@starting-style { .tooltip:popover-open { opacity: 0; translate: 0 3px; } }

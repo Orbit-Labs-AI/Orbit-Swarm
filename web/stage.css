@@ -1,0 +1,200 @@
+/*
+ * The first screen is one composition. Above, space: the sky as it is now, with the head at its left and the words beside it at its right. Below, time: how it came
+ * about, moved by the same clock. Whoever comes near to a zone or a star sees the same picture enlarged; nothing else on the page changes its place.
+ */
+@property --least { syntax: "<length>"; inherits: true; initial-value: 480px; } /* the least height of the sky where the page scrolls */
+.overview { --page: 100%; container: overview / inline-size; }
+.overview > .stage {
+  --wake: 132px; --clock: 60px;
+  position: relative; isolation: isolate; height: max(680px, 100dvh - 2 * var(--gap)); margin: calc(-1 * var(--top)) calc(-1 * var(--edge)) 0; padding: var(--top) var(--edge) 0;
+  display: grid; gap: 0 var(--s32); grid-template: "head head words" auto "seat seat words" minmax(0, 1fr) "wake wake wake" var(--wake) "clock clock clock" var(--clock) / 32% minmax(0, 1fr) 296px;
+}
+.stage canvas { display: block; width: 100%; }
+.picture { position: absolute; z-index: -1; inset: 0 0 calc(var(--wake) + var(--clock)); touch-action: pan-y; }
+.sky { outline: none; transition: opacity var(--glide); }
+.picture:has(> .sky:focus-visible)::after { content: ""; position: absolute; inset: var(--s4); border: 2px solid var(--ai); border-radius: var(--s8); pointer-events: none; }
+.stage:not(.ready) :is(.sky, .names) { opacity: 0; }
+.seat { grid-area: seat; grid-column-end: head; z-index: -1; margin: calc(-1 * var(--s32) - var(--s4)) 0 var(--s8); }
+.coming { grid-area: seat; display: grid; gap: var(--s12); place-content: center; justify-items: center; color: var(--soft); }
+.stage .head { grid-area: head; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s4); min-height: 76px; align-content: start; pointer-events: none; }
+.stage .head > * { pointer-events: auto; justify-self: start; }
+.stage .head > p { color: var(--soft); }
+.stage .head > .choice { grid-column: 2; grid-row: 1; justify-self: end; }
+.stage .head > .choice .button { max-width: min(200px, 35cqw); font-size: var(--small); }
+.stage .head > :not(.choice, h1) { grid-column: 1 / -1; }
+.stage .head > .purpose { grid-row: 1; font-size: var(--small); text-wrap: pretty; }
+.stage .head:has(> .purpose) > .choice { grid-row: 2; }
+.purpose > b { margin-inline-end: var(--s8); color: var(--ink); }
+.tally { display: flex; flex-wrap: wrap; gap: 0 var(--s16); }
+.tally > span { display: inline-flex; align-items: center; gap: var(--s8); }
+.tally b { color: var(--ink); }
+.back { margin-top: var(--s4); }
+.next { display: none; }
+/* A chain is looked at in the whole picture as it stands, in which no room has been kept below the figures. */
+@container overview (min-width: 960px) {
+  .stage .head > .back.high { grid-area: 1 / 1; justify-self: end; margin: 0; }
+  .stage .head:has(> .back.high) > h1 { grid-area: 1 / 1; }
+  .stage .head:has(> .purpose):has(> .back.high) > :is(h1, .back) { grid-row: 2; }
+}
+
+/* The words beside it end where the picture ends. */
+.beside { grid-area: words; margin-bottom: var(--s8); min-height: 0; display: grid; grid-auto-rows: max-content; align-content: start; gap: var(--s8); overflow: hidden; }
+.beside > section + section { padding-top: var(--s8); border-top: 1px solid var(--line); }
+.beside .group { margin-bottom: var(--s4); }
+.beside > section { display: grid; align-content: start; min-height: 0; }
+.rows { min-height: 0; overflow: hidden; }
+.rows > * { transition: opacity var(--quick), visibility var(--quick); }
+.rows > .beyond { opacity: 0; visibility: hidden; }
+:is(.beside, .still-open) :focus-visible { outline-offset: -2px; }
+.stage .group { min-height: 28px; }
+.stage .group h2 { color: var(--soft); font-size: var(--text); font-weight: var(--medium); }
+.stage .needs h2 { color: var(--ink); font-size: var(--large); font-weight: var(--bold); }
+.needs .group > .soft { color: var(--bad); font-size: var(--large); font-weight: var(--bold); }
+.rows > .row { min-height: 0; padding-block: var(--s4); border: 0; }
+.rows > .row.event { grid-template-columns: 40px var(--sign) minmax(0, 1fr); gap: 0 var(--s8); align-items: baseline; }
+.rows > .row .title { display: block; max-height: 2lh; animation-name: tail; animation-timeline: scroll(self block); white-space: normal; }
+.rows > .said { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--s8); padding-block: var(--s8); }
+.said p { grid-column: 1 / -1; display: block; max-height: 2lh; animation-name: tail; animation-timeline: scroll(self block); overflow: hidden; color: var(--soft); overflow-wrap: anywhere; }
+.said.question b { color: var(--warn); }
+.said > b { max-width: none; overflow-wrap: anywhere; }
+.said .facts { display: flex; gap: var(--s8); }
+.said .at { color: var(--ai); }
+.rows > .under-way { grid-template-columns: var(--sign) minmax(0, 1fr) auto; gap: 0 var(--s8); align-items: baseline; }
+.needs li { display: grid; padding-block: var(--s4); }
+.needs li a { font-weight: var(--bold); display: block; max-height: 2lh; animation-name: tail; animation-timeline: scroll(self block); overflow: hidden; }
+.needs li a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.still-open { display: none; }
+
+/* The names of the zones hang below their fields. */
+.names { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.zone { position: absolute; left: 0; top: 0; display: grid; justify-items: center; transform: translateX(-50%); text-align: center; pointer-events: auto; text-shadow: 0 0 3px var(--ground), 0 0 4px var(--ground), 0 0 6px var(--ground); }
+@media (pointer: coarse), (max-width: 759px) { .zone::after { content: ""; position: absolute; inset: -2px min(0px, (100% - 44px) / 2); } } /* 44 px for a finger, also where the name has two letters */
+.zone::before, .star-name::before { content: ""; position: absolute; z-index: -1; inset: -8px -16px; background: radial-gradient(closest-side, color-mix(in srgb, var(--ground) 66%, transparent), color-mix(in srgb, var(--ground) 40%, transparent) 55%, transparent); pointer-events: none; } /* a name stands on quieter ground */
+.zone b { display: block; max-height: 2lh; animation-name: tail; animation-timeline: scroll(self block); overflow: hidden; font-size: var(--text); text-wrap: balance; }
+.zone small { display: flex; gap: var(--s8); font-size: var(--small); }
+.zone .sum { color: var(--ink); }
+.zone .bad { color: var(--bad); }
+.zone .warn { color: var(--warn); }
+.zone:hover b { text-decoration: underline; text-underline-offset: 4px; }
+.zone:focus-visible { outline-offset: 4px; }
+/* From near the stars say their names, whole, in one line or a few. */
+.star-name { position: absolute; left: 0; top: 0; color: var(--soft); font-size: var(--small); text-wrap: balance; pointer-events: auto; text-shadow: 0 0 3px var(--ground), 0 0 5px var(--ground), 0 0 8px var(--ground); animation: named .3s ease-out; }
+.star-name > span { display: block; max-height: 3lh; overflow: hidden; animation-name: tail; animation-timeline: scroll(self block); overflow-wrap: anywhere; }
+.star-name.left { text-align: right; }
+.star-name.middle { text-align: center; }
+.star-name:is(.doing, .verify, .landing, .held, .near) { color: var(--ink); font-weight: var(--medium); }
+.star-name.module { display: grid; color: var(--ink); text-align: center; }
+.star-name.module b { font-weight: var(--bold); }
+.star-name.module small { color: var(--soft); font-size: var(--small); }
+.star-name:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+@keyframes named { from { opacity: 0; } }
+
+/* Who needs help outside the picture: a drop at its border, whose tip points there, and the name of the zone. */
+.outside { position: absolute; left: -6px; top: -14px; display: flex; align-items: center; gap: var(--s8); height: 28px; color: var(--ink); font-size: var(--small); white-space: nowrap; pointer-events: auto; text-shadow: 0 0 3px var(--ground), 0 0 5px var(--ground), 0 0 8px var(--ground); animation: named .3s ease-out; }
+.outside.left { flex-direction: row-reverse; transform: translateX(calc(12px - 100%)); }
+.outside i { flex: none; width: 12px; height: 12px; border-radius: 50% 0 50% 50%; background: var(--bad); box-shadow: 0 0 10px color-mix(in srgb, var(--bad) 60%, transparent); }
+.outside span { overflow: hidden; animation-name: tail; animation-timeline: scroll(self inline); }
+.outside b { color: var(--bad); }
+.outside:hover span { text-decoration: underline; text-underline-offset: 3px; }
+
+/* Beside the star that one has gone to: its name, how it stands, who works there, what it is tied to, what was said last. No box, only words in the sky. */
+.star-card { position: absolute; left: 0; top: 0; display: grid; gap: var(--s8); width: 304px; pointer-events: auto; text-shadow: 0 0 3px var(--ground), 0 0 6px var(--ground), 0 0 12px var(--ground); animation: named .3s ease-out; }
+.star-card .name { font-size: var(--large); font-weight: var(--bold); text-wrap: balance; overflow-wrap: anywhere; }
+.star-card a:hover { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.star-card .facts { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s8); }
+.star-card .facts .warn { color: var(--warn); }
+.star-card li a { display: grid; grid-template-columns: var(--sign) auto minmax(0, 1fr) auto; align-items: baseline; gap: 0 var(--s8); padding-block: var(--hair); }
+.star-card li span:not(.family) { overflow: hidden; white-space: nowrap; color: var(--soft); animation-name: tail; animation-timeline: scroll(self inline); }
+.star-card li b { font-weight: var(--medium); }
+.star-card li .chosen b { color: var(--ai); }
+.star-card.plan li { display: flex; gap: var(--s8); align-items: baseline; }
+.star-card .ties { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 0 var(--s8); align-items: baseline; }
+.star-card .ties > :not(small:first-child) { grid-column: 2; }
+.star-card .ties > button { display: flex; align-items: baseline; gap: var(--s4); min-width: 0; grid-column: 2; }
+.star-card .ties > button > span:last-child { overflow: hidden; white-space: nowrap; animation-name: tail; animation-timeline: scroll(self inline); }
+.star-card .ties > button:hover { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.star-card .whole-chain { justify-self: start; color: var(--soft); font-size: var(--small); }
+.star-card .whole-chain:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.star-card .last { display: block; max-height: 3lh; overflow: hidden; color: var(--soft); animation-name: tail; animation-timeline: scroll(self block); }
+.star-card .last small { margin-inline-end: var(--s8); color: var(--ink); }
+
+/* A star as small as a letter. */
+.star-sign > svg { overflow: visible; }
+.star-sign :is(.glow, .body) { fill: var(--ai); }
+.star-sign .heart { fill: var(--good-area); }
+.star-sign.done :is(.glow, .body) { fill: var(--good-area); }
+.star-sign.held :is(.glow, .body) { fill: var(--bad); }
+.star-sign :is(.dust, .glow):is(.waiting *) { fill: var(--soft); }
+.star-sign .ring { fill: none; stroke: var(--soft); stroke-width: 1.5; }
+
+/* Time: the wake over the whole width, and one line with the clock. */
+.stage > .wake { grid-area: wake; height: auto; margin-inline: calc(-1 * var(--edge)); }
+.time { grid-area: clock; display: flex; align-items: center; gap: var(--s12); padding-bottom: var(--s8); }
+.start-stop { display: grid; place-items: center; width: max(40px, var(--control)); aspect-ratio: 1; border-radius: 50%; background: var(--ink); color: var(--ground); transition: scale var(--press), background var(--quick); }
+.start-stop:hover { background: color-mix(in srgb, var(--ink) 84%, var(--ground)); }
+.start-stop:active { scale: .94; }
+.start-stop .icon { width: 21px; height: 21px; }
+.time output { display: flex; align-items: baseline; gap: var(--s8); min-width: 130px; white-space: nowrap; }
+.time output b { font-size: var(--large); }
+.time output span { color: var(--soft); }
+.time .ways { display: flex; gap: var(--s8); margin-inline-start: auto; }
+.time .tour { display: flex; flex: 1; align-items: center; gap: var(--s12); min-width: 0; }
+.time .tour :is(span, small) { flex: none; color: var(--soft); }
+.time .tour a { min-width: 0; max-height: 1lh; overflow: hidden; font-weight: var(--bold); animation-name: tail; animation-timeline: scroll(self inline); }
+.time .tour a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.time .tour .button { flex: none; }
+.time .tour .button:last-child { margin-inline-start: auto; }
+.aloud { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@container overview (max-width: 959px) { .near .still-open { grid-area: open; min-height: 0; margin-bottom: var(--s8); display: grid; grid-template-rows: auto minmax(0, 1fr); align-content: start; } }
+
+/* Below the picture: the zones, and figures of the machines and of the talk. */
+.figures.zones tbody th { padding-inline-start: calc(var(--s16) * var(--deep)); }
+.meters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s16) var(--s24); }
+.meter { display: grid; }
+.meter > span { overflow: hidden; color: var(--soft); font-size: var(--small); animation-name: tail; animation-timeline: scroll(self inline); }
+.meter b { font-size: var(--large); }
+.meter i { height: 5px; margin-block: var(--s4); border-radius: 3px; background: linear-gradient(var(--soft) 0 0) 0 / var(--share) 100% no-repeat var(--track); }
+.meter i.high { background-image: linear-gradient(var(--bad) 0 0); }
+.meter small { white-space: normal; }
+
+@container overview (min-width: 960px) {
+  .names { mask: linear-gradient(90deg, #000 calc(100% - 364px), transparent calc(100% - 322px)); }
+  .picture:has(> .sky:focus-visible)::after { right: 344px; }
+}
+@container overview (max-width: 959px) {
+  .overview > .stage { height: auto; grid-template: "head" auto "seat" minmax(0, 1fr) "wake" var(--wake) "clock" var(--clock) "open" auto "words" auto / minmax(0, 1fr); }
+  .picture { --least: max(480px, 100svh - 260px); position: relative; inset: auto; grid-area: 1 / 1 / 3 / 2; height: var(--high, var(--least)); margin: calc(-1 * var(--top)) calc(-1 * var(--edge)) 0; overflow: hidden; }
+  .beside { grid-template: auto / repeat(2, minmax(0, 1fr)); gap: var(--s24); margin-top: var(--s24); overflow: visible; }
+  .beside .needs { grid-column: 1 / -1; }
+  .rows { overflow: visible; }
+  .rows > .row { min-height: var(--control); }
+  .rows > :nth-child(n + 8) { display: none; }
+  .near .still-open { margin-top: var(--s16); }
+}
+@container overview (max-width: 620px) {
+  .overview > .stage { margin-top: 0; padding-top: 0; grid-template: "head" auto "first" auto "seat" auto "wake" var(--wake) "clock" auto "open" auto "words" auto "lately" auto / minmax(0, 1fr); }
+  .stage .head { min-height: 0; }
+  .tally { gap: 0 var(--s12); font-size: var(--small); }
+  .picture { --least: clamp(400px, 100svh - 380px, 620px); grid-area: seat; margin-top: 0; }
+  .stage:has(.needs ul) .picture { --least: clamp(320px, 100svh - 480px, 560px); }
+  .zone b { font-size: var(--small); }
+  .time { flex-wrap: wrap; }
+  .time .ways { width: 100%; gap: var(--s4); justify-content: space-between; margin: 0; }
+  .time .ways :is(.tabs button, .button.select) { padding-inline: var(--s8); }
+  .time .tour { flex-wrap: wrap; width: 100%; flex: none; gap: var(--s4) var(--s12); }
+  .time .tour a { width: 100%; }
+  /* a board without a zone: no empty sky, and nothing that only says that it is empty, but what waits and what one does next */
+  .stage.bare > :is(.picture, .seat, .strip, .time, .coming), .stage.bare section:has(> .empty), .overview:has(> .stage.bare) > :is(.quarters, section:has(> .empty)) { display: none; }
+  .overview > .stage.bare { grid-template: "head" auto "first" auto "next" auto "words" auto "lately" auto / minmax(0, 1fr); }
+  .beside > .next { grid-area: next; display: grid; gap: var(--s12); margin-block: var(--s16); color: var(--soft); }
+  /* what waits for the reader stands above the picture, everything else below it */
+  .beside:not(:has(.playing-feed)) { display: contents; }
+  .beside > .needs { grid-area: first; margin-block: var(--s8) var(--s4); }
+  .beside > .said-lately { grid-area: words; }
+  .beside > .lately { grid-area: lately; margin-top: var(--s16); }
+  .meters { gap: var(--s12); }
+}
+:root:not([data-still]) .picture { transition: height .85s cubic-bezier(.16, 1, .3, 1); } /* together with the flight of the eye */
+.meter i { transition: width var(--glide); }
+.stage.playing ~ * .parts i { transition: none; } /* while the record plays every figure is new several times a second */

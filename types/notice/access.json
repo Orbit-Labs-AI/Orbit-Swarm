@@ -1,0 +1,53 @@
+{
+  "board": "notice",
+  "id": "access",
+  "base": "allow",
+  "title": "Access request",
+  "zh": "权限申请",
+  "about": "A colleague asked for a higher right in a zone they can see.",
+  "differs": "Grants or refuses one requested zone right after re-checking eligibility; never standing.",
+  "fields": {
+    "who": {
+      "type": "text",
+      "must": true
+    },
+    "right": {
+      "type": "text",
+      "must": true
+    },
+    "level": {
+      "type": "number",
+      "must": true
+    },
+    "prior": {
+      "type": "text"
+    }
+  },
+  "rules": {
+    "to": [
+      "order"
+    ],
+    "cause": "access:{who}:{zone}",
+    "group": "access:{who}:{zone}",
+    "silence": "no",
+    "keep": "no",
+    "proof": "device",
+    "voices": 1,
+    "climbs": false,
+    "agent": false,
+    "choices": [
+      "allow",
+      "refuse"
+    ],
+    "says": {
+      "en": {
+        "title": "{who} asks for {right} in {zone}",
+        "why": "Decide whether {who} may hold {right} in {zone}."
+      },
+      "zh": {
+        "title": "{who}申请{zone}的{right}权限",
+        "why": "决定是否授予{who}在{zone}的{right}权限。"
+      }
+    }
+  }
+}

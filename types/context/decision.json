@@ -1,0 +1,7 @@
+{
+  "board": "context", "id": "decision", "base": "doc", "format": 1, "title": "Decision", "zh": "决策",
+  "about": "One question, its answer and its reason.",
+  "differs": "New decisions name the one they replace.",
+  "fields": {},
+  "rules": {"place":"/decisions/{date}-{title}.md","lasts":true}
+}

@@ -1,0 +1,24 @@
+{
+  "about": "The mark is the O of the Orbit brand alone, in its champagne gold on a transparent ground, the same on light and dark. Never on a tile, never another weight, color, frame or shadow.",
+  "kit": "2026-10-31",
+  "mark": {
+    "file": "web/mark.svg",
+    "from": "identity/kits/2026-10-31/06-wordmark-orbit-labs/orbit-labs-wordmark-night.svg",
+    "sha256": "b60e7cd7e0808bcb7dbd1a6f17ab9cd2a48d6a4fe1df89620285521f0a058cd6",
+    "path": "addc729e346af2b0b2157912a6732ace95ee36de2359091f34d6a942e7c939d6"
+  },
+  "pictures": [
+    {
+      "file": "web/icons/mark-180.png",
+      "sha256": "90d90d73a49e079dc14a5f5a42e567ee8fb47c60294b3e79ebd9a298906d2c7d"
+    },
+    {
+      "file": "web/icons/mark-192.png",
+      "sha256": "13dc8b60d8dda1c702924a9710001f2bb041069258d09cf7e527d07eaefc3802"
+    },
+    {
+      "file": "web/icons/mark-512.png",
+      "sha256": "a2d6cd3621643187e4346942c0f56bf33b118fa0f8495c5e7f20be4d64a6b061"
+    }
+  ]
+}

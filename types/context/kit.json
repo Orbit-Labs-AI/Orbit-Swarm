@@ -1,0 +1,8 @@
+{
+  "board": "context", "id": "kit", "base": "file", "format": 1, "title": "Kit", "zh": "配置件",
+  "about": "Part of what each agent receives.",
+  "differs": "A base for specific kit types.",
+  "abstract": true,
+  "fields": {"when":{"type":"text"},"off":{"type":"flag"},"fixed":{"type":"flag"},"name":{"type":"text","max":64}},
+  "rules": {"change":"work","lasts":true,"review":true}
+}

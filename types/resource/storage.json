@@ -1,0 +1,17 @@
+{
+  "board": "resource",
+  "id": "storage",
+  "title": "Storage",
+  "zh": "存储",
+  "about": "Disk space held until the files are gone.",
+  "differs": "Disk space held until the files are gone.",
+  "rules": {
+    "amounts": [
+      {
+        "name": "disk",
+        "unit": "GiB",
+        "returned": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "board": "notice",
+  "id": "stuck",
+  "base": "decide",
+  "title": "Stuck task",
+  "zh": "停住的任务",
+  "about": "The engine held a task and whoever leads passed the choice to a person.",
+  "differs": "Offers bounded recovery choices: three more rounds, accept as is, change conditions, or drop.",
+  "fields": {
+    "task": {
+      "type": "text",
+      "must": true
+    },
+    "reason": {
+      "type": "text"
+    }
+  },
+  "rules": {
+    "to": [
+      "order"
+    ],
+    "cause": "stuck:{task}",
+    "group": "stuck:{zone}",
+    "silence": "wait",
+    "keep": "no",
+    "proof": "terminal",
+    "voices": 1,
+    "climbs": true,
+    "agent": false,
+    "choices": [
+      "again",
+      "accept",
+      "change",
+      "drop"
+    ],
+    "says": {
+      "en": {
+        "title": "Task {task} is stuck",
+        "why": "Automatic retries stopped; choose whether to continue, accept, adjust, or drop it."
+      },
+      "zh": {
+        "title": "任务{task}已停住",
+        "why": "自动重试已停止，请选择继续、接受、修改条件或取消。"
+      }
+    }
+  }
+}

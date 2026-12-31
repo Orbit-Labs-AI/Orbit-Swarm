@@ -1,0 +1,16 @@
+{
+  "board": "message",
+  "id": "answer",
+  "base": "note",
+  "title": "Answer",
+  "zh": "回答",
+  "about": "Replies to a message.",
+  "differs": "It names the message it answers and carries the fields that message asks for.",
+  "rules": {
+    "sky": {
+      "tone": "good",
+      "way": "return"
+    },
+    "wakes": true
+  }
+}

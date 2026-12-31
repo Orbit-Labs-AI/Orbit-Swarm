@@ -1,0 +1,10 @@
+{
+  "board": "role",
+  "id": "reader",
+  "title": "Reader",
+  "zh": "读者",
+  "about": "Reads material, tasks and discussions in a zone without editing or receiving dispatch.",
+  "differs": "Every working role can edit or claim tasks. A reader only observes and never receives dispatches.",
+  "fields": {},
+  "rules": {}
+}

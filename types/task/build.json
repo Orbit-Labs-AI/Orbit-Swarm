@@ -1,0 +1,14 @@
+{
+  "board": "task",
+  "id": "build",
+  "title": "Build",
+  "zh": "实现",
+  "base": "task",
+  "about": "Makes a new working result.",
+  "differs": "A fix repairs something that already exists.",
+  "rules": {
+    "branch": {
+      "value": "yes"
+    }
+  }
+}

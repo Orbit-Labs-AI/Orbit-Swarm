@@ -1,0 +1,7 @@
+{
+  "board": "context", "id": "server", "base": "kit", "format": 1, "title": "Server", "zh": "MCP服务",
+  "about": "An MCP server shared across harnesses.",
+  "differs": "Not a permission to call its tools.",
+  "fields": {"command":{"type":"text"},"args":{"type":"list"},"url":{"type":"text"},"tools":{"type":"list"}},
+  "rules": {"place":"/kit/server/{name}.json","change":"admin","runs":"command"}
+}

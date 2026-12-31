@@ -1,0 +1,9 @@
+{
+  "board": "task",
+  "id": "repair",
+  "title": "Repair",
+  "zh": "排障",
+  "base": "fix",
+  "about": "Resolves a problem with the swarm itself.",
+  "differs": "A repair identifies the incident, not just a product bug."
+}

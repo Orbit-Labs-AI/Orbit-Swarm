@@ -1,0 +1,7 @@
+{
+  "board": "context", "id": "prompt", "base": "kit", "format": 1, "title": "Prompt", "zh": "系统提示",
+  "about": "Who an agent is and how it speaks.",
+  "differs": "Part of its system prompt, not a task brief.",
+  "fields": {},
+  "rules": {"place":"/kit/prompt/{title}.md","change":"lead"}
+}

@@ -1,0 +1,8 @@
+{
+  "board": "tag",
+  "id": "feature",
+  "title": "Feature",
+  "zh": "功能",
+  "about": "Adds a capability.",
+  "differs": "A fix corrects an existing capability."
+}

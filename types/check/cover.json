@@ -1,0 +1,34 @@
+{
+  "board": "check",
+  "id": "cover",
+  "base": "exit",
+  "title": "Changed lines",
+  "zh": "变动行覆盖率",
+  "about": "Read lcov or Cobertura coverage.",
+  "differs": "Only executed changed lines count.",
+  "cases": [
+    {
+      "say": "Coverage at or above 80% holds",
+      "facts": {
+        "code": 0,
+        "changed": 0.85
+      },
+      "then": {
+        "holds": true
+      }
+    },
+    {
+      "say": "Coverage below 80% fails",
+      "facts": {
+        "code": 0,
+        "changed": 0.5
+      },
+      "then": {
+        "holds": false
+      }
+    }
+  ],
+  "rules": {
+    "holds": "changed >= 80%"
+  }
+}

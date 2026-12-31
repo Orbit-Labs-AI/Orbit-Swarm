@@ -1,0 +1,135 @@
+/* What waits for him: the list at the left, the one he looks at beside it. The list has no boxes; only what is chosen lies on a ground of its own. */
+.notice-book { display: grid; grid-template-columns: minmax(300px, 5fr) minmax(0, 9fr); align-items: start; column-gap: var(--s32); }
+main.notices > .notice-book { margin-top: var(--s12); }
+.notice-list { min-width: 0; margin-inline: calc(-1 * var(--s12)) 0; }
+.notice-list h3:not(.reader *) { padding: var(--s12) var(--s12) var(--s4); color: var(--soft); font-size: var(--small); }
+.notice-row { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 0 var(--s12); width: 100%; padding: var(--s12); border-radius: var(--round); text-align: start; transition: background var(--quick); }
+.notice-row > .form { grid-row: 1 / 3; color: var(--soft); }
+.notice-row > b { font-weight: var(--medium); text-wrap: pretty; overflow-wrap: anywhere; }
+.notice-row > .soft { font-size: var(--small); }
+.notice-row:hover { background: var(--tint); }
+.notice-row[aria-current] { background: var(--ai-tint); }
+.notice-row[aria-current] > .form { color: var(--ai); }
+.notice-row[aria-current] > b { font-weight: var(--bold); }
+.notice-row em { margin-inline-end: var(--s8); font-weight: var(--medium); }
+.urgent { color: var(--bad); }
+
+.reader { min-width: 0; max-width: 780px; padding-top: var(--s12); }
+/* What one reads stays beside the list, however far down one has chosen it; what is longer than the window scrolls by itself. */
+.notice-book > .reader { position: sticky; top: 48px; max-height: calc(100dvh - 72px); margin-inline: calc(-1 * var(--s4)); padding-inline: var(--s4); padding-bottom: var(--s24); overflow-y: auto; scrollbar-width: thin; }
+.reader > * + * { margin-top: var(--s16); }
+.reader-facts { display: flex; flex-wrap: wrap; gap: 0 var(--s16); color: var(--soft); font-size: var(--small); }
+.reader-facts > b { color: var(--ai); }
+.reader > .reader-facts + h2 { margin-top: var(--s4); font-size: var(--head); }
+.reader > h2 + p { margin-top: var(--s8); }
+/* What a question speaks of lies in it: a picture as large as there is room, a text by its beginning, which fades where it goes on. */
+.enclosed { display: grid; gap: var(--s8); justify-items: start; }
+.enclosed-name { display: flex; align-items: center; gap: var(--s8); font-weight: var(--medium); }
+.enclosed-name .icon { color: var(--soft); }
+.enclosed-name:hover > span { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.enclosed > a:has(img) { width: 100%; }
+.enclosed img { display: block; max-width: 100%; max-height: 320px; border-radius: var(--round); }
+.enclosed > .prose { width: 100%; max-height: 12lh; padding-inline-start: var(--s12); border-inline-start: 2px solid var(--line); overflow: hidden; animation-name: tail; animation-timeline: scroll(self block); }
+.reader h3 { display: flex; align-items: center; gap: var(--s8); font-size: var(--large); }
+.reader h3 > small { color: var(--soft); font-weight: var(--regular); font-size: var(--text); }
+.reader .holds { margin-top: var(--s24); }
+.reader .holds .crew { margin-top: var(--s8); }
+.reader .holds .crew li, .point-open .crew li { grid-template-columns: minmax(0, 1fr) auto; }
+
+/* The choices, each with what follows from it. The ring at the left says which one stands; the recommended one says so in words. */
+.compose.answer { gap: var(--s12); }
+.options-of { display: grid; gap: var(--s8); }
+.option { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 0 var(--s12); padding: var(--s12) var(--s16); border-radius: var(--round); background: var(--tint); cursor: pointer; transition: background var(--quick), box-shadow var(--quick); }
+.option:hover { background: var(--track); }
+.option.on { background: var(--ai-tint); box-shadow: inset 0 0 0 1px var(--ai); }
+.option > input { width: 20px; height: 20px; margin: var(--hair) 0 0; accent-color: var(--ai); }
+.option > .soft { grid-column: 2; font-size: var(--small); }
+.option-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s12); }
+.option-name > em { color: var(--ai); font-size: var(--small); }
+.option:has(:focus-visible) { outline: 2px solid var(--ai); outline-offset: 2px; }
+.option > input:focus-visible { outline: none; }
+.part-of { display: grid; gap: var(--s8); }
+.part-of h3 { font-size: var(--text); }
+.answer > .soft { font-size: var(--small); }
+:is(.deed-of, .ways-of) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s8); }
+.answer footer .even { min-width: 128px; justify-content: center; color: var(--ink); }
+.answer footer .select { background: none; color: var(--ink); font-size: var(--text); font-weight: var(--regular); padding-inline: var(--s16); }
+.answer footer .select:hover { background: var(--tint); }
+.fixed-of { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; gap: var(--s4) var(--s16); padding: var(--s12) var(--s16); border-radius: var(--round); background: var(--tint); }
+.fixed-of dt { color: var(--soft); font-size: var(--small); }
+.fixed-of dd { margin: 0; overflow-wrap: anywhere; }
+.fixed-of code { display: block; max-height: 40vh; overflow-y: auto; white-space: pre-wrap; }
+.word { color: inherit; text-align: start; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 4px; }
+.word:hover { color: var(--ai); text-decoration-color: currentcolor; }
+
+.points-of { display: grid; }
+.points-of > li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto var(--control); align-items: center; gap: 0 var(--s8); min-height: 40px; border-top: 1px solid var(--line); }
+.points-of > li > b { color: var(--soft); font-weight: var(--medium); }
+.points-of > li > :is(p, textarea) { grid-column: 2 / -1; margin-bottom: var(--s8); }
+.points-of > .back > span { color: var(--warn); }
+.steps-of { display: grid; gap: var(--s16); }
+.steps-of > li > * + * { margin-top: var(--s4); }
+.steps-of > li > :not(.tick) { margin-inline-start: calc(var(--icon) + var(--s8)); }
+.steps-of > .over > :not(.tick) { display: none; }
+.steps-of > .over > .tick { color: var(--good-text); }
+.steps-of img { display: block; max-width: min(100%, 520px); border-radius: var(--round); }
+.command { display: flex; align-items: center; justify-content: space-between; gap: var(--s8); padding-inline-start: var(--s12); border-radius: var(--round); background: var(--track); }
+.command > pre { min-width: 0; padding-block: var(--s8); overflow-x: auto; scrollbar-width: thin; font-size: var(--small); overflow-wrap: normal; }
+
+/* The seconds in which an answer can be taken back run out along its lower edge. */
+.going { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s8) var(--s16); padding: var(--s12) var(--s12) var(--s12) var(--s16); border-radius: var(--round); background: var(--ai-tint); overflow: hidden; }
+.going > p { flex: 1 1 240px; }
+.going::after { content: ""; position: absolute; inset: auto 0 0; height: 2px; background: var(--ai); transform-origin: 0 50%; animation: runs-out var(--left) linear both; }
+.outcome { display: grid; gap: var(--s8); }
+.outcome-words { font-size: var(--large); }
+.outcome-deeds { display: flex; flex-wrap: wrap; gap: var(--s8); margin-top: var(--s4); }
+.one-of + .one-of::before { content: ", "; }
+:lang(zh) .one-of + .one-of::before { content: "，"; }
+
+/* Since he was here: one line, and the few lines behind a figure when he wants them. */
+.away { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s16); min-width: 0; }
+.away > p { flex: 1 1 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s16); min-width: min(100%, 320px); }
+.away > .deeds { align-self: center; }
+.away-figure { color: var(--soft); white-space: nowrap; }
+.away-figure > b { color: var(--ink); font-size: var(--large); }
+.away-figure.ai > b { color: var(--ai); }
+.away-figure.bad > b { color: var(--bad); }
+.away-figure.good > b { color: var(--good-text); }
+button.away-figure:hover { color: var(--ink); }
+.away-figure[aria-expanded="true"] { color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
+.away-lines { flex-basis: 100%; display: grid; gap: var(--s4); padding-block: var(--s8) var(--s4); }
+.away-lines > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s16); }
+.away-lines .soft { font-size: var(--small); }
+
+/* What stands still lies over every page as long as it does. */
+.halts { position: sticky; z-index: 3; top: 0; display: grid; background: color-mix(in srgb, var(--warn) 14%, var(--ground)); border-radius: var(--sheet) var(--sheet) 0 0; }
+.halt { display: flex; align-items: center; gap: var(--s12); padding: var(--s8) max(var(--edge), (100% - var(--page)) / 2); }
+.halt > .icon { color: var(--warn); }
+.halt > p { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s16); }
+.halt > p > span { color: var(--soft); font-size: var(--small); }
+.halt .button { background: var(--ink); color: var(--ground); }
+.halt .button .icon { display: none; }
+@container pane (max-width: 815px) {
+  .notice-book { display: block; }
+  .notice-list { margin-inline: calc(-1 * var(--s12)); }
+  .notice-list .reader { padding: var(--s8) var(--s12) var(--s24); }
+}
+@media (max-width: 759px) {
+  .option { min-height: 48px; }
+  /* The deed stays in reach of the thumb while the choices go by; what else he may do comes after them. */
+  .answer footer { display: contents; }
+  .deed-of { position: sticky; bottom: calc(var(--thumb) + env(safe-area-inset-bottom)); z-index: 2; margin-inline: calc(-1 * var(--s12)); padding: var(--s8) var(--s12); background: var(--ground); box-shadow: 0 -12px 12px -4px var(--ground); }
+  .deed-of > .button { flex: 1; justify-content: center; min-height: 48px; }
+  html:has(.deed-of) { scroll-padding-block-end: calc(140px + env(safe-area-inset-bottom)); } /* a field that one comes to stands above it, not below */
+  .halt { flex-wrap: wrap; padding-inline: var(--s16); }
+}
+/* A finger sees what it can press; for a pointer the words of a quiet button stand on the edge of the others. */
+@media (pointer: coarse), (max-width: 759px) { .answer footer .select { background: var(--tint); } }
+.calls { display: grid; gap: var(--s8); margin-block: var(--s8); padding: var(--s12); border-radius: var(--round); background: var(--tint); }
+.calls > p { display: grid; }
+.calls-deeds { display: flex; gap: var(--s8); }
+/* On the overview it stands above what waits for him, as wide as that column. */
+.needs > .away { margin-bottom: var(--s8); padding-bottom: var(--s8); border-bottom: 1px solid var(--line); }
+.needs > .away > p { flex-basis: 100%; }
+.needs > .away > .deeds { margin-inline-start: auto; }
+@media (pointer: fine) and (min-width: 760px) { .needs > .away > a { margin-inline-start: calc(-1 * var(--s16)); } } /* its words stand on the edge of the others */

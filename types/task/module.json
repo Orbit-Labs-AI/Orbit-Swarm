@@ -1,0 +1,17 @@
+{
+  "board": "task",
+  "id": "module",
+  "title": "Module",
+  "zh": "模块",
+  "base": "task",
+  "about": "Groups tasks that deliver a common result.",
+  "differs": "The parts do the work; a planner supplies missing parts.",
+  "rules": {
+    "role": {
+      "value": "plan"
+    },
+    "branch": {
+      "value": "repeat"
+    }
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "board": "check",
+  "id": "json",
+  "base": "exit",
+  "title": "JSON report",
+  "zh": "JSON 报告",
+  "about": "Read fields of the last object.",
+  "differs": "Requires a complete object.",
+  "cases": [
+    {
+      "say": "Zero exit with JSON report holds",
+      "facts": {
+        "code": 0
+      },
+      "then": {
+        "holds": true
+      }
+    },
+    {
+      "say": "Non-zero exit fails",
+      "facts": {
+        "code": 1
+      },
+      "then": {
+        "holds": false
+      }
+    }
+  ],
+  "rules": {
+    "holds": "code == 0"
+  }
+}

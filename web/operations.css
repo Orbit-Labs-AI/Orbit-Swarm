@@ -1,0 +1,91 @@
+/* A table whose first column is the thing and whose others say what holds for it. */
+.wide-table { overflow-x: auto; scrollbar-width: none; }
+.wide-table table { width: 100%; border-spacing: 0; }
+.wide-table :is(th, td) { height: 48px; padding: var(--s4) var(--s24) var(--s4) 0; border-bottom: 1px solid var(--line); text-align: start; white-space: nowrap; }
+.wide-table thead th { height: 36px; color: var(--soft); font-size: var(--small); font-weight: var(--regular); }
+.wide-table :is(th, td):last-child { width: 1%; padding-inline-end: 0; }
+.wide-table tbody th { font-weight: var(--bold); }
+.wide-table th small { display: block; font-weight: var(--regular); }
+.wide-table .soft { color: var(--soft); font-weight: var(--regular); }
+.wide-table .warn { color: var(--warn); }
+.wide-table .bad { color: var(--bad); }
+.wide-table > p { margin-top: var(--s16); font-size: var(--small); }
+.wide-table .gauge { grid-template-columns: minmax(80px, 1fr) 36px; align-items: center; width: 200px; }
+.wide-table .gauge > small { text-align: end; }
+.trials tbody td { height: 60px; }
+
+/* How much is taken of what there is: a bar and its figure. */
+.gauge { display: grid; gap: var(--s4); min-width: 0; }
+.gauge > i { height: 6px; border-radius: 3px; background: linear-gradient(var(--ai) 0 0) 0 / var(--share) 100% no-repeat var(--track); }
+.gauge.near > i { background-image: linear-gradient(var(--warn) 0 0); }
+.gauge > small { color: var(--soft); }
+.halves { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr)); gap: var(--s32) var(--s48); margin-top: var(--s32); align-items: start; }
+.halves > * { min-width: 0; }
+.holds { padding: 0; list-style: none; }
+.holds > li, .machine-line { display: grid; grid-template-columns: minmax(0, 1fr) repeat(2, minmax(72px, 144px)); align-items: center; gap: var(--s4) var(--s16); min-height: 60px; padding-block: var(--s8); border-bottom: 1px solid var(--line); }
+.holds > li:last-child { border-bottom-color: transparent; }
+.holds.accounts > li { grid-template-columns: minmax(0, 1fr) minmax(96px, 186px); }
+.machine-line { grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(72px, 1fr)); column-gap: var(--s32); }
+:where(.shown:has(.machine-line > .act > button)) .machine-line { grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(72px, 1fr)) 184px; } /* the same for all, so that the bars stand below each other */
+.act { text-align: end; }
+.act .quiet-one { margin-inline-end: calc(-1 * var(--s12)); font-weight: var(--regular); }
+.held-by { display: grid; min-width: 0; }
+.held-by small { white-space: normal; }
+.held-by .soft { color: var(--soft); }
+.held-by .warn { color: var(--warn); }
+.held-by .bad { color: var(--bad); }
+.machine + .machine, .shown.repo > section + section { margin-top: var(--s24); }
+.row .state.bad { color: var(--bad); }
+.row.job { grid-template-columns: var(--sign) minmax(0, 1fr) 180px 72px 110px var(--when); }
+.row.loan { grid-template-columns: var(--sign) minmax(0, 1fr) 180px 190px auto; }
+.hint { margin-top: var(--s24); font-size: var(--small); }
+.row.job .soft { font-size: var(--small); }
+
+/* What one has to know to look after the server. */
+.halves.server { grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); margin-top: var(--s8); }
+.care { padding: 0; list-style: none; }
+.care li { display: grid; grid-template-columns: var(--sign) 116px minmax(0, 1fr) auto; align-items: baseline; gap: var(--s4) var(--s16); padding-block: var(--s12); border-bottom: 1px solid var(--line); }
+.care li > .sign { align-self: start; }
+.care li > .button { margin-block: calc(-1 * var(--s8)); margin-inline-end: calc(-1 * var(--s12)); }
+.care span { text-wrap: pretty; }
+.care .soft { color: var(--soft); }
+.care .warn { color: var(--warn); }
+.care .bad { color: var(--bad); }
+.server section > * + * { margin-top: var(--s8); }
+@container pane (max-width: 759px) {
+  .wide-table :is(th, td) { padding-inline-end: var(--s16); }
+  /* on a phone a row is a small block with everything in it, and what a cell says has its name beside it */
+  :is(.limits, .trials) :is(table, tbody) { display: block; }
+  :is(.limits, .trials) thead, .limits td:empty { display: none; }
+  :is(.limits, .trials) :is(th, td) { width: auto; height: auto; padding: 0; border: 0; white-space: normal; }
+  :is(.limits, .trials) :is(th, td):last-child { width: auto; }
+  .limits tr { display: grid; grid-template-columns: 116px minmax(0, 1fr); align-items: center; gap: var(--s4) var(--s16); padding-block: var(--s12); border-top: 1px solid var(--line); }
+  .limits .same-account { padding-top: 0; border-top: 0; }
+  .limits .same-account th { display: none; }
+  .limits td[data-of] { color: var(--soft); font-size: var(--small); }
+  .limits td[data-of]::before { content: attr(data-of) " "; }
+  .limits .gauge { width: 100%; }
+  .limits .act { display: flex; grid-column: 1 / -1; gap: var(--s8); }
+  .act .quiet-one { margin-inline-end: 0; }
+  .trials tr { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s8) var(--s16); padding-block: var(--s16); border-top: 1px solid var(--line); }
+  .trials thead tr { display: none; }
+  .trials tbody td { height: auto; }
+  .trials tbody th { flex: 1 0 100%; }
+  .trials th small { white-space: normal; }
+  .trials td[data-of] { display: inline-flex; flex-direction: row-reverse; align-items: center; gap: var(--s4); font-size: var(--small); }
+  .trials td[data-of]::before { content: attr(data-of); color: var(--soft); }
+  .shown .machine-line { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: var(--s16); }
+  .machine-line > :is(.held-by, .act) { grid-column: 1 / -1; }
+  .machine-line > .act { display: flex; gap: var(--s8); }
+  .machine-line > .act .quiet-one { margin: 0; }
+  .row:is(.job, .loan) { grid-template-columns: var(--sign) minmax(0, 1fr) auto; }
+  .row.job > .soft { display: none; }
+  .row.job > .who { display: block; grid-area: 2 / 2; }
+}
+@container pane (max-width: 480px) {
+  .holds > li { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .holds > li > .held-by { grid-column: 1 / -1; }
+  .care li { grid-template-columns: var(--sign) minmax(0, 1fr); }
+  .care li > span { grid-column: 2; }
+  .care li > .button { grid-column: 2; justify-self: start; margin-block: 0; margin-inline-start: calc(-1 * var(--s12)); }
+}

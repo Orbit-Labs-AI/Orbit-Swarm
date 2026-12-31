@@ -1,0 +1,19 @@
+.stage .beside:has(.playing-feed) { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.beside > .playing-feed { grid-template-rows: auto auto minmax(0, 1fr); }
+.playing-feed .stream-count { font-size: var(--small); color: var(--soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.playing-feed .stream-retry { text-align: start; color: var(--warn); }
+/* What comes in at the top pushes the others down; at both ends the rows fade into the sky. */
+.playing-feed .stream-window { grid-row: 3; overflow: hidden; contain: strict; mask-image: linear-gradient(transparent, #000 8px, #000 calc(100% - 32px), transparent); }
+.playing-feed .roll { will-change: transform; font-variant-numeric: tabular-nums; }
+.playing-feed .roll > .row { animation: coming .3s ease-out; }
+.playing-feed .roll p:empty::before { content: "\200b"; }
+.playing-feed .stream-empty:not([hidden]) { display: block; padding-top: var(--s8); color: var(--soft); }
+@keyframes coming { from { opacity: 0; } }
+@container overview (max-width: 959px) {
+  .stage .beside:has(.playing-feed) { height: min(430px, 70dvh); }
+}
+
+/* What waits for the reader is one target as a whole, also where only the line of facts is touched. */
+.needs li { position: relative; }
+.needs li > a::after { content: ""; position: absolute; inset: 0; }
+.needs > .group { position: relative; z-index: 1; }

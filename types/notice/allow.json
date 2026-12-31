@@ -1,0 +1,21 @@
+{
+  "board": "notice",
+  "id": "allow",
+  "abstract": true,
+  "title": "Allow",
+  "zh": "许可",
+  "about": "A person says yes or no to one specific action or grant.",
+  "differs": "Silence is always no, never climbs below a person, and is raised by the hub alone.",
+  "rules": {
+    "to": [
+      "order",
+      "own"
+    ],
+    "silence": "no",
+    "keep": "alike",
+    "proof": "device",
+    "voices": 1,
+    "climbs": false,
+    "agent": false
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "board": "tag",
+  "id": "regression",
+  "title": "Regression",
+  "zh": "回退",
+  "base": "bug",
+  "about": "Repairs a previously working result.",
+  "differs": "Names the change that broke it.",
+  "rules": {
+    "colour": "red"
+  }
+}

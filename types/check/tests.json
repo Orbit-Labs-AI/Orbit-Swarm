@@ -1,0 +1,51 @@
+{
+  "board": "check",
+  "id": "tests",
+  "base": "exit",
+  "title": "Test summary",
+  "zh": "测试结果",
+  "about": "Read the final case summary.",
+  "differs": "A green process alone proves nothing ran.",
+  "cases": [
+    {
+      "say": "All passing tests hold",
+      "facts": {
+        "code": 0,
+        "passed": 5,
+        "failed": 0
+      },
+      "then": {
+        "holds": true,
+        "unknown": false
+      }
+    },
+    {
+      "say": "Any failed test fails",
+      "facts": {
+        "code": 1,
+        "passed": 4,
+        "failed": 1
+      },
+      "then": {
+        "holds": false,
+        "unknown": false
+      }
+    },
+    {
+      "say": "Zero tests executed is unknown",
+      "facts": {
+        "code": 0,
+        "passed": 0,
+        "failed": 0
+      },
+      "then": {
+        "holds": false,
+        "unknown": true
+      }
+    }
+  ],
+  "rules": {
+    "holds": "failed == 0 and passed > 0",
+    "unknown": "passed + failed == 0"
+  }
+}

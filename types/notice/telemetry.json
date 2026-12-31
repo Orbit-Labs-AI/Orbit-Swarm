@@ -1,0 +1,34 @@
+{
+  "board": "notice",
+  "id": "telemetry",
+  "base": "read",
+  "title": "Telemetry",
+  "zh": "遥测",
+  "about": "Informs the owner once that anonymous daily usage and fault counts are enabled by default.",
+  "differs": "No choice buttons; shown once per installation, turns off in one step via telemetry.off.",
+  "fields": {},
+  "rules": {
+    "to": [
+      "own"
+    ],
+    "cause": "telemetry:notice",
+    "group": "telemetry",
+    "silence": "wait",
+    "due": "14d",
+    "keep": "no",
+    "proof": "terminal",
+    "voices": 1,
+    "climbs": false,
+    "agent": false,
+    "says": {
+      "en": {
+        "title": "Anonymous usage counts are on",
+        "why": "Orbit Swarm sends anonymous counts once a day, so that its makers see what is used and what fails: how often, never what. See the next report: swarm telemetry show. Turn it off: swarm telemetry off."
+      },
+      "zh": {
+        "title": "匿名统计默认已开启",
+        "why": "Orbit Swarm 每天发送一次匿名计数，帮助开发者了解哪些功能常用、哪些地方出错：只报次数，不含任何内容。查看下一份报告：swarm telemetry show。随时关闭：swarm telemetry off。"
+      }
+    }
+  }
+}

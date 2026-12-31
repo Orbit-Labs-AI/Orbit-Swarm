@@ -1,0 +1,10 @@
+[
+  {"v":1,"id":"agy","name":"Antigravity","program":"agy","speaks":"acp","start":["acp"],"screen":["--conversation","{talk}"],"usage":"turn","keeps":["asks"]},
+  {"v":1,"id":"gemini","name":"Gemini CLI","program":"gemini","speaks":"acp","start":["--acp"],"screen":["--resume","{talk}"],"usage":"turn","keeps":["asks"]},
+  {"v":1,"id":"opencode","name":"OpenCode","program":"opencode","speaks":"acp","start":["acp"],"screen":["--session","{talk}"],"usage":"turn","keeps":["asks"]},
+  {"v":1,"id":"dsh","name":"DeepSeek Harness","program":"dsh","speaks":"acp","start":["acp"],"screen":["tui","--resume","{talk}"],"usage":"turn","keeps":["asks"],"experimental":true,"install":"npm install -g @deepseek-ai/dsh","home":"https://github.com/deepseek-ai/deepseek-harness"},
+  {"v":1,"id":"goose","name":"goose","program":"goose","speaks":"acp","start":["acp"],"usage":"turn","keeps":["asks"]},
+  {"v":1,"id":"qwen","name":"Qwen Code","program":"qwen","speaks":"acp","start":["--acp"],"usage":"turn","keeps":["asks"]},
+  {"v":1,"id":"kimi","name":"Kimi","program":"kimi","speaks":"acp","start":["acp"],"usage":"turn","keeps":["asks"]},
+  {"v":1,"id":"copilot","name":"GitHub Copilot CLI","program":"copilot","speaks":"acp","start":["--acp"],"usage":"turn","keeps":["asks"]}
+]

@@ -1,0 +1,54 @@
+{
+  "board": "check",
+  "id": "tla",
+  "base": "exit",
+  "title": "TLA+ model",
+  "zh": "TLA+ 模型",
+  "about": "Read the states explored by TLC.",
+  "differs": "A tool error is not a violation of the model.",
+  "cases": [
+    {
+      "say": "Explored model with no violations holds",
+      "facts": {
+        "code": 0,
+        "broken": 0,
+        "left": 0,
+        "distinct": 12
+      },
+      "then": {
+        "holds": true,
+        "unknown": false
+      }
+    },
+    {
+      "say": "Broken invariant fails",
+      "facts": {
+        "code": 12,
+        "broken": 1,
+        "left": 0,
+        "distinct": 12
+      },
+      "then": {
+        "holds": false,
+        "unknown": false
+      }
+    },
+    {
+      "say": "TLC tool error is unknown",
+      "facts": {
+        "code": 75,
+        "broken": 0,
+        "left": 0,
+        "distinct": 0
+      },
+      "then": {
+        "holds": false,
+        "unknown": true
+      }
+    }
+  ],
+  "rules": {
+    "holds": "broken == 0 and left == 0 and distinct > 1",
+    "unknown": "code >= 75"
+  }
+}

@@ -1,0 +1,71 @@
+/* The work as a graph: who waits for whom, and below it what waits for no other. */
+.chains { margin-inline: calc(-1 * var(--s4)); padding: 0 var(--s4) var(--s16); overflow: auto; scrollbar-width: thin; }
+.chains > div > svg { position: absolute; inset: 0; pointer-events: none; }
+.chains path { fill: none; stroke: color-mix(in srgb, var(--soft) 50%, var(--ground)); stroke-width: 1.4; transition: opacity var(--quick), stroke var(--quick); }
+:root:not([data-still]) .chains path { animation: drawn .24s ease-out; }
+@keyframes drawn { from { opacity: 0; } }
+.chains path:is(.longest, .near) { stroke: var(--ink); stroke-width: 1.8; }
+.chains path.far { opacity: .16; }
+.chains marker path { fill: var(--soft); fill: context-stroke; stroke: none; }
+.graph h3:not(.stretch) { height: 28px; font-size: var(--small); }
+.graph h3 > span { display: inline-flex; align-items: baseline; gap: var(--s8); }
+.graph h3 small { font-weight: var(--regular); }
+.chains h3 { position: absolute; inset-inline: 0; }
+.chains h3 > span { position: sticky; left: 0; padding-inline-end: var(--s8); background: var(--ground); } /* a line passes behind the words */
+:is(.graph h3, .stretch) a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.far-it-is { display: inline-flex; align-items: baseline; gap: var(--s8); }
+.graph.keeps path.far { opacity: .1; }
+.graph.keeps .node.far { opacity: .3; }
+/* What has no order lies close together, without the free space in which a line would run. */
+.graph > .stretch { padding-block: var(--s24) var(--s8); font-size: var(--text); }
+.loose { display: flex; flex-wrap: wrap; gap: var(--s12) var(--s24); padding-bottom: var(--s16); }
+.loose > section { max-width: 100%; }
+.tiles { display: flex; flex-wrap: wrap; gap: var(--s8); }
+.tiles .node { padding-block: var(--s4); }
+.tiles .node:not(.many) .node-name::after { content: ""; position: absolute; inset: 0; border-radius: inherit; } /* there is no chain to keep: all of it opens the task */
+.node { position: relative; width: var(--wide); cursor: pointer; font-size: var(--small); display: grid; grid-template-columns: var(--sign) minmax(0, 1fr); align-content: center; gap: 0 var(--s8); padding: 0 var(--s8); border-radius: var(--round); background: var(--raised); box-shadow: 0 0 0 1px var(--line); transition: opacity var(--quick), box-shadow var(--quick); }
+.chains .node { position: absolute; }
+.node-name { padding-block: var(--s4); box-decoration-break: clone; text-align: start; } /* only the words themselves open the task, the rest of the card keeps its chain */
+@media (pointer: coarse), (max-width: 759px) { .node-name { padding-block: calc(var(--s12) + var(--hair)); } }
+.graph .node-name:focus-visible { outline: none; }
+.node:has(.node-name:focus-visible) { outline: 2px solid var(--ai); outline-offset: 2px; }
+.node-name:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.node :is(b, .why) { display: block; max-height: 2lh; overflow: hidden; animation-name: tail; animation-timeline: scroll(self block); }
+.node b { font-weight: var(--medium); }
+.node small { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; min-width: 0; } /* whose it is stands below how it stands, and its words below the name */
+.node .why { grid-column: 2; white-space: normal; }
+.node small > span:last-child { grid-column: 2; min-width: 0; overflow: hidden; animation-name: tail; animation-timeline: scroll(self inline); }
+.node:is(.waiting, .done, .dropped) { background: none; }
+.node:is(.waiting, .done, .dropped) b { color: var(--soft); }
+.node:is(.doing, .verify, .landing) { box-shadow: 0 0 0 1px color-mix(in srgb, var(--ai) 60%, transparent), 0 2px 8px color-mix(in srgb, var(--ai) 12%, transparent); }
+.node.held { box-shadow: 0 0 0 1px color-mix(in srgb, var(--warn) 60%, transparent); }
+.node:is(.near, :hover) { background: var(--raised); box-shadow: 0 0 0 1.5px var(--ink); }
+.node:is(.near, :hover) b { color: var(--ink); }
+.node.kept { box-shadow: 0 0 0 2px var(--ink); }
+.node:has([aria-current]) { background: color-mix(in srgb, var(--ai) 9%, var(--raised)); box-shadow: 0 0 0 1.5px var(--ai); }
+.node.far { opacity: .35; }
+.node.many { background: var(--raised); }
+.node.many small { align-items: baseline; gap: var(--s8); }
+/* What it needed is finished and has no card: a point where the end of the line would be. */
+.node > .before { position: absolute; left: -4px; top: calc(50% - 4px); width: 8px; height: 8px; border-radius: 50%; background: var(--good-area); }
+.thread .head.before { fill: var(--good-area); }
+.row.far { opacity: .4; }
+
+/* The chain that one keeps in sight, in words. */
+.chain-bar { position: sticky; top: 56px; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s24); margin-bottom: var(--s16); padding: var(--s4) var(--s4) var(--s4) var(--s16); border-radius: var(--round); background: color-mix(in srgb, var(--ai) 11%, var(--ground)); }
+.chain-bar > b { min-width: 0; max-width: 44ch; overflow: hidden; white-space: nowrap; animation-name: tail; animation-timeline: scroll(self inline); }
+.chain-bar > p { display: flex; flex-wrap: wrap; gap: 0 var(--s24); color: var(--soft); white-space: nowrap; }
+.chain-bar > div { display: flex; margin-inline-start: auto; }
+
+@container pane (max-width: 759px) {
+  .chain-bar { position: static; gap: var(--s4) var(--s16); padding: var(--s12); }
+  .chain-bar > div { gap: var(--s8); width: 100%; margin: var(--s4) 0 0; }
+  .chain-bar .button { flex: 1; padding: 0 var(--s8); background: color-mix(in srgb, var(--ai) 10%, var(--ground)); }
+}
+@container pane (max-width: 759px) {
+  .chains { margin-inline: calc(-1 * var(--edge)); padding-inline: var(--edge); }
+  .loose { display: block; }
+  .loose > section + section { margin-top: var(--s12); }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(152px, 1fr)); }
+  .tiles .node { width: auto; }
+}

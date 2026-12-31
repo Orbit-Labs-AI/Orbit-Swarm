@@ -1,0 +1,9 @@
+{
+  "board": "env",
+  "id": "folder",
+  "title": "Empty folder",
+  "zh": "空目录",
+  "about": "Run with just the files supplied.",
+  "differs": "No repository or history.",
+  "rules": {}
+}

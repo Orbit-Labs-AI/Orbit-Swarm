@@ -1,0 +1,7 @@
+{
+  "board": "context", "id": "doc", "base": "file", "format": 1, "title": "Doc", "zh": "文档",
+  "about": "A document people read as Markdown.",
+  "differs": "Use data for a program to read.",
+  "fields": {"status":{"type":"text"},"owner":{"type":"address"},"covers":{"type":"list"},"due":{"type":"text"},"replaces":{"type":"ref"}},
+  "rules": {"place":"/{title}.md"}
+}

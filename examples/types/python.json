@@ -1,0 +1,27 @@
+{
+  "board": "env",
+  "id": "python",
+  "base": "clean",
+  "title": "Python project",
+  "zh": "Python 项目",
+  "about": "A clean copy with the packages of uv.lock in a folder of its own.",
+  "differs": "clean has no packages, node has those of npm. Here uv installs exactly what the lock file names, once for each lock file.",
+  "rules": {
+    "from": [
+      "pyproject.toml",
+      "uv.lock",
+      ".python-version"
+    ],
+    "setup": "uv sync --frozen",
+    "keeps": [
+      ".venv"
+    ],
+    "sources": [
+      "pypi.org",
+      "files.pythonhosted.org"
+    ],
+    "tools": {
+      "uv": ">=0.5"
+    }
+  }
+}

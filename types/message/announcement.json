@@ -1,0 +1,43 @@
+{
+  "board": "message",
+  "id": "announcement",
+  "base": "note",
+  "title": "Announcement",
+  "zh": "公告",
+  "about": "Everybody in a zone has to know it for a while.",
+  "differs": "A note reaches those who are there. This also reaches whoever joins before it ends.",
+  "cases": [
+    {
+      "say": "Before due stays open",
+      "facts": {
+        "now": 1000,
+        "due": 2000
+      },
+      "then": {
+        "closes": false
+      }
+    },
+    {
+      "say": "At due closes",
+      "facts": {
+        "now": 2000,
+        "due": 2000
+      },
+      "then": {
+        "closes": true
+      }
+    }
+  ],
+  "rules": {
+    "to": [
+      "@here/*"
+    ],
+    "may": "lead",
+    "wakes": "working",
+    "late": true,
+    "closes": "now >= due",
+    "due": {
+      "value": "7d"
+    }
+  }
+}

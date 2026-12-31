@@ -1,0 +1,45 @@
+{
+  "board": "notice",
+  "id": "held",
+  "base": "allow",
+  "title": "Held content",
+  "zh": "被拦内容",
+  "about": "The guard held a text and nobody below could release or drop it.",
+  "differs": "Releases or discards one specific guard case without creating standing rules.",
+  "fields": {
+    "case": {
+      "type": "text",
+      "must": true
+    },
+    "summary": {
+      "type": "text"
+    }
+  },
+  "rules": {
+    "to": [
+      "order"
+    ],
+    "cause": "guard:{case}",
+    "group": "guard:{case}",
+    "silence": "no",
+    "keep": "no",
+    "proof": "device",
+    "voices": 1,
+    "climbs": false,
+    "agent": false,
+    "choices": [
+      "pass",
+      "drop"
+    ],
+    "says": {
+      "en": {
+        "title": "Held back: {summary}",
+        "why": "The check stopped this text. It goes out only if you let it through."
+      },
+      "zh": {
+        "title": "一段内容被拦下：{summary}",
+        "why": "检查拦下了这段内容，只有你放行才会发出。"
+      }
+    }
+  }
+}

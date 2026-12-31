@@ -1,0 +1,114 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build into a draft (e.g. v0.1.0)"
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: "release-${{ github.ref }}"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Reproducible unsigned build (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, target: linux-x64 }
+          - { os: ubuntu-24.04-arm, target: linux-arm64 }
+          - { os: macos-15, target: darwin-arm64 }
+          - { os: macos-15-intel, target: darwin-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - name: Build twice and verify byte-for-byte reproducibility (unsigned)
+        env:
+          TARGET: ${{ matrix.target }}
+          REF_NAME: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${REF_NAME#v}"
+          BUILT="$(git show -s --format=%cI HEAD)"
+          node tools/pack.mjs --version "$VERSION" --target "$TARGET" --built "$BUILT" --out dist-a
+          node tools/pack.mjs --version "$VERSION" --target "$TARGET" --built "$BUILT" --out dist-b
+          BASE="orbit-swarm-${VERSION}-${TARGET}"
+          for ext in tar.gz tar.xz; do
+            cmp "dist-a/${BASE}.${ext}" "dist-b/${BASE}.${ext}"
+          done
+          cmp "dist-a/${BASE}/MANIFEST" "dist-b/${BASE}/MANIFEST"
+          if find dist-a -name '*.sig' | grep -q .; then
+            echo "CI must never sign release files" >&2
+            exit 1
+          fi
+          mkdir -p stage
+          cp "dist-a/${BASE}.tar.gz" "dist-a/${BASE}.tar.xz" stage/
+          cp "dist-a/${BASE}/MANIFEST" "stage/${BASE}.MANIFEST"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-${{ matrix.target }}
+          path: stage/*
+          retention-days: 14
+
+  draft:
+    name: Upload unsigned archives to draft GitHub Release
+    needs: [build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist
+      - name: Verify all four unsigned targets and prepare checksums
+        env:
+          REF_NAME: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${REF_NAME#v}"
+          if find dist -name '*.sig' | grep -q .; then
+            echo "Unsigned draft must not contain CI signatures" >&2
+            exit 1
+          fi
+          for target in linux-x64 linux-arm64 darwin-arm64 darwin-x64; do
+            for ext in tar.gz tar.xz MANIFEST; do
+              test -f "dist/orbit-swarm-${VERSION}-${target}.${ext}"
+            done
+          done
+          (cd dist && sha256sum orbit-swarm-*.tar.gz orbit-swarm-*.tar.xz orbit-swarm-*.MANIFEST > SHA256SUMS.unsigned)
+      - name: Create or update draft release (never auto-published)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          NOTES="Unsigned draft built twice per target in CI. Sign locally on the maintainer's machine with `node tools/sign.mjs --version ${VERSION} --keychain --stage ./dist --out ./signed`, upload `.sig`, `SHA256SUMS`, `releases.json`, `releases.json.sig`, `install.sh`, and `install.sh.sig`, then publish this draft by hand."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            IS_DRAFT="$(gh release view "$TAG" --json isDraft --jq .isDraft)"
+            if [ "$IS_DRAFT" != "true" ]; then
+              echo "Refusing to modify already-published release $TAG" >&2
+              exit 1
+            fi
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --draft --title "Orbit Swarm ${VERSION} (draft, unsigned)" --notes "$NOTES"
+          fi

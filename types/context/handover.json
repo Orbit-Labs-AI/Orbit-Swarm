@@ -1,0 +1,7 @@
+{
+  "board": "context", "id": "handover", "base": "doc", "format": 1, "title": "Handover", "zh": "交接",
+  "about": "Where to pick up unfinished work.",
+  "differs": "A report explains finished work.",
+  "fields": {},
+  "rules": {"place":"/agents/{agent}/handover.md"}
+}

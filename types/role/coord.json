@@ -1,0 +1,10 @@
+{
+  "board": "role",
+  "id": "coord",
+  "title": "Coordinator",
+  "zh": "协调员",
+  "about": "Keeps one zone's queue healthy, answers questions, maintains its kit and escalates upwards.",
+  "differs": "Unlike the swarm lead, a coordinator acts inside one open zone and its subzones.",
+  "fields": {},
+  "rules": {}
+}

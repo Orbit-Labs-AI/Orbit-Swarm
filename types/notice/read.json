@@ -1,0 +1,21 @@
+{
+  "board": "notice",
+  "id": "read",
+  "abstract": true,
+  "title": "Read",
+  "zh": "阅读",
+  "about": "Information worth knowing that requires no answer.",
+  "differs": "Blocks nothing and offers no choice buttons; unread items move to summary after 14 days.",
+  "rules": {
+    "to": [
+      "order"
+    ],
+    "silence": "wait",
+    "due": "14d",
+    "keep": "no",
+    "proof": "terminal",
+    "voices": 1,
+    "climbs": false,
+    "agent": true
+  }
+}

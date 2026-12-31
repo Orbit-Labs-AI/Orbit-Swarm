@@ -1,0 +1,88 @@
+{
+  "board": "message",
+  "id": "approval",
+  "base": "question",
+  "title": "Approval",
+  "zh": "审批",
+  "about": "Somebody allows a step or stops it.",
+  "differs": "In a vote all voices weigh alike. Here a single no stops it, and silence counts as no.",
+  "cases": [
+    {
+      "say": "One yes below need stays open",
+      "facts": {
+        "need": 2,
+        "replies": [
+          {
+            "choice": "yes"
+          }
+        ]
+      },
+      "then": {
+        "closes": false
+      }
+    },
+    {
+      "say": "Enough yes answers approve",
+      "facts": {
+        "need": 2,
+        "replies": [
+          {
+            "choice": "yes"
+          },
+          {
+            "choice": "yes"
+          }
+        ]
+      },
+      "then": {
+        "closes": true,
+        "result.yes": true
+      }
+    },
+    {
+      "say": "A single no closes and refuses",
+      "facts": {
+        "need": 2,
+        "replies": [
+          {
+            "choice": "yes"
+          },
+          {
+            "choice": "no"
+          }
+        ]
+      },
+      "then": {
+        "closes": true,
+        "result.yes": false
+      }
+    }
+  ],
+  "fields": {
+    "subject": {
+      "type": "ref",
+      "about": "what it is about"
+    }
+  },
+  "rules": {
+    "sky": {
+      "tone": "warn",
+      "way": "return"
+    },
+    "anyone": false,
+    "reply": {
+      "choice": {
+        "type": "one",
+        "choices": [
+          "yes",
+          "no"
+        ],
+        "must": true
+      }
+    },
+    "closes": "count(replies.choice, \"yes\") >= need or count(replies.choice, \"no\") > 0",
+    "result": {
+      "yes": "count(replies.choice, \"yes\") >= need and count(replies.choice, \"no\") == 0"
+    }
+  }
+}

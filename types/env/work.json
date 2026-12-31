@@ -1,0 +1,11 @@
+{
+  "board": "env",
+  "id": "work",
+  "title": "Task checkout",
+  "zh": "任务副本",
+  "about": "Use the task branch for agent work.",
+  "differs": "The network is open for the working agent.",
+  "rules": {
+    "net": "all"
+  }
+}

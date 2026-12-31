@@ -1,0 +1,22 @@
+{
+  "board": "resource",
+  "id": "model",
+  "title": "Local model",
+  "zh": "本地模型",
+  "about": "A local model with limited parallelism and graphics memory.",
+  "differs": "A local model with limited parallelism and graphics memory.",
+  "rules": {
+    "amounts": [
+      {
+        "name": "jobs",
+        "unit": "jobs",
+        "returned": true
+      },
+      {
+        "name": "gpu",
+        "unit": "GiB",
+        "returned": true
+      }
+    ]
+  }
+}

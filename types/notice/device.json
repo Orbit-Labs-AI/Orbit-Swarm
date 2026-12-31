@@ -1,0 +1,45 @@
+{
+  "board": "notice",
+  "id": "device",
+  "base": "allow",
+  "title": "New device",
+  "zh": "新设备",
+  "about": "A new device is waiting to join a person's account or team.",
+  "differs": "Requires the six-digit confirmation code or explicit refusal; never standing.",
+  "fields": {
+    "end": {
+      "type": "text",
+      "must": true
+    },
+    "name": {
+      "type": "text"
+    }
+  },
+  "rules": {
+    "to": [
+      "own"
+    ],
+    "cause": "device:{end}",
+    "group": "device:{end}",
+    "silence": "no",
+    "keep": "no",
+    "proof": "device",
+    "voices": 1,
+    "climbs": false,
+    "agent": false,
+    "choices": [
+      "yes",
+      "no"
+    ],
+    "says": {
+      "en": {
+        "title": "Confirm new device {end}",
+        "why": "A device asked to connect and needs your six-digit confirmation code. Confirm with: swarm member allow {end} <6 digits>"
+      },
+      "zh": {
+        "title": "请确认新设备{end}",
+        "why": "有一台新设备请求接入，需要核对六位确认码。请在终端运行：swarm member allow {end} <6位数字>"
+      }
+    }
+  }
+}

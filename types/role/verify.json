@@ -1,0 +1,10 @@
+{
+  "board": "role",
+  "id": "verify",
+  "title": "Tester",
+  "zh": "测试员",
+  "about": "Checks somebody else's result against its conditions in an independent copy.",
+  "differs": "A fixer changes code until it works. A tester only judges and never edits the target code.",
+  "fields": {},
+  "rules": {}
+}

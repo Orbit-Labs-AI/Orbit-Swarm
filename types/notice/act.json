@@ -1,0 +1,21 @@
+{
+  "board": "notice",
+  "id": "act",
+  "abstract": true,
+  "title": "Act",
+  "zh": "亲手操作",
+  "about": "A person performs a manual step that no agent can carry out.",
+  "differs": "Requires human hands outside the swarm rather than a choice inside it.",
+  "rules": {
+    "to": [
+      "order",
+      "own"
+    ],
+    "silence": "wait",
+    "keep": "no",
+    "proof": "terminal",
+    "voices": 1,
+    "climbs": false,
+    "agent": true
+  }
+}

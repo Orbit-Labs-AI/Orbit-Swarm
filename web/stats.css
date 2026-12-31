@@ -1,0 +1,111 @@
+/* Pictures in equal columns, three, two or one (grid in stats.js): a line with the name, its figure and the names of the lines, below it the plot in its whole width. All plots of a row begin at one height. */
+.stats { container: stats / inline-size; }
+.sc-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s8); }
+.stats > .views + .sc-body { margin-top: var(--s24); }
+.sc-body { transition: opacity var(--quick) .3s; } /* what is still shown while the next numbers are on their way steps back when that takes long */
+.sc-body[aria-busy] { opacity: .45; }
+.sc-charts { --plot: clamp(120px, ((100cqi + var(--s48)) / var(--across) - 100px) / 2, 200px); display: grid; grid-template-columns: repeat(var(--across), minmax(0, 1fr)); gap: 0 var(--s48); } /* half as high as a plot is wide */
+.sc-figure { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: subgrid; grid-row: span 2; }
+.sc-figure figcaption { display: flex; flex-wrap: wrap; align-items: baseline; align-content: start; justify-content: space-between; gap: 0 var(--s16); min-height: 28px; }
+.sc-name { display: flex; align-items: last baseline; gap: var(--s8); min-width: 0; min-height: 28px; white-space: nowrap; } /* a name without a figure stands on one line with the others */
+.sc-name h3 { font-weight: var(--medium); cursor: help; }
+.sc-name h3 > a { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 4px; }
+.sc-name h3 > a:hover { text-decoration-color: currentColor; }
+.sc-name strong { font-size: var(--head); }
+.sc-name strong small { margin-inline-start: var(--hair); color: var(--soft); font-size: var(--text); font-weight: var(--medium); }
+.sc-change { color: var(--soft); font-size: var(--small); font-weight: var(--regular); cursor: help; }
+.sc-says { min-width: 0; color: var(--soft); font-size: var(--small); }
+.sc-keys, .sc-parts { display: flex; flex-wrap: wrap; gap: 0 var(--s12); min-width: 0; font-size: var(--small); }
+.sc-key { display: inline-flex; align-items: center; gap: var(--s4); min-height: 24px; color: var(--soft); font-size: var(--small); white-space: nowrap; transition: color var(--quick); }
+.sc-key svg { flex: none; }
+.sc-key b { color: var(--ink); font-weight: var(--medium); }
+.sc-key:hover { color: var(--ink); }
+.sc-key[aria-pressed="false"] { opacity: .5; text-decoration: line-through; }
+.sc-parts { position: sticky; top: 48px; z-index: 1; gap: 0 var(--s16); margin: calc(-1 * var(--s16)) calc(-1 * var(--bleed)) var(--s8); padding: var(--s4) var(--bleed); background: var(--ground); }
+.sc-parts .sc-key { min-height: 28px; }
+
+/* The plot has the whole width, twice as wide as high; what its lines mean stands outside it: the values at the left edge of the page, the times below. */
+.sc-axes { display: grid; grid-template-columns: 52px minmax(0, 1fr); align-content: start; margin: var(--s16) 0 var(--s32); color: var(--soft); font-size: var(--small); }
+.sc-plot { position: relative; min-width: 0; height: var(--plot); cursor: crosshair; touch-action: pan-y; user-select: none; }
+.sc-plot > svg { position: absolute; inset: 0; display: block; width: 100%; height: 100%; overflow: visible; }
+.sc-grid, .sc-data { fill: none; vector-effect: non-scaling-stroke; }
+.sc-grid { stroke: var(--line); }
+.sc-zero { stroke: var(--soft); opacity: .5; }
+.sc-data { stroke-width: 2px; stroke-linejoin: round; stroke-linecap: round; }
+.sc-ground { opacity: .14; }
+.sc-y { position: relative; }
+.sc-y span { position: absolute; left: 0; translate: 0 -50%; white-space: nowrap; }
+.sc-axis { grid-column: 2; position: relative; height: 24px; padding-top: var(--s4); white-space: nowrap; container: axis / inline-size; }
+.sc-axis time { position: absolute; translate: -50%; }
+@container axis (max-width: 640px) { .sc-axis time:not(.sc-main) { display: none; } }
+/* Where one points: a line through all pictures, and beside it what they say there, in the order of size. */
+.sc-cursor, .sc-brush { position: absolute; inset-block: 0; pointer-events: none; }
+.sc-cursor { border-inline-start: 1px solid var(--ink); }
+.sc-brush { background: color-mix(in srgb, var(--ai) 18%, transparent); }
+.sc-read { position: absolute; z-index: 2; top: 0; display: grid; width: max-content; min-width: 116px; padding: var(--s8) var(--s12); border-radius: var(--round); background: var(--raised); box-shadow: 0 0 0 1px var(--line), var(--lift); color: var(--ink); white-space: nowrap; pointer-events: none; }
+.sc-read[hidden], .sc-read [hidden] { display: none; }
+.sc-read time { order: 0; color: var(--soft); }
+.sc-read p { display: flex; align-items: center; gap: var(--s8); }
+.sc-read p span { color: var(--soft); }
+.sc-read p b { margin-inline-start: auto; padding-inline-start: var(--s8); }
+.sc-read.sc-far { min-width: 0; padding: var(--s4) var(--s8); }
+.sc-far :is(time, span) { display: none; }
+.sc-far p b { padding: 0; }
+
+/* What a sum is made of: names, bars, values and shares, each in a column of its own; and how often each size occurred. */
+.sc-bars { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content max-content; grid-auto-rows: 22px; align-content: start; align-items: center; gap: 0 var(--s12); min-height: var(--plot); margin: var(--s16) 0 var(--s32); font-size: var(--small); }
+.sc-bars.sc-bare { grid-template-columns: max-content minmax(0, 1fr) max-content; }
+.sc-bars i { height: 8px; width: max(2px, calc(100% * var(--share))); border-radius: 2px; background: var(--tone); }
+.sc-bars b { font-weight: var(--medium); text-align: end; }
+.sc-bars small { min-width: 32px; text-align: end; }
+.sc-still { cursor: default; }
+.sc-spread { position: absolute; inset: 0; display: flex; align-items: end; gap: var(--hair); }
+.sc-spread i { flex: 1; background: var(--ai); }
+.sc-axis span { position: absolute; translate: -50%; }
+.sc-portion-key { width: 16px; height: 8px; border-radius: 2px; background: var(--ai); }
+
+/* Time against zones or machines: as high as the pictures beside it, but a row neither thinner than a line of words nor thicker than a bar. What parts the cells is as wide as it is high, however large they are. */
+.sc-heat { --plot-of-it: clamp(20px * var(--rows), var(--plot), 28px * var(--rows)); grid-template-columns: var(--names) minmax(0, 1fr) var(--ends); gap: 0 var(--s16); }
+.sc-heat > .sc-plot { height: var(--plot-of-it); }
+:is(.sc-names, .sc-sums) { display: grid; grid-auto-rows: minmax(0, 1fr); align-items: center; height: var(--plot-of-it); }
+.sc-names span { overflow: hidden; color: var(--ink); animation-name: tail; animation-timeline: scroll(self inline); white-space: nowrap; }
+.sc-sums { text-align: end; }
+.sc-sums b { color: var(--ink); font-weight: var(--medium); }
+.sc-field { fill: color-mix(in srgb, var(--tone) var(--strong), var(--track)); }
+.sc-gaps { fill: none; stroke: var(--ground); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.sc-field-key { width: 16px; height: 16px; background: linear-gradient(90deg, var(--track) 33%, var(--ai-pale) 33% 66%, var(--ai) 66%); }
+
+/* What is only a number stands in one line, name and value together. */
+.sc-loose { display: flex; flex-wrap: wrap; gap: var(--s4) var(--s32); margin-bottom: var(--s16); }
+
+/* Tables with bars inside the cells; two of them share the width where it is wide enough, one alone keeps its numbers near its names. */
+.sc-tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(460px, 100%), 1fr)); gap: 0 var(--s48); align-items: start; }
+.sc-table { margin-bottom: var(--s32); }
+.sc-table:only-child { max-width: 760px; }
+.sc-table table { width: 100%; margin-top: var(--s4); border-spacing: 0; font-size: var(--small); text-align: end; }
+.sc-table :is(th, td) { height: 40px; padding: 0 var(--s16) 0 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.sc-table thead :is(th, button) { height: 32px; color: var(--soft); font-weight: var(--regular); }
+.sc-table thead [data-tip] { cursor: help; }
+.sc-table thead button[data-tip] { cursor: pointer; }
+.sc-table tr > th:first-child { position: sticky; left: 0; z-index: 1; width: 100%; min-width: 160px; max-width: 0; background: var(--ground); text-align: start; }
+.sc-table tbody th { overflow: hidden; }
+.sc-table tbody th > :is(a, span) { display: inline-block; max-width: 100%; overflow: hidden; vertical-align: middle; animation-name: tail; animation-timeline: scroll(self inline); }
+.sc-table tbody th > .family ~ :is(a, span) { max-width: calc(100% - 24px); }
+.sc-table .far-it-is { justify-content: space-between; width: 188px; }
+.sc-table tbody th > a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.sc-table tr > :last-child { padding-inline-end: 0; }
+.sc-table tbody th { font-weight: var(--medium); font-size: var(--text); }
+.sc-table td small { margin-inline-start: var(--hair); color: var(--soft); }
+.sc-table thead button:hover, .sc-table :is([aria-sort=ascending], [aria-sort=descending]) button { color: var(--ai); }
+.sc-table tbody tr:hover :is(th, td) { background-color: var(--raised); }
+.sc-table .family { margin-inline-end: var(--s8); }
+.sc-bar { --beside: var(--s16); background: linear-gradient(var(--tone) 0 0) right var(--beside) bottom 5px / calc((100% - var(--beside)) * var(--share)) 2px no-repeat; }
+.sc-bar:last-child { --beside: 0px; }
+.sc-bin-key { width: 16px; height: 16px; background: var(--ai-pale); }
+
+@container stats (max-width: 599px) {
+  .stats .headline:has(> .tabs) > p { display: none; } /* the axes say it */
+  .sc-table tr > th:first-child { min-width: 104px; }
+  .sc-table .far-it-is { width: auto; }
+  .sc-table .far-it-is > :first-child { display: none; } /* the numbers beside it say the same */
+}

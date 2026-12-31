@@ -1,0 +1,34 @@
+{
+  "board": "notice",
+  "id": "step",
+  "base": "act",
+  "title": "Manual step",
+  "zh": "人工操作",
+  "about": "A leader asks a person to carry out a manual step.",
+  "differs": "Raised through need act by whoever leads; supports multi-step guides.",
+  "fields": {
+    "about": {
+      "type": "text"
+    },
+    "title": {
+      "type": "text"
+    }
+  },
+  "rules": {
+    "to": [
+      "order"
+    ],
+    "cause": "ask:{about}:{title}",
+    "group": "step:{zone}",
+    "silence": "wait",
+    "keep": "no",
+    "proof": "terminal",
+    "voices": 1,
+    "climbs": false,
+    "agent": true,
+    "choices": [
+      "done",
+      "cant"
+    ]
+  }
+}

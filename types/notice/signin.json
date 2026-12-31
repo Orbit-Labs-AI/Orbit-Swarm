@@ -1,0 +1,50 @@
+{
+  "board": "notice",
+  "id": "signin",
+  "base": "act",
+  "title": "Sign in",
+  "zh": "登录",
+  "about": "An account is signed out, and only its owner can sign in again.",
+  "differs": "A repair needs hands at a machine. A sign-in needs credentials no agent may know.",
+  "fields": {
+    "account": {
+      "type": "text",
+      "must": true
+    },
+    "machine": {
+      "type": "text",
+      "must": true
+    },
+    "command": {
+      "type": "text",
+      "must": true
+    }
+  },
+  "rules": {
+    "to": [
+      "own"
+    ],
+    "cause": "signin:{account}@{machine}",
+    "group": "signin",
+    "silence": "wait",
+    "keep": "no",
+    "proof": "device",
+    "voices": 1,
+    "climbs": false,
+    "agent": false,
+    "choices": [
+      "done",
+      "skip"
+    ],
+    "says": {
+      "en": {
+        "title": "Sign in to {account} on {machine}",
+        "why": "{weight} tasks wait for this account."
+      },
+      "zh": {
+        "title": "请在{machine}上登录{account}",
+        "why": "有{weight}个任务在等这个账户。"
+      }
+    }
+  }
+}

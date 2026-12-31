@@ -1,0 +1,16 @@
+{
+  "board": "message",
+  "id": "decision",
+  "base": "note",
+  "title": "Decision",
+  "zh": "决定",
+  "about": "Something is settled, and the readers act on it from now on.",
+  "differs": "A result says what was done, a decision what holds. In a thread the latest decision holds.",
+  "rules": {
+    "to": [
+      "@here/*"
+    ],
+    "may": "work",
+    "wakes": "working"
+  }
+}

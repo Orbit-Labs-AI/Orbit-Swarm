@@ -1,0 +1,31 @@
+{
+  "board": "env",
+  "id": "clean",
+  "title": "Clean checkout",
+  "zh": "干净副本",
+  "about": "Use a fresh copy of one commit.",
+  "differs": "Only setup can reach the public package registries by default.",
+  "rules": {
+    "net": {
+      "value": "none",
+      "choices": [
+        "local",
+        "none"
+      ]
+    },
+    "sources": [
+      "registry.npmjs.org",
+      "pypi.org",
+      "files.pythonhosted.org",
+      "index.crates.io",
+      "crates.io",
+      "static.crates.io",
+      "proxy.golang.org",
+      "sum.golang.org",
+      "rubygems.org",
+      "index.rubygems.org",
+      "repo.maven.apache.org",
+      "repo1.maven.org"
+    ]
+  }
+}

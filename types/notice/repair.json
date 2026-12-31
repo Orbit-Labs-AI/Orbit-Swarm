@@ -1,0 +1,42 @@
+{
+  "board": "notice",
+  "id": "repair",
+  "base": "act",
+  "title": "Repair",
+  "zh": "故障处理",
+  "about": "One of the trouble cases that needs human intervention.",
+  "differs": "Offers the actions declared by the trouble rather than an agent question.",
+  "fields": {
+    "id": {
+      "type": "text",
+      "must": true
+    }
+  },
+  "rules": {
+    "to": [
+      "own"
+    ],
+    "cause": "trouble:{id}",
+    "group": "repair:{zone}",
+    "silence": "wait",
+    "keep": "no",
+    "proof": "device",
+    "voices": 1,
+    "climbs": false,
+    "agent": false,
+    "choices": [
+      "done",
+      "cant"
+    ],
+    "says": {
+      "en": {
+        "title": "Repair needed for issue {id}",
+        "why": "Automatic recovery could not restore normal work."
+      },
+      "zh": {
+        "title": "故障{id}需要人工处理",
+        "why": "自动恢复未能解决，工作正在等待处理。"
+      }
+    }
+  }
+}

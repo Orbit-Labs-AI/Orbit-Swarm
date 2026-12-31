@@ -1,0 +1,8 @@
+{
+  "board": "tag",
+  "id": "optimization",
+  "title": "Optimization",
+  "zh": "优化",
+  "about": "Reduces time, memory or cost for the same result.",
+  "differs": "An optimization supplies a measurement."
+}

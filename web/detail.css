@@ -1,0 +1,318 @@
+/* What opens from a list: one design in three sizes, beside the list, as a page and on the phone. */
+.sheet.story { overflow-wrap: anywhere; }
+.story > header, .story > .inside { width: 100%; max-width: calc(var(--page) + 64px); margin-inline: auto; }
+/* What one reads from the top to the bottom is one column in the middle: a conversation, a file. */
+.story.reading > :is(header, .inside) { max-width: 920px; }
+.story.reading:has(.file-page.sided) > :is(header, .inside) { max-width: 1120px; }
+/* A page that stands alone runs to every edge of its pane: its head and its text have margins of their own. */
+main.sheet.story.page { padding: 0; }
+.story > header { padding-bottom: var(--s8); }
+.story > header h2 { text-wrap: pretty; }
+.story.page > header h2 { font-size: var(--title); }
+.story .inside { container: page / inline-size; padding-bottom: calc(var(--s48) + env(safe-area-inset-bottom)); overscroll-behavior: contain; }
+.story .inside > :first-child { margin-top: 0; }
+.story-facts { display: flex; align-items: center; min-height: 40px; min-width: 0; }
+.story-facts .deed { margin-inline-start: calc(-1 * var(--s12)); }
+.story-tools { display: flex; align-items: center; gap: var(--hair); margin-inline-end: var(--s8); }
+.story .inside section { margin-top: var(--s32); }
+.story .group { margin-bottom: var(--s4); }
+.story .group > span { font-size: var(--small); }
+.errand { display: flex; align-items: baseline; gap: var(--s8); color: var(--soft); max-width: 80ch; }
+.result { text-wrap: pretty; }
+/* The few figures of a thing stand in one line, each after its sign and its name. */
+.story .story-sums { display: flex; flex-wrap: wrap; gap: var(--s4) var(--s24); margin-top: var(--s12); }
+.story-sums > div { display: flex; align-items: center; gap: var(--s8); white-space: nowrap; }
+.story-sums dt { display: flex; align-items: center; gap: var(--s8); color: var(--soft); font-size: var(--small); }
+.story-sums dt .icon { --own: 18px; }
+.story-sums dd { display: flex; align-items: center; gap: var(--s4); font-weight: var(--bold); }
+.story-sums small { color: var(--soft); font-weight: var(--regular); }
+/* What is going on, in one sentence, right below the name. */
+.standing { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s12); }
+.standing > span { min-width: 0; text-wrap: pretty; }
+.story .standing .person { display: inline; }
+.actor { white-space: nowrap; }
+.story .person { display: inline-flex; align-items: center; gap: var(--s8); max-width: 100%; font-weight: var(--bold); }
+.story .person:hover, .story .paper-link:hover > span:first-child { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+
+/* What opens in place says so by the ground that comes under the pointer. */
+.fold > summary { cursor: pointer; list-style: none; }
+.fold > summary::-webkit-details-marker { display: none; }
+.prose-fold > .fold-body { margin-top: var(--s4); white-space: pre-line; color: var(--soft); }
+.rest > summary { display: flex; align-items: center; gap: var(--s4); min-height: max(32px, var(--reach, 0px)); color: var(--soft); }
+.rest > summary > span { min-width: 0; }
+.rest > summary:hover { color: var(--ink); }
+.settled { border-top: 1px solid var(--line); }
+.settled > summary { min-height: 36px; padding-block: var(--s4); }
+.settled > summary > span { display: flex; justify-content: space-between; gap: var(--s12); }
+.settled > summary:hover { background: var(--tint); box-shadow: calc(-1 * var(--s8)) 0 var(--tint), var(--s8) 0 var(--tint); }
+.settled .work { margin-inline-start: var(--s16); }
+
+/* The pictures of a story stand on one edge: what a line is called at the left, the line itself in the rest of the width. A color says the same in each of them. */
+.story { --names: 116px; }
+:is(.track, .hours, .shares) :is(.soft, .pale, .ai, .test, .warn, .good, .bad) { --tone: var(--soft); }
+:is(.track, .hours, .shares) .soft { --tone: color-mix(in srgb, var(--soft) 45%, var(--ground)); }
+:is(.track, .hours, .shares) .pale { --tone: var(--ai-pale); }
+:is(.track, .hours, .shares) .ai { --tone: var(--ai); }
+:is(.track, .hours, .shares) .test { --tone: color-mix(in srgb, var(--ai) 45%, var(--ink)); }
+:is(.track, .hours, .shares) .warn { --tone: var(--warn); }
+:is(.track, .hours, .shares) .good { --tone: var(--good); }
+:is(.track, .hours, .shares) .bad { --tone: var(--bad); }
+
+/* The way of a thing as Git draws it. Lines are drawn over the whole width, words and knots stand on them. */
+.track { display: grid; grid-template-columns: var(--names) minmax(0, 1fr); margin-top: var(--s24); }
+.way-names { position: relative; }
+.way-names span { position: absolute; left: 0; translate: 0 -50%; color: var(--soft); font-size: var(--small); white-space: nowrap; }
+.way-room { overflow-x: auto; scrollbar-width: none; mask-image: linear-gradient(90deg, transparent, #000 var(--before) calc(100% - var(--after)), transparent); }
+@supports (animation-timeline: scroll()) { .way-room { animation: goes-before linear both, goes-after linear both; animation-timeline: scroll(self inline); animation-range: 0px 44px, calc(100% - 44px) 100%; } }
+.way-steps { position: relative; }
+.way-steps > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.way-steps > svg path, .track.sample path { fill: none; stroke: var(--tone); stroke-width: 3; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.track path.main { stroke: var(--line); stroke-width: 2; }
+.track path.main:is(.soft, .good) { stroke: var(--tone); }
+.track path.wait { stroke-width: 2.5; stroke-dasharray: .1 6; }
+.track path.ahead { stroke-width: 2; stroke-dasharray: 2 5; }
+.way-knot { position: absolute; display: grid; place-content: center; width: 20px; height: 20px; translate: -50% -50%; border-radius: 50%; background: var(--ground); box-shadow: inset 0 0 0 2px var(--tone, var(--soft)); pointer-events: none; }
+.way-knot .family { --own: 10px; }
+.way-knot:has(.sign) { box-shadow: none; }
+.way-knot:is(.begin, .now, .ahead) { width: 12px; height: 12px; }
+.way-knot.now { background: var(--tone, var(--soft)); box-shadow: 0 0 0 3px var(--ground), 0 0 0 4.500px var(--tone, var(--soft)); }
+.way-step { position: absolute; display: flex; align-items: center; gap: var(--s4); height: 24px; padding-inline: var(--s16) var(--s4); font-size: var(--small); white-space: nowrap; overflow: hidden; }
+.way-step.wait { padding-inline-start: var(--s8); color: var(--soft); }
+.way-step b { font-weight: var(--medium); }
+.way-step b:is(.warn, .bad) { color: var(--tone); }
+.way-step b.good { color: var(--good-text); }
+.way-step b:empty, .close .way-step b { display: none; }
+.way-step.ahead { color: var(--soft); }
+button.way-step:hover { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.track.sample { display: inline-block; margin: 0; }
+
+/* How the time was spent, and what went on when: rows on one clock, one pointer through all of them. */
+.timing { margin-top: var(--s24); }
+.hours-row { display: grid; grid-template-columns: var(--names) minmax(0, 1fr); align-items: center; }
+.hours-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s8); font-size: var(--small); }
+.hours-name span { color: var(--soft); }
+.share-bar { display: flex; gap: var(--hair); height: 10px; overflow: hidden; border-radius: 3px; }
+.share-bar i { min-width: 3px; background: var(--tone); }
+.share-parts p { display: flex; flex-wrap: wrap; gap: 0 var(--s16); margin-top: var(--s4); color: var(--soft); font-size: var(--small); }
+.share-parts p i { display: inline-block; width: 8px; height: 8px; margin-inline-end: var(--s8); border-radius: 2px; background: var(--tone); }
+.share-parts p b { color: var(--ink); font-weight: var(--medium); }
+.shares .hours-name { align-self: start; margin-top: calc(-1 * var(--s4)); }
+figure.hours { position: relative; margin-top: var(--s16); }
+.hours .hours-row + .hours-row { margin-top: var(--s12); }
+.hours-room { position: relative; min-width: 0; }
+.hours-room.of-columns { box-shadow: 0 1px var(--line); }
+.hours-room > svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.hours path { fill: var(--tone); }
+.hours path:is(.curve, .limit) { fill: none; stroke: var(--ai); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.hours path.limit { stroke: var(--soft); stroke-width: 1; stroke-dasharray: 3 4; }
+.hours path.below { fill: var(--ai); opacity: .12; }
+.hours circle { fill: var(--tone); }
+.hours circle.open { fill: none; stroke: var(--ai); stroke-width: 1.5; }
+.hours-last { position: absolute; width: 8px; height: 8px; translate: -50% -50%; border-radius: 50%; background: var(--ai); box-shadow: 0 0 0 2px var(--ground); }
+.hours-mark { position: absolute; z-index: 2; top: 50%; translate: -50% -50%; display: grid; place-items: center; min-width: 20px; height: 24px; }
+.hours-mark > i:not(.sign) { width: 9px; height: 9px; border-radius: 50%; border: 1.500px solid var(--ai); }
+.hours-mark.sent > i { background: var(--ai); }
+.hours-mark.many { white-space: nowrap; height: 20px; padding-inline: var(--s4); border-radius: 10px; background: color-mix(in srgb, var(--ai) 13%, var(--ground)); color: var(--ai); font-size: var(--small); font-weight: var(--medium); }
+.hours-mark.many.bad { background: color-mix(in srgb, var(--bad) 13%, var(--ground)); color: var(--bad); }
+.hours-mark:is(:hover, :focus-visible) { scale: 1.15; }
+.hours-bar { position: absolute; z-index: 2; display: flex; flex-wrap: wrap; min-width: 4px; height: 24px; margin-top: var(--hair); border-radius: 5px; background: color-mix(in srgb, var(--tone) 17%, var(--ground)); font-size: var(--small); overflow: hidden; }
+.hours-bar::before { content: ""; height: 100%; } /* a name for which the bar is too short goes into a second line, which nobody sees */
+.hours-bar > span { margin-inline: var(--s8); white-space: nowrap; }
+a.hours-bar:hover { background: color-mix(in srgb, var(--tone) 30%, var(--ground)); }
+.hours-hand { position: absolute; z-index: 1; top: 0; left: var(--names); right: 0; touch-action: pan-y; }
+.hours-hand[style*="--at"]::before { content: ""; position: absolute; inset-block: 0; left: var(--at); width: 1px; background: var(--ink); }
+.hours-hand span { display: none; }
+.hours-hand[style*="--at"] span { display: block; position: absolute; top: calc(100% + 2px); left: var(--at); padding-inline: var(--s8); border-radius: 4px; background: var(--ink); color: var(--ground); font-size: var(--small); white-space: nowrap; }
+.hours-clock { position: relative; display: flex; justify-content: space-between; margin: var(--s4) 0 0 var(--names); }
+.hours-clock .tick { position: absolute; translate: -50%; }
+.hours.sample { display: inline-block; vertical-align: middle; }
+.menu.day-list { inset: 0; margin: auto; width: min(520px, 94vw); }
+.day-list > :is(a, span) { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; gap: var(--s12); padding: var(--s8); border-radius: var(--round); }
+.day-list a:is(:hover, :focus-visible) { background: var(--tint); }
+@container page (max-width: 519px) {
+  .hours-row { grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
+  .hours-hand { left: 0; top: 24px; }
+  .hours-name { position: relative; z-index: 2; } /* it stands between the rows that the hand goes through */
+  .hours-clock { margin-inline-start: 0; }
+  .hours-clock .tick:nth-child(even) { display: none; }
+  .track { grid-template-columns: 52px minmax(0, 1fr); }
+  .shares .hours-name { margin: 0; }
+}
+
+/* Conditions with what is proven of them, and rows of people, tasks and files. */
+
+/* What happened, one below the other on one line: when, the sign of who did it, what it was, what came of it. */
+.inside .axis { padding: 0; list-style: none; }
+.sides .axis li + li { margin-top: 0; }
+.axis { display: grid; grid-template-columns: 40px 14px fit-content(150px) minmax(0, 1fr); gap: 0 var(--s12); }
+.axis > * { grid-column: 1 / -1; }
+.step { position: relative; display: grid; grid-template-columns: subgrid; align-items: baseline; gap: 0 var(--s12); padding-block: var(--s4); border-radius: var(--round); transition: background var(--glide); }
+.step.found { background: var(--ai-tint); }
+.step::before { content: ""; position: absolute; left: 58px; inset-block: 0; width: 2px; background: var(--line); }
+.axis > .step:first-child::before, .axis > .step-day:first-child + .step::before { top: 16px; }
+.axis > .step:last-child::before { bottom: calc(100% - 16px); }
+.step > .knot { z-index: 1; align-self: start; top: 5px; }
+.step-name { white-space: nowrap; }
+.step-day { padding-top: var(--s8); font-size: var(--small); font-weight: var(--bold); }
+.step-day:first-child { padding-top: 0; }
+.knot { position: relative; display: grid; place-content: center; place-items: center; width: 14px; height: 14px; border-radius: 50%; background: var(--ground); }
+.knot > .icon { --own: 14px; color: var(--soft); }
+.point { width: 7px; height: 7px; border-radius: 50%; background: var(--soft); }
+a.knot:hover { scale: 1.25; }
+.copy { min-width: 0; }
+.copy > * + * { margin-top: var(--s4); }
+.step-head > b { margin-inline-end: var(--s4); }
+.step-head > small { margin-inline-start: var(--s8); }
+.step-note { color: var(--soft); font-size: var(--small); }
+.step-note.bad, .step-name.bad { color: var(--bad); }
+.step-name.warn { color: var(--warn); }
+.step-name.good { color: var(--good-text); }
+.step-name.soft { font-weight: var(--regular); }
+.typed { display: flex; align-items: baseline; gap: var(--s12); }
+.typed > code { min-width: 0; overflow: hidden; font-size: var(--small); white-space: nowrap; animation-name: tail; animation-timeline: scroll(self inline); }
+.typed > small { flex: none; }
+.quiet-text { color: var(--soft); }
+.points { display: grid; gap: var(--s4); padding-inline-start: var(--s16); list-style: decimal; }
+.points ::marker { color: var(--soft); }
+.said { display: block; }
+.said:hover { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.reply { color: var(--soft); }
+.reply small { margin-inline-end: var(--s8); color: var(--ink); }
+@container column (max-width: 479px) {
+  .step { grid-template-columns: 40px 14px minmax(0, 1fr); }
+  .step > .copy { grid-column: 3; }
+  .live > .step > .step-name { display: none; } /* its sign says it, and every step keeps to one line */
+}
+
+/* Two columns of about the same height; on a narrow page one after the other. */
+.sides { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 0 var(--s48); margin-top: var(--s24); }
+.sides.single { grid-template-columns: minmax(0, 1fr); }
+.sides.single .crew:not(.kit-of) { columns: 2; column-gap: var(--s48); }
+.sides.single .crew li { break-inside: avoid; }
+.sides > div { min-width: 0; container: column / inline-size; }
+.story .sides > div > section:first-child { margin-top: 0; }
+@container page (max-width: 699px) { .sides { grid-template-columns: minmax(0, 1fr); } .sides.single .crew:not(.kit-of) { columns: 1; } .story .sides > div + div > section:first-child { margin-top: var(--s32); } }
+
+.sides section > * + *, .sides li + li { margin-top: var(--s8); }
+.sides :is(.crew, .talk, .work) li + li, .sides section > :is(.paper-link, .settled) { margin-top: 0; }
+.crew li { display: grid; grid-template-columns: minmax(0, 1fr) auto 62px; align-items: center; gap: var(--s12); min-height: 36px; border-top: 1px solid var(--line); }
+.crew li > :last-child { text-align: end; }
+.crew.allowed li { grid-template-columns: minmax(0, 1fr) auto auto; padding-block: var(--s4); }
+.crew.names-only li { grid-template-columns: minmax(0, 1fr); }
+.crew.kit-of { max-width: 760px; }
+.crew.kit-of li { grid-template-columns: 88px minmax(0, 1fr) 30px; }
+.tail { min-width: 0; overflow: hidden; animation-name: tail; animation-timeline: scroll(self inline); }
+.crew li:has(.exchange) { grid-template-columns: minmax(0, 1fr) auto minmax(76px, 27%); }
+.exchange { display: grid; grid-template-columns: minmax(0, 1fr) 30px; align-items: center; gap: var(--s4); }
+.exchange i { min-width: 2px; height: 4px; border-radius: 4px; background: var(--ai); }
+.crew .actor { display: flex; align-items: center; gap: var(--s8); min-width: 0; margin-block: calc(-1 * var(--s4)); overflow: hidden; }
+.crew .actor > a { min-width: 0; padding-block: var(--s4); overflow: hidden; animation-name: tail; animation-timeline: scroll(self inline); }
+.paper-link { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s12); min-height: 36px; border-top: 1px solid var(--line); }
+.paper-link > span:first-child { overflow: hidden; animation-name: tail; animation-timeline: scroll(self inline); white-space: nowrap; }
+.story dl { grid-template-columns: max-content minmax(0, 1fr); gap: var(--s4) var(--s16); }
+.story dd > .family { margin-inline-end: var(--s8); }
+.work li { display: grid; grid-template-columns: var(--sign) minmax(0, 1fr) auto; align-items: baseline; gap: 0 var(--s12); padding-block: var(--s8); border-top: 1px solid var(--line); }
+.inside section > :is(.work, .crew, .talk) { padding: 0; list-style: none; }
+.talk > li { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 0 var(--s12); padding-block: var(--s8); border-top: 1px solid var(--line); }
+.talk > li > time b { display: block; color: var(--ink); font-size: var(--small); }
+.talk:has(time b) > li { grid-template-columns: 72px minmax(0, 1fr); }
+.talk:has(time b) > li > time { white-space: nowrap; }
+
+/* A conversation: who said what to whom, one line down the side, with what was opened on raised ground. */
+.talking { position: relative; margin-top: var(--s16); list-style: none; }
+.inside .talking { padding: 0; }
+:root { --told: 80px; } /* where the words of a talk begin: after the hour, the line and two distances */
+.speech { position: relative; display: grid; grid-template-columns: 40px 16px minmax(0, 1fr); gap: 0 var(--s12); padding-block: var(--s8); }
+.speech::before { content: ""; position: absolute; left: 59px; inset-block: 0; width: 2px; background: var(--line); }
+.speech:first-child::before { top: 20px; }
+.speech:last-child::before { bottom: calc(100% - 20px); }
+.speech > time { padding-top: var(--hair); }
+.speech > .knot { z-index: 1; align-self: start; margin-block: var(--s4); }
+.speech.opened > div { margin: calc(-1 * var(--s8)) 0 calc(-1 * var(--s8)) calc(-1 * var(--s8)); padding: var(--s8) var(--s12) var(--s8) var(--s8); border-radius: var(--round); background: var(--ai-tint); }
+.speech .kind { margin-inline-start: var(--s8); }
+.speech .kind.decision { color: var(--ai); }
+.speech .kind.result { color: var(--good-text); }
+.speech.between { padding-block: 0; }
+.speech.between > .fold { grid-column: 1 / -1; padding-inline-start: var(--told); }
+.speech.between > .fold[open] { padding-inline-start: 0; }
+.speech.between > .fold[open] > summary { padding-inline-start: var(--told); }
+.quoted { padding-inline-start: var(--s12); border-inline-start: 2px solid var(--line); color: var(--soft); }
+.speech-text { white-space: pre-line; }
+.speech-read { color: var(--soft); font-size: var(--small); }
+
+/* A file is a page one reads, with the list of its parts beside it when it is long. */
+.byline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s16); }
+.prose pre { max-height: 60dvh; overflow: auto; scrollbar-width: thin; }
+.prose > pre.wrapped:only-child { max-height: none; } /* a log is its page, and that scrolls */
+.wrapped { max-height: 70dvh; padding: var(--s12) var(--s16); border-radius: var(--round); background: var(--track); overflow: auto; font-size: var(--small); white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; }
+.prose .table { margin-block: var(--s16); scrollbar-width: thin; }
+.prose .table table { min-width: 60%; }
+.prose .table th { color: var(--soft); font-weight: var(--regular); font-size: var(--small); white-space: nowrap; }
+.prose .table td {}
+@media (max-width: 599px) {
+  .story-tools { margin-inline-end: 0; }
+  .story-tools .prints { display: none; }
+}
+@media print {
+  body:has(.sheet.story), body:has(.sheet.story) #app { display: block; overflow: visible; }
+  #app:has(.sheet.story) > :not(.story, .alone), .acts, .story-tools, .story-facts .deed { display: none; }
+  .sheet.story, .sheet.story > :is(header, .inside) { position: static; display: block; width: 100%; max-height: none; overflow: visible; padding: 0; border: 0; box-shadow: none; }
+  .story .step, .story article, .sides li { break-inside: avoid; }
+  .story details::details-content { content-visibility: visible; }
+  .track, .hours, .shares, .sign { print-color-adjust: exact; }
+}
+
+/* Operations: what broke, what happened, what was tested, what lies in the repository. Everything on the same columns, one fact a line. */
+.row.issue { grid-template-columns: var(--sign) minmax(0, 1fr) 190px 110px var(--when); }
+.stand { overflow: hidden; color: var(--warn); font-size: var(--small); animation-name: tail; animation-timeline: scroll(self inline); white-space: nowrap; }
+.human .stand { color: var(--bad); }
+.solved .stand { color: var(--good-text); }
+:is(.left, .quiet) > .stand { color: var(--soft); }
+.row.test { grid-template-columns: var(--sign) minmax(0, 1fr) minmax(0, 260px) 84px 90px var(--when); }
+.row:is(.pull, .branch, .landed) { grid-template-columns: var(--sign) minmax(0, 1fr) 180px 270px var(--when); }
+.row:is(.pull, .branch, .landed) > .state { grid-column: 4; }
+.row > .state.warn { color: var(--warn); }
+.row:is(.test, .branch, .pull, .landed) > :is(.counts, .took, .where, .who, .state) { overflow: hidden; font-size: var(--small); animation-name: tail; animation-timeline: scroll(self inline); white-space: nowrap; }
+.row.test > .title > small { margin-inline-start: var(--s8); }
+.row.test > .counts { font-size: var(--text); }
+.row.test .took { text-align: end; }
+.row.trunk > .state { white-space: normal; } /* why somebody holds it are his own words */
+.log-line { display: grid; grid-template-columns: 92px 112px minmax(0, 1fr) 152px; align-items: baseline; gap: 0 var(--s12); padding-block: var(--s8); border-top: 1px solid var(--line); }
+.log-line.longer { cursor: pointer; }
+.log-line.longer:hover { background: var(--track); box-shadow: calc(-1 * var(--bleed)) 0 var(--track), var(--bleed) 0 var(--track); }
+.log-kind { display: flex; align-items: center; gap: var(--s8); color: var(--soft); font-size: var(--small); white-space: nowrap; }
+.log-line.bad .log-kind { color: var(--bad); font-weight: var(--bold); }
+.log-line.warn .log-kind { color: var(--warn); font-weight: var(--bold); }
+.log-line > p { min-width: 0; overflow-wrap: anywhere; text-wrap: pretty; }
+.log-line .told { display: block; max-height: 2lh; overflow: hidden; animation-name: tail; animation-timeline: scroll(self block); } /* what was said, by its beginning: the whole stands behind its number */
+.about { padding-block: var(--s4); font-weight: var(--medium); }
+.about:hover { text-decoration: underline; text-decoration-color: currentColor; text-underline-offset: 3px; }
+.log-zone { overflow: hidden; text-align: end; animation-name: tail; animation-timeline: scroll(self inline); }
+.log-whole { grid-column: 3 / -1; padding-block: var(--s8) var(--s4); cursor: auto; }
+.routine { border-top: 1px solid var(--line); }
+.routine > summary { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: center; gap: 0 var(--s12); min-height: 36px; padding-block: var(--s8); color: var(--soft); font-size: var(--small); }
+.routine > summary:hover { color: var(--ink); }
+.routine .log-line { font-size: var(--small); }
+.routine .about { font-weight: var(--regular); }
+.silence { padding-block: var(--s8); border-top: 1px solid var(--line); color: var(--soft); font-size: var(--small); --hour: 92px; padding-inline-start: calc(var(--hour) + var(--s12)); } /* below the words of the lines */
+@container pane (max-width: 940px) {
+  .row.test { grid-template-columns: var(--sign) minmax(0, 1fr) minmax(0, 200px) 74px 84px; }
+  .row:is(.pull, .branch, .landed) { grid-template-columns: var(--sign) minmax(0, 1fr) 230px var(--when); }
+  .row:is(.pull, .branch, .landed) > .state { grid-column: 3; }
+  .row.test .where, .row.branch .who, .row:is(.pull, .landed) .where { display: none; }
+  .log-line { grid-template-columns: 52px 92px minmax(0, 1fr); }
+  .log-zone { display: none; }
+}
+@container pane (max-width: 759px) {
+  .row.issue { grid-template-columns: var(--sign) minmax(0, 1fr) auto; }
+  .row.issue > .stand { grid-area: 2 / 2; }
+  .row:is(.test, .branch, .landed, .pull) { grid-template-columns: var(--sign) minmax(0, 1fr) auto; }
+  .row.test > .counts, .list > .row:is(.pull, .branch, .landed) > .state { grid-area: 2 / 2 / auto / -1; display: block; white-space: normal; }
+  .row.test > .took { display: none; }
+  .row.test > .title > small { white-space: inherit; }
+  .log-line { grid-template-columns: 46px minmax(0, 1fr); gap: 0 var(--s8); }
+  .log-line > .log-kind { grid-column: 2; }
+  .log-line > p { grid-column: 2; grid-row: 2; }
+  .log-whole { grid-column: 1 / -1; }
+  .silence { --hour: 46px; padding-inline-start: calc(var(--hour) + var(--s8)); }
+}

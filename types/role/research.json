@@ -1,0 +1,10 @@
+{
+  "board": "role",
+  "id": "research",
+  "title": "Researcher",
+  "zh": "调研员",
+  "about": "Investigates external documentation or code and reports sourced findings.",
+  "differs": "A planner turns findings into tasks. A researcher brings back verified facts and sources.",
+  "fields": {},
+  "rules": {}
+}

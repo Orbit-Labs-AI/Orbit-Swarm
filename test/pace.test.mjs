@@ -1,0 +1,154 @@
+import { test } from "node:test";
+import { kernel, testOffers } from "./kernel.mjs";
+import { loads, record } from "../modules/machine.mjs";
+import { report, reserve } from "../modules/resource.mjs";
+import { reconsider } from "../modules/dispatch/lease.mjs";
+import { noted } from "../modules/allowance.mjs";
+import assert from "node:assert/strict";
+import { machine, account, width, samples } from "../modules/dispatch/pace.mjs";
+
+const minute = 60_000, hour = minute * 60;
+test("P46 largest fitting width matches a linear search over 1000 seeded machines", () => {
+  let seed = 111;
+  const draw = () => ((seed = Math.imul(1664525, seed) + 1013904223 | 0) >>> 0) / 2 ** 32;
+  for (let i = 0; i < 1000; i++) {
+    const memory = 4 + draw() * 90, cores = 1 + draw() * 31, there = draw() < .5;
+    const each = { memory: [.5 + draw(), draw()], cores: [.1 + draw(), draw()] };
+    const others = { memory: draw() * memory, cores: draw() * cores };
+    const row = { have: { memory, cores }, load: { there, others, each }, free: { memory } };
+    let n = 0;
+    const k = there ? .1 : .05;
+    for (let j = 1; j * each.memory[0] + 2.3 * each.memory[1] * Math.sqrt(j) <= .94 * memory - others.memory - k * memory &&
+        j * each.cores[0] + each.cores[1] * Math.sqrt(j) <= cores - others.cores - k * cores; j++) n = j;
+    assert.equal(machine(row), n);
+    row.free.memory = memory * .17;
+    assert.equal(machine(row), 0);
+  }
+  assert.deepEqual(samples([]), { memory: [1,1], cores: [.5,1], n: 8 });
+  assert.equal(samples(Array.from({ length: 510 }, () => ({ memory: 1, cores: .5 }))).n, 508);
+});
+
+test("P46 all windows apply; short windows have no ramp, emergency work cannot skip owner or slice", () => {
+  const week = { name: "week", span: 168, used: .6, resets: 168 * hour };
+  const short = { name: "5h", span: 5, used: .8, resets: 5 * hour };
+  assert.equal(account({ windows: [short] }, 0).places, 4);
+  const row = { windows: [week, short] };
+  const held = account(row, 0);
+  assert.equal(held.places, 0);
+  assert.ok(Math.abs(held.until - 84 * hour) < 1);
+  assert.equal(account(row, 0, { priority: 0 }).places, 4);
+  assert.equal(account({ ...row, most: { week: .5 } }, 0, { priority: 0 }).places, 0);
+  assert.equal(account({ ...row, slice: { jobs: 2, until: 0 } }, 0, { what: "lead" }).places, 0);
+  assert.equal(account({ ...row, same: "pool" }, 0, { what: "lead" }).places, 0);
+  assert.equal(account(row, 100 * hour).places, 4);
+  assert.equal(account(row, 100 * hour).scarcity > 0, true);
+  week.used = 1;
+  assert.equal(account(row, 0, { priority: 0 }).places, 0);
+});
+
+test("P46 a shut probe never halves width; recovery stops capping after two clean rounds", () => {
+  let w = width(null, 0, { busy: true });
+  assert.equal(w.places, 2);
+  w = width(w, 1, { busy: true });
+  assert.equal(w.places, 2);
+  w = width(w, minute, { busy: true, probe: true, shut: true });
+  assert.equal(w.places, 2);
+  w = width(w, 2 * minute, { busy: true, recovering: true, running: 1 });
+  assert.equal(w.ceiling, 1);
+  w = width(w, 3 * minute, { clean: true });
+  assert.equal(w.ceiling, 1);
+  w = width(w, 4 * minute, { clean: true });
+  assert.equal(w.ceiling, undefined);
+  w = width(w, 5 * minute, { running: 2 });
+  assert.equal(width(w, 15 * minute, { running: 2 }).places, 3);
+  w = width(w, 16 * minute, { empty: true });
+  assert.equal(w.until, 46 * minute);
+  w = width(w, 47 * minute, { empty: true });
+  assert.equal(w.until, 107 * minute);
+});
+
+test("P46 the owner checks fresh windows again at reservation, independent of placement", async t => {
+  const hub = kernel(t);
+  hub.now = () => 100;
+  await report(hub, { cores: 8, cpu: 0, memory: 16, free: 14, disk: 70, totalDisk: 80 });
+  const provider = "anthropic-1";
+  noted(hub, provider, [{ window: "weekly", used: .6, resets: hub.now() + 168 * hour }]);
+  const ask = { what: "ask", account: provider, person: "user", queue: false };
+  assert.equal(reserve(hub, ask).held, undefined);
+  assert.ok(reserve(hub, { ...ask, priority: 0 }).held);
+  await hub.do("resource.set", { words: ["here/" + provider], options: { most: "week=50%" } });
+  assert.equal(reserve(hub, { ...ask, priority: 0 }).held, undefined);
+});
+
+test("P46 reserve() enforces account width.ceiling across concurrent leases (not just per-lease jobs)", async t => {
+  const hub = kernel(t);
+  const now = 1_000_000;
+  hub.now = () => now;
+  await report(hub, { cores: 8, cpu: 0, memory: 16, free: 8, disk: 70, totalDisk: 80, has: [] }, [
+    { id: "here/remote", kind: "account", have: { jobs: 4 }, has: ["remote"], state: "ready",
+      width: { places: 4, ceiling: 1, clean: 0 }, windows: [] }
+  ]);
+  reserve(hub, { id: "a:1", what: "work", person: "user", zone: "core", account: "remote" });
+  assert.equal(hub.tables.lease.get("a:1").state, "held");
+  reserve(hub, { id: "a:2", what: "work", person: "user", zone: "core", account: "remote" });
+  assert.notEqual(hub.tables.lease.get("a:2").state, "held", "second concurrent lease must not exceed width.ceiling=1 (got state=" + hub.tables.lease.get("a:2").state + ")");
+});
+
+test("P46 reconsider() honors 15-second post-reset stagger across multiple waiting leases in one call", async t => {
+  const hub = kernel(t);
+  const now = 1_000_000;
+  hub.now = () => now;
+  await report(hub, { cores: 8, cpu: 0, memory: 16, free: 8, disk: 70, totalDisk: 80, has: [] }, [
+    { id: "here/remote", kind: "account", have: { jobs: 4 }, has: ["remote"], state: "ready",
+      width: { places: 4, reopened: now }, windows: [] }
+  ]);
+  for (const n of [1, 2]) {
+    hub.tables.lease.add({
+      id: "a:" + n, node: "here", what: "ask", person: "user", zone: "core", private: 0,
+      request: { what: "ask", queue: 30_000 }, digest: "d" + n, takes: { "here/remote": { jobs: 1 } },
+      epoch: [1, n], state: "waits", ahead: now + n, asked: now, boot: hub.boot
+    });
+  }
+  reconsider(hub);
+  const heldCount = hub.tables.lease.all("WHERE state='held'").length;
+  assert.equal(heldCount, 1, "at most one waiting lease may start immediately on reset; second must wait 15s (got " + heldCount + " held)");
+});
+
+test("P46 pace.account() treats resource.same (not non-existent resource.shared) as requiring a valid slice", () => {
+  const now = 1_000_000;
+  const row = { id: "here/remote", kind: "account", state: "ready", same: "studio/remote", have: { jobs: 4 }, width: { places: 4 } };
+  assert.equal(account(row, now).places, 0, "account with same set and no valid slice must return 0 places, not 4");
+});
+
+test("J1 simultaneous machine reports keep the last reading without dropping recorded allowances", t => {
+  const h = kernel(t);
+  h.now = () => 1234;
+  const first = { cores: 4, cpu: 30, load: .3, free: 8, memory: 16, pressure: 0, disk: 40 };
+  record(h, "here", first);
+  h.store.run("UPDATE sample SET allowances='recorded'");
+  record(h, "here", { ...first, cpu: 75, free: 6 });
+  const rows = h.store.all("SELECT cpu,free,allowances FROM sample");
+  assert.equal(rows.length, 1);
+  assert.deepEqual({ ...rows[0] }, { cpu: 75, free: 6, allowances: "recorded" });
+});
+
+test("P46 one sample per verified group excludes other processes and gives measured usage back only once", () => {
+  const rows = loads(" 4 1048576 50.0\n 4 524288 25.0\n 99 1073741824 200.0\n 7 1024 0.2\n", new Set([4, 7]));
+  assert.deepEqual(rows, [{ memory: 1.5, cores: .75 }, { memory: 1 / 1024, cores: .002 }]);
+});
+
+test("P46 a provider gate limits aggregate reservations and wakes, not just the recommendation", async t => {
+  const h = kernel(t);
+  await testOffers(h, { cores: 8, cpu: 0, memory: 16, free: 13, disk: 70, totalDisk: 80 });
+  const ask = { person: "user", what: "ask", account: "anthropic-1", queue: false };
+  const gate = "provider/anthropic@here";
+  h.store.run("INSERT INTO gate (target,mode,places) VALUES(?, 'shut',0)", gate);
+  assert.ok(!reserve(h, ask).held);
+  h.store.run("UPDATE gate SET mode='opening',places=1 WHERE target=?", gate);
+  const one = reserve(h, ask);
+  assert.ok(one.held);
+  assert.ok(!reserve(h, ask).held);
+  h.modules.resource.rest(h, one.id);
+  h.store.run("UPDATE gate SET mode='shut',places=0 WHERE target=?", gate);
+  assert.equal(h.modules.resource.wake(h, one.id), false);
+});

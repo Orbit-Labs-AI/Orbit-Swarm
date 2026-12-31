@@ -1,0 +1,26 @@
+name: Something doesn't work
+description: A command, a page or an agent does something else than it should.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you do, and what happened?
+      description: The command or the page, and the words that stood there. 中文也可以。
+    validations: { required: true }
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+  - type: textarea
+    id: doctor
+    attributes:
+      label: What does `swarm doctor --json` say?
+      description: It holds states and versions, no messages and no keys. Read it through before you send it; a path in it may contain your name.
+      render: json
+    validations: { required: true }
+  - type: input
+    id: agent
+    attributes:
+      label: Which agent and version, if one took part?
+      placeholder: Codex 0.180.0

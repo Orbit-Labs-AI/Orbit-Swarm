@@ -1,0 +1,17 @@
+{
+  "board": "resource",
+  "id": "sandbox",
+  "title": "Sandbox",
+  "zh": "沙箱",
+  "about": "Simultaneous jobs in an isolated environment.",
+  "differs": "Simultaneous jobs in an isolated environment.",
+  "rules": {
+    "amounts": [
+      {
+        "name": "jobs",
+        "unit": "jobs",
+        "returned": true
+      }
+    ]
+  }
+}

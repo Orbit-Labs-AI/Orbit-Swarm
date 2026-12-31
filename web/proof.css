@@ -1,0 +1,51 @@
+/* What has to be true before something counts as done, and what each round of it brought. */
+.proof, .inside section > .proof { margin: 0; padding: 0; list-style: none; }
+.proof li { display: grid; grid-template-columns: var(--sign) minmax(0, 1fr) auto; align-items: baseline; gap: 0 var(--s12); padding-block: var(--s8); border-top: 1px solid var(--line); }
+.sides .proof li + li { margin-top: 0; }
+.proof li:first-child { border-top-color: transparent; }
+.proof .name { display: block; font-weight: var(--medium); }
+.proof a.name:hover { text-decoration: underline; text-underline-offset: 3px; }
+.proof small { color: var(--soft); white-space: normal; }
+.proof .missed div > small { color: var(--bad); }
+.proof .judge { text-align: end; white-space: nowrap; }
+.proof .judge .person { font-weight: var(--regular); }
+
+/* A bar for each round, from zero; the goal is one line through all of them. */
+.rounds { --gap: clamp(var(--s8), 4cqi, var(--s24)); max-width: 560px; margin: var(--s8) 0 0; }
+.rounds-field { position: relative; display: grid; grid-template-columns: repeat(var(--rounds), minmax(0, 88px)); column-gap: var(--gap); height: 148px; border-bottom: 1px solid var(--line); }
+.round { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; }
+.round > i { width: 100%; max-width: 64px; height: var(--high); min-height: 3px; border-radius: 2px 2px 0 0; background: var(--track); }
+.round > b { margin-bottom: var(--hair); }
+.round.good > i, .far-bar > .good { background: var(--good-area); }
+.round.warn > i { background: var(--warn-pale); }
+.round.ai > i, .round.now > i { background: var(--ai-pale); }
+.far-bar > .ai { background: var(--ai); }
+.rounds-goal { position: absolute; inset-inline: 0; height: 0; margin: 0; border-top: 2px dashed var(--good); pointer-events: none; }
+.rounds-goal small { position: absolute; right: 0; bottom: 2px; padding-inline-start: var(--s8); background: var(--ground); color: var(--soft); }
+.rounds-feet { display: grid; grid-template-columns: repeat(var(--rounds), minmax(0, 88px)); column-gap: var(--gap); padding-top: var(--s4); text-align: center; font-size: var(--small); }
+.rounds-feet > div { display: grid; color: var(--soft); }
+.rounds-feet span { color: var(--ink); white-space: nowrap; }
+.rounds-feet .ahead span { color: var(--soft); }
+/* What each of the last rounds lacked, below its bar. */
+.rounds-lacked { margin-top: var(--s12); }
+.rounds-lacked:empty { display: none; }
+.rounds-lacked li { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: baseline; margin: 0; padding-block: var(--s4); }
+.rounds-lacked li > span { color: var(--soft); font-size: var(--small); }
+.rounds-lacked p > span { display: block; }
+.rounds figcaption { margin-top: var(--s8); color: var(--soft); font-size: var(--small); }
+.rounds.many { --gap: var(--s4); }
+.rounds.many .round > b { font-size: var(--small); font-weight: var(--medium); }
+.rounds.sample { --high: 100%; display: inline-flex; align-items: flex-end; gap: var(--s4); height: 14px; margin: 0; }
+.rounds.sample i { width: 7px; height: var(--high); background: var(--warn-pale); }
+.rounds.sample .good { background: var(--good-area); }
+
+.far-bar { display: flex; gap: var(--hair); height: 6px; margin-top: var(--s16); overflow: hidden; border-radius: 3px; background: var(--track); }
+/* The tasks of something larger: whole names, and where they stand at the right they get as much room as what stands at the left. */
+.crew.parts-of li { grid-template-columns: var(--sign) minmax(0, 1fr) minmax(0, 132px) 56px; align-content: center; align-items: baseline; padding-block: var(--s4); }
+.parts-of li { position: relative; }
+.parts-of .name { font-weight: var(--medium); }
+.parts-of .name::after { content: ""; position: absolute; inset: 0; } /* the whole row opens it */
+@media (pointer: coarse), (max-width: 759px) { .crew.parts-of li { min-height: 44px; } }
+.parts-of .name:hover { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+@container page (min-width: 700px) { .sides:not(.single):has(> div:last-child .parts-of) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container column (max-width: 419px) { .crew.parts-of li { grid-template-columns: var(--sign) minmax(0, 1fr) auto; } .parts-of .tail { display: none; } }

@@ -1,0 +1,7 @@
+{
+  "board": "context", "id": "link", "base": "doc", "format": 1, "title": "Link", "zh": "链接",
+  "about": "An address outside the library.",
+  "differs": "The target stays where it is.",
+  "fields": {"url":{"type":"text","must":true}},
+  "rules": {"place":"/links/{title}.url"}
+}

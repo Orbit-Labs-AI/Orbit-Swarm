@@ -1,0 +1,7 @@
+{
+  "board": "context", "id": "skill", "base": "kit", "format": 1, "title": "Skill", "zh": "技能",
+  "about": "How to do one kind of work well.",
+  "differs": "Unlike an instruction it needs a second reader.",
+  "fields": {"name":{"type":"text","must":true,"max":64,"match":"[a-z0-9](?:-?[a-z0-9])*"},"description":{"type":"text","must":true,"max":200},"from":{"type":"list"}},
+  "rules": {"place":"/kit/skill/{name}/SKILL.md","review":true,"change":"work","most":65536,"runs":"files"}
+}

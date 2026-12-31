@@ -1,0 +1,7 @@
+{
+  "board": "context", "id": "plan", "base": "doc", "format": 1, "title": "Plan", "zh": "方案",
+  "about": "What to do and why.",
+  "differs": "A decision records what now holds.",
+  "fields": {},
+  "rules": {"place":"/plans/{title}.md"}
+}

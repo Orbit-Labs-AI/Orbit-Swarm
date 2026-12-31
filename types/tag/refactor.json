@@ -1,0 +1,8 @@
+{
+  "board": "tag",
+  "id": "refactor",
+  "title": "Refactor",
+  "zh": "重构",
+  "about": "Improves the code while preserving behavior.",
+  "differs": "Performance targets belong to optimization."
+}

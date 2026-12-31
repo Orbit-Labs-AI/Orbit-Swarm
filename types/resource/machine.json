@@ -1,0 +1,37 @@
+{
+  "board": "resource",
+  "id": "machine",
+  "title": "Machine",
+  "zh": "机器",
+  "about": "Processors, memory, graphics memory, disk and local ports on one machine.",
+  "differs": "Processors, memory, graphics memory, disk and local ports on one machine.",
+  "rules": {
+    "amounts": [
+      {
+        "name": "cores",
+        "unit": "cores",
+        "returned": true
+      },
+      {
+        "name": "memory",
+        "unit": "GiB",
+        "returned": true
+      },
+      {
+        "name": "gpu",
+        "unit": "GiB",
+        "returned": true
+      },
+      {
+        "name": "disk",
+        "unit": "GiB",
+        "returned": true
+      },
+      {
+        "name": "ports",
+        "unit": "ports",
+        "returned": true
+      }
+    ]
+  }
+}

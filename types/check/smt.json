@@ -1,0 +1,40 @@
+{
+  "board": "check",
+  "id": "smt",
+  "base": "exit",
+  "title": "Solver conclusion",
+  "zh": "求解器结论",
+  "about": "Read the negated conclusion and independent premise check.",
+  "differs": "Contradictory premises prove nothing.",
+  "cases": [
+    {
+      "say": "Consistent unsat proof holds",
+      "facts": {
+        "code": 0,
+        "consistent": true,
+        "unsat": 1,
+        "sat": 0,
+        "open": 0
+      },
+      "then": {
+        "holds": true
+      }
+    },
+    {
+      "say": "Inconsistent premises fail",
+      "facts": {
+        "code": 0,
+        "consistent": false,
+        "unsat": 1,
+        "sat": 0,
+        "open": 0
+      },
+      "then": {
+        "holds": false
+      }
+    }
+  ],
+  "rules": {
+    "holds": "consistent and unsat > 0 and sat == 0 and open == 0"
+  }
+}

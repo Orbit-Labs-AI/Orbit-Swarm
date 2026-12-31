@@ -1,0 +1,15 @@
+{
+  "board": "task",
+  "id": "research",
+  "title": "Research",
+  "zh": "调研",
+  "base": "task",
+  "about": "Answers a question with sources.",
+  "differs": "Research delivers an answer, not working changes.",
+  "rules": {
+    "role": {
+      "value": "research"
+    },
+    "judge": "self"
+  }
+}

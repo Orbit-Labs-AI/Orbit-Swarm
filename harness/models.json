@@ -1,0 +1,10 @@
+{
+  "opus": {"name":"Opus 5.6","family":"claude","window":1000000,"id":"claude-opus-5-6","levels":["medium","high","xhigh","max"]},
+  "astra": {"name":"Astra 6.3","family":"gpt","window":1050000,"id":"gpt-6.3-astra","levels":["high","xhigh","max","max"]},
+  "neon": {"name":"Neon 4","family":"gemini","window":512000,"id":"gemini-4-neon","level":"xhigh"},
+  "opus55": {"name":"Opus 5.5","family":"claude","window":1000000,"id":"claude-opus-5-5","levels":["low","medium","high","high"]},
+  "helium": {"name":"Helium","family":"gemini","window":512000,"id":"gemini-helium","level":"xhigh"},
+  "minimax": {"name":"MiniMax M4","family":"minimax","window":1000000,"id":"MiniMax-M4","level":"max"},
+  "deepseek": {"name":"DeepSeek Flash","family":"deepseek","window":1000000,"id":"deepseek-flash","level":"max"},
+  "kimi": {"name":"Kimi K3.2 Flash","family":"kimi","window":1000000,"id":"k3.2-flash","level":"max"}
+}

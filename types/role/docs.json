@@ -1,0 +1,10 @@
+{
+  "board": "role",
+  "id": "docs",
+  "title": "Writer",
+  "zh": "文档作者",
+  "about": "Writes and maintains user guides, specifications and READMEs verified against real behaviour.",
+  "differs": "A designer writes plans before building. A writer documents what is built and checked.",
+  "fields": {},
+  "rules": {}
+}

@@ -1,0 +1,10 @@
+{
+  "board": "role",
+  "id": "plan",
+  "title": "Planner",
+  "zh": "规划员",
+  "about": "Turns requests into structured task books with dependencies and checks coverage.",
+  "differs": "A designer specifies interfaces and interaction. A planner breaks work into tasks and order.",
+  "fields": {},
+  "rules": {}
+}

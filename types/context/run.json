@@ -1,0 +1,7 @@
+{
+  "board": "context", "id": "run", "base": "file", "format": 1, "title": "Run", "zh": "运行记录",
+  "about": "The output of a check.",
+  "differs": "A verdict explains what that output means.",
+  "fields": {},
+  "rules": {"place":["/tasks/{task}/runs/{file}","/runs/{file}"]}
+}

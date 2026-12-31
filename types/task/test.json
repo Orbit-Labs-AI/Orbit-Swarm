@@ -1,0 +1,9 @@
+{
+  "board": "task",
+  "id": "test",
+  "title": "Test",
+  "zh": "测试",
+  "base": "build",
+  "about": "Writes checks from the public interface.",
+  "differs": "The author writes reusable checks, not a verdict on one result."
+}

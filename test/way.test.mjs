@@ -110,7 +110,11 @@ test("J5 C9: the same author repairs the failed unit check with a second commit"
 });
 
 test("J5 J7: the helper reports, three agents vote, and a different family judges the corrected cartography", async t => {
-  await until(t, () => appeared("task.landing", zoom) && appeared("task.landing", pins));
+  await until(t, async () => {
+    if (!appeared("task.landing", zoom) || !appeared("task.landing", pins)) return false;
+    const { rows: msgs } = await world.call("/api/messages");
+    return msgs.find(m => m.type === "vote")?.state === "done";
+  });
   const [{ rows: messages }, { rows: sessions }, { rows }] = await Promise.all([
     world.call("/api/messages"), world.call("/api/sessions?all=true"), world.call("/api/proofs?about=task%2FT3")
   ]);

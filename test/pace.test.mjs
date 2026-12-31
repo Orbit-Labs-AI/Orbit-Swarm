@@ -209,3 +209,23 @@ test("P46 wake() resumes a resting lease during post-reset inter-start stagger w
   h.tables.resource.set("here/remote", { width: { places: 4, reopened: now, ceiling: 2, until: now + 60_000 } });
   assert.equal(h.modules.resource.wake(h, first.id), false, "resting held lease must still honor account until pause");
 });
+
+test("P46 wake() only re-acquires rested cores and account jobs without double-counting retained memory", async t => {
+  const h = kernel(t);
+  await report(h, { cores: 4, cpu: 0, memory: 16, free: 12, disk: 70, totalDisk: 80, has: [] }, [
+    { id: "here/play", kind: "account", have: { jobs: 2 }, has: ["play"], state: "ready", width: { places: 2 }, windows: [] }
+  ]);
+  const a = reserve(h, { id: "m:1", what: "agent", person: "user", zone: "core", session: "a1", account: "play", cores: 1, memory: 6 });
+  const b = reserve(h, { id: "m:2", what: "agent", person: "user", zone: "core", session: "a2", account: "play", cores: 1, memory: 6 });
+  assert.ok(a.held && b.held);
+  assert.equal(h.modules.resource.rest(h, a.id), true);
+  assert.equal(h.modules.resource.rest(h, b.id), true);
+  // Live free memory dipped below combined resting memory (10 < 12), but a already holds its 6 GB and cores/account are free.
+  await report(h, { cores: 4, cpu: 0, memory: 16, free: 10, disk: 70, totalDisk: 80, has: [] }, [
+    { id: "here/play", kind: "account", have: { jobs: 2 }, has: ["play"], state: "ready", width: { places: 2 }, windows: [] }
+  ]);
+  assert.equal(h.modules.resource.wake(h, a.id), true, "resting lease must wake when cores and account slots are free even after free memory dips");
+  // Still refuses when cores or account slots are genuinely occupied.
+  const c = reserve(h, { id: "m:3", what: "agent", person: "user", zone: "core", session: "a3", account: "play", cores: 1, memory: 1 });
+  assert.ok(!c.held || h.modules.resource.wake(h, b.id) === false);
+});

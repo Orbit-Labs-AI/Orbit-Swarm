@@ -114,3 +114,51 @@ test("S5-06 zero-diff hand-in (no commits, empty commit, or self-cancelling diff
   assert.equal(row().spec.commit, realCommit);
   await place.drop();
 });
+
+test("24 H3 (#36884) pack siblings sharing a resolution commit both hand in cleanly without false 409, while zero-diff pack hand-in is still refused", async t => {
+  const hub = kernel(t), source = mkdtempSync(join(root, "pack-h3-"));
+  const agent = speaker(hub, person(hub, "writer"));
+  const p1 = addTask(hub, { title: "Pack P1", zone: "core", pack: "confp", branch: "core/confp" }, "user");
+  const p2 = addTask(hub, { title: "Pack P2", zone: "core", pack: "confp", branch: "core/confp" }, "user");
+  git(source, "init", "-qb", "main");
+  add(source, "conflict.txt", "base\n");
+  await hub.do("repo.set", { words: ["core"], options: { path: source, base: "main" } });
+  hub.modules.repo.start(hub);
+  task.give(hub, { what: "work", task: p1.id }, { session: agent.name, branch: "core/confp" });
+  task.give(hub, { what: "work", task: p2.id }, { session: agent.name, branch: "core/confp" });
+  const place = await hub.modules.repo.place(hub, { task: p1.id, zone: "core", session: agent.name, role: "work", branch: "core/confp" });
+  const caller = { ...agent, cwd: place.cwd };
+  const hand = id => hub.do("task.hand", { words: [id], cwd: place.cwd }, caller);
+
+  // Zero-diff pack hand-ins are still refused on both siblings
+  await assert.rejects(hand(p1.id), /no committed changes to hand in/);
+  await assert.rejects(hand(p2.id), /no committed changes to hand in/);
+
+  // Round 1: hand in P1 then P2
+  add(place.cwd, "k1.txt", "k1\n");
+  await hand(p1.id);
+  add(place.cwd, "conflict.txt", "k2\n");
+  await hand(p2.id);
+  assert.equal(hub.tables.task.get(p1.id).state, "verify");
+  assert.equal(hub.tables.task.get(p2.id).state, "verify");
+
+  // Simulate round-2 conflict bounce back to the same author on the shared branch
+  hub.tables.branch.set("core/default:core/confp", { state: "open", conflict: ["conflict.txt"] });
+  hub.modules.task.sendBack(hub, [hub.tables.task.get(p1.id), hub.tables.task.get(p2.id)], "hub", "Resolve conflict in conflict.txt");
+  assert.equal(hub.tables.task.get(p1.id).state, "doing");
+  assert.equal(hub.tables.task.get(p2.id).state, "doing");
+  assert.equal(hub.tables.task.get(p1.id).round, 2);
+  assert.equal(hub.tables.task.get(p2.id).round, 2);
+
+  // Author resolves conflict in ONE shared commit, then hands in BOTH P1 and P2
+  const resolved = add(place.cwd, "conflict.txt", "trunk + k2 resolved\n");
+  await hand(p1.id);
+  await hand(p2.id);
+  const r1 = hub.tables.task.get(p1.id), r2 = hub.tables.task.get(p2.id);
+  assert.equal(r1.state, "verify");
+  assert.equal(r2.state, "verify");
+  assert.equal(r1.spec.commit, resolved);
+  assert.equal(r2.spec.commit, resolved);
+  assert.equal(r2.spec.subject.packHead.head, resolved);
+  await place.drop();
+});

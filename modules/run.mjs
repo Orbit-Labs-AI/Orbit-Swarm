@@ -307,7 +307,10 @@ async function command(hub, args, caller, hooks = {}) {
     ? hub.tables.place?.first("WHERE task=? AND session=? AND role='work' AND state='active' ORDER BY created DESC", task, session)?.cwd
     : undefined;
   const effectiveCwd = cwd ?? placeCwd;
-  const target = on === "here" ? local(hub) : on === "any" ? undefined : on;
+  const callerMachine = !on && who.trust === "member" && who.end ? hub.tables.resource.get(who.end) : null;
+  const defaultTarget = callerMachine?.kind === "machine" && callerMachine.person === person && !["away", "off"].includes(callerMachine.state)
+    ? callerMachine.id : undefined;
+  const target = on === "here" ? local(hub) : on === "any" ? undefined : (on ?? defaultTarget);
   const targetId = target ?? local(hub);
   const machine = hub.tables.resource.get(targetId);
   if (target && machine && machine.kind !== "machine")
@@ -322,7 +325,7 @@ async function command(hub, args, caller, hooks = {}) {
   const hasWorkDir = Boolean(effectiveCwd && fs.existsSync(effectiveCwd));
   const defaultEnv = agent
     ? (remoteTarget || !ownedTarget ? "clean" : hasWorkDir ? "work" : commit ? "clean" : "folder")
-    : "here";
+    : (who.trust === "member" ? "clean" : "here");
   const env = typeof args.env === "string" ? args.env : defaultEnv;
   if (/(?:^|:)here(?:@|$)/.test(env) && (remoteTarget || who.role !== "user" || who.trust && who.trust !== "own"))
     fail(remoteTarget ? "usage" : "right", remoteTarget ? "remote runs require a clean or container environment" : "here requires the local owner");
@@ -353,9 +356,9 @@ async function command(hub, args, caller, hooks = {}) {
   const tell = agent && hooks.tell ? row => { if (row.wait) hooks.tell(row); } : hooks.tell;
   const book = resolved.secrets?.length && agent
     ? insert => caller.commit(insert,
-      { command, env: resolved.id, digest: resolved.digest, task, zone, commit, on, secrets: resolved.secrets })
+      { command, env: resolved.id, digest: resolved.digest, task, zone, commit, on: on ?? defaultTarget, secrets: resolved.secrets })
     : null;
-  const result = await job(hub, { command, cwd: effectiveCwd, label, on, task, zone, session, person, agent, env: resolved.id, retain, repo: repo?.id, commit,
+  const result = await job(hub, { command, cwd: effectiveCwd, label, on: on ?? defaultTarget, task, zone, session, person, agent, env: resolved.id, retain, repo: repo?.id, commit,
     read: read ?? "tests", needs: needs ?? { minutes: (timeout ?? 600) / 60 } }, { ...hooks, tell, book });
   if (result?.[pendingReview]) return result;
   if (!agent) {
@@ -384,9 +387,13 @@ async function command(hub, args, caller, hooks = {}) {
 }
 
 async function trial(hub, { id, zone, on }, caller) {
+  const person = caller.person ?? caller.name;
+  const callerMachine = !on && caller.trust === "member" && caller.end ? hub.tables.resource.get(caller.end) : null;
+  const target = on ?? (callerMachine?.kind === "machine" && callerMachine.person === person && !["away", "off"].includes(callerMachine.state)
+    ? callerMachine.id : undefined);
   const repo = zone && hub.tables.repo?.first("WHERE zone=?", zone);
-  const spec = { env: id, zone, on, command: ":", trial: {}, repo: repo?.id, commit: repo?.trunk_tip,
-    person: caller.person ?? caller.name, read: "exit" };
+  const spec = { env: id, zone, on: target, command: ":", trial: {}, repo: repo?.id, commit: repo?.trunk_tip,
+    person, read: "exit" };
   const seen = [];
   for (let i = 0; i < 2; i++) {
     let manifest;

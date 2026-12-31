@@ -92,7 +92,9 @@ export function schema(parts, about = {}) {
     ...(required.length && { required }), ...(allOf.length && { allOf }) };
 }
 
-const startsAtDispatch = (fn, key, value) => key === "due" && (fn.name === "ask" || fn.name === "send") &&
+const startsAtDispatch = (fn, key, value) =>
+  (key === "due" && (fn.name === "ask" || fn.name === "send") ||
+   key === "at" && (fn.name === "say" || fn.name === "ask" || fn.name === "send")) &&
   typeof value === "string" && Number.isSafeInteger(duration(value));
 const relativeEnd = (p, key, value) => p.type === "time" && key === "ends" &&
   typeof value === "string" && Number.isSafeInteger(duration(value));

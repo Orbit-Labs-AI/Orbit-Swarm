@@ -515,7 +515,7 @@ Use GET or HEAD on /file/REF for a file, and HEAD, PUT or PATCH on /object/DIGES
 
 ## `POST /do/harness.try`
 
-    check startup or authorize a model trial with --spend
+    check startup or run the 7-step model trial with --model and --spend
     <id> --model --kit? --spend?
 
 ## `POST /do/inbox` or `GET /api/inbox`

@@ -219,3 +219,75 @@ test("C3 editing structural book lines preserves the reason, rechecks cycles and
   assert.equal(show().state, "ready");
   assert.deepEqual(show().edges, []);
 });
+
+test("H4.1 (#36886): revising a child while parent module is verifying or landing stops parent proof and avoids waiting deadlock", async t => {
+  const hub = kernel(t), author = worker(hub), tester = speaker(hub, person(hub, "reviewer", { role: "verify", model: "opus" }));
+  const modBook = [
+    "# Ship",
+    "## core: Core",
+    "### mod: Mod",
+    "goal: deliver",
+    "done when:",
+    "- ready: Module check passes",
+    "#### build-app: Build app",
+    "done when:",
+    "- ok: App check passes"
+  ].join("\n");
+  hub.tx(() => load(hub, modBook, local));
+  const mod = hub.tables.task.first("WHERE key='mod'");
+  const child = hub.tables.task.first("WHERE key='mod/build-app'");
+
+  await hub.start();
+  const wait = async fn => {
+    for (let i = 0; i < 40; i++) {
+      if (fn()) return;
+      await new Promise(r => setTimeout(r, 15));
+    }
+  };
+  // Complete child -> module enters verify with an active proof
+  move(hub, child.id, "doing", "hub", { owner: author.name });
+  hub.tx(() => handIn(hub, child.id, author.name, { note: "v1" }));
+  const childProof = hub.tables.task.get(child.id).spec.proof;
+  const inv1 = hub.modules.check.invite(hub, childProof, { agent: tester.name, family: "second", epoch: task.give(hub, { task: child.id, what: "verify" }, { session: tester.name }) });
+  hub.tables.session.set(tester.name, { stepAt: inv1.at + 1, step: "Checked app output" });
+  await hub.do("task.pass", { args: { id: child.id, text: "Verified child output meets the condition", saw: ["result:1"] } }, tester);
+  await wait(() => hub.tables.task.get(mod.id).state === "verify");
+  assert.equal(hub.tables.task.get(child.id).state, "done");
+  assert.equal(hub.tables.task.get(mod.id).state, "verify");
+  const modProofId = hub.tables.task.get(mod.id).spec.proof;
+  assert.ok(modProofId, "parent module should have an active proof while in verify");
+  assert.equal(hub.tables.proof.get(modProofId).ended, null);
+
+  // Add a new condition on child while parent module is in verify
+  await hub.do("condition.add", { args: { id: child.id, condition: "missing: Extra file exists" } }, local);
+
+  // Parent module's stale proof must be stopped and parent reopened to doing
+  assert.equal(hub.tables.task.get(mod.id).state, "doing");
+  assert.equal(hub.tables.task.get(mod.id).spec.proof, undefined);
+  assert.notEqual(hub.tables.proof.get(modProofId).ended, null);
+  assert.equal(hub.tables.task.get(child.id).state, "verify");
+
+  // Failing the child's new condition must return child to doing/ready, NOT deadlocked in waiting
+  const childProof2 = hub.tables.task.get(child.id).spec.proof;
+  const inv2 = hub.modules.check.invite(hub, childProof2, { agent: tester.name, family: "second", epoch: task.give(hub, { task: child.id, what: "verify" }, { session: tester.name }) });
+  hub.tables.session.set(tester.name, { stepAt: inv2.at + 1, step: "Checked missing file" });
+  await hub.do("task.fail", { args: { id: child.id, text: "missing file" } }, tester);
+  assert.notEqual(hub.tables.task.get(child.id).state, "waiting");
+  assert.equal(hub.tables.task.get(mod.id).state, "doing");
+
+  // Also check parent module in landing: adding a condition on a done child reopens landing parent to doing
+  move(hub, child.id, "done", "hub");
+  await wait(() => hub.tables.task.get(mod.id).state === "verify");
+  move(hub, mod.id, "landing", "hub");
+  await hub.do("condition.add", { args: { id: child.id, condition: "notes: Release notes updated" } }, local);
+  assert.equal(hub.tables.task.get(mod.id).state, "doing");
+
+  // And reopening a done child while parent module is in verify stops parent proof and avoids waiting deadlock
+  move(hub, child.id, "done", "hub");
+  await wait(() => hub.tables.task.get(mod.id).state === "verify");
+  const modProof2 = hub.tables.task.get(mod.id).spec.proof;
+  await hub.do("task.reopen", { args: { id: child.id, why: "regression found" } }, local);
+  assert.equal(hub.tables.task.get(mod.id).state, "doing");
+  assert.notEqual(hub.tables.proof.get(modProof2).ended, null);
+  assert.equal(hub.tables.task.get(child.id).state, "ready");
+});

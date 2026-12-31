@@ -1135,6 +1135,51 @@ test("records() rejects immediately on a destroyed stream with buffered unread b
   }, { code: "ERR_STREAM_PREMATURE_CLOSE" });
 });
 
+test("S88 paused links recheck at 2s and local hub.clock jumps auto-fence and auto-replicate on recovery", { timeout: 10000 }, async t => {
+  // 1. Paused links schedule 2s clock rechecks while healthy links keep 600s.
+  const m1 = member(t, "main"), m2 = member(t, "mini");
+  const timers = new Map();
+  m1.later = (key, delay) => timers.set(key, delay);
+  m1.now = () => 1_000_000;
+  m2.now = () => 1_000_000 + 3 * 86_400_000;
+  await pair(m1, m2);
+  assert.equal(m1.peer.links.get("mini").info.paused, true);
+  assert.equal(timers.get("clock:mini"), 2000);
+
+  // 2. Real loopback TLS pair: +3d/-3d clock jumps auto-fence via hub.clock and auto-replicate after clock fix without manual link.check.
+  const a = member(t, "hubA", false), b = member(t, "hubB", false);
+  const initA = await a.do("link.init", { words: ["hubA"], options: { port: 0 } }, local);
+  const [codeA, addrA] = initA.split(/\s+/);
+  const codeB = (await b.do("link.init", { words: ["hubB"], options: { lead: "hubA" } }, local)).split(/\s+/)[0];
+  await a.do("link.add", { words: [codeB] }, local);
+  await b.do("link.add", { words: [codeA], options: { at: addrA } }, local);
+  await b.ledger.wait("hubA", 1);
+
+  const waitUntil = async (fn, ms = 5000) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      if (fn()) return true;
+      await new Promise(r => setTimeout(r, 50));
+    }
+    return false;
+  };
+
+  // Skew hubB by -3d: hubB emits hub.clock -> recheckClocks() fences link to paused=true automatically.
+  b.clock.advance(-3 * 86_400_000, true);
+  assert.equal(await waitUntil(() => a.peer.links.get("hubB")?.info?.paused === true), true, "skewed peer must auto-fence");
+  a.tx(() => a.tables.post.add({ id: "during-skew", text: "withheld while skewed" }));
+  await new Promise(r => setTimeout(r, 150));
+  assert.equal(b.tables.post.get("during-skew"), undefined, "write during skew must be withheld");
+
+  // Fix hubB clock (+3d): hub.clock triggers recheckClocks(), reconnects unpaused, and replicates promptly.
+  b.clock.advance(3 * 86_400_000, true);
+  assert.equal(
+    await waitUntil(() => a.peer.links.get("hubB")?.info?.paused === false && b.tables.post.get("during-skew")?.text === "withheld while skewed"),
+    true,
+    "recovered peer must auto-reconnect and replicate withheld writes promptly"
+  );
+});
+
 test("S88: peer writing while +3d fast and then correcting clock -3d replicates promptly without buffering 72h", { timeout: 5000 }, async t => {
   let nowA = Date.now(), nowB = nowA;
   const a = member(t, "main", false), b = member(t, "spare", false);

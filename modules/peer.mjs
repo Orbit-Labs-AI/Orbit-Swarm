@@ -45,6 +45,8 @@ async function* journal(hub, have, from, stream, link) {
 
 export class Peers extends EventEmitter {
   #night;
+  #syncFailures = new Map();
+  #offClock;
   #nightSteady = 0;
   #comparing = new Set();
   #remoteComparing = 0;
@@ -87,10 +89,24 @@ export class Peers extends EventEmitter {
     if (!own.witness) this.progress = new CopyProgress(hub);
     if (!own.witness && hub.settings.has("compareAt")) this.#schedule();
     this.content = visibleObjects(hub, hub.store, { shared: true });
+    this.#offClock = hub.listen(({ events }) => {
+      if (events.some(e => e.kind === "hub.clock" && (!e.origin || e.origin === this.id))) this.recheckClocks();
+    });
     hub.signal.addEventListener("abort", () => this.stop(), { once: true });
   }
 
   handle(kind, fn) { this.handlers.set(kind, fn); }
+  syncError(id) { return this.#syncFailures.get(id)?.message; }
+  #syncFailed(remote, link, error) {
+    if (this.hub.closing || link.done || !error || error.name === "AbortError" || error.code === "away"
+        || error.message === "ledger stream ended" || error.message === "link closed during replay") return;
+    const message = error.message || String(error);
+    const prev = this.#syncFailures.get(remote);
+    this.#syncFailures.set(remote, { message, count: (prev?.count ?? 0) + 1 });
+    if (prev?.message === message) return;
+    this.hub.emit("peer.drift", { by: "hub", ref: "machine/" + remote, level: 3, class: "data", code: "peer.sync",
+      thing: "machine/" + remote, text: "Sync with " + remote + " failed: " + message, data: { peer: remote, error: message } });
+  }
   ids() { return [...this.links.keys()]; }
   voters() { return this.hub.live.helm?.voters() ?? [this.seed]; }
   topology() { return machines(this.hub); }
@@ -128,7 +144,18 @@ export class Peers extends EventEmitter {
     const excluded = new Set([...this.witnesses(), ...this.hub.live.helm?.state.witnesses ?? []]);
     return [...new Set([this.id, this.seed, ...names])].filter(id => !excluded.has(id) && !this.hub.ledger.closedAt(id));
   }
+  recheckClocks() {
+    if (this.hub.closing) return;
+    for (const [remote, link] of this.links) {
+      this.hub.later("clock:" + remote, 0, async () => {
+        if (this.links.get(remote) === link) await this.check(link, remote).catch(error => link.close(error));
+      });
+    }
+  }
+
   stop() {
+    this.#offClock?.();
+    this.#offClock = undefined;
     this.progress?.stop();
     this.hub.at("compare copies");
     this.listener?.close();
@@ -285,7 +312,7 @@ export class Peers extends EventEmitter {
     link.info = { ...reply, ...info, since: link.info?.since ?? hub.now() };
     if (info.warn) this.emit("clock", remote, info);
     if (paused !== undefined && paused !== info.paused) return link.close(Error("Peer clock state changed; reconnect"));
-    hub.later("clock:" + remote, 600000, async () => {
+    hub.later("clock:" + remote, info.paused ? 2000 : 600000, async () => {
       if (this.links.get(remote) === link) await this.check(link, remote).catch(error => link.close(error));
     });
     return link.info;
@@ -324,7 +351,8 @@ export class Peers extends EventEmitter {
         this.links.delete(remote);
         hub.later("clock:" + remote);
         this.emit("offline", remote, error);
-        this.retry(remote);
+        const fail = this.#syncFailures.get(remote);
+        this.retry(remote, fail ? Math.min(30000, 500 * 2 ** Math.min(6, fail.count)) : 500);
       }
     });
     this.sockets.add(link);
@@ -386,7 +414,10 @@ export class Peers extends EventEmitter {
       otherLink?.close();
       this.emit("online:" + remote);
       this.#owed(remote);
-      if (!link.sealed && !link.info.paused) this.#follow(link, remote).catch(error => link.close(error));
+      if (!link.sealed && !link.info.paused) this.#follow(link, remote).catch(error => {
+        this.#syncFailed(remote, link, error);
+        link.close(error);
+      });
       return remote;
     } catch (error) {
       link.close(error);
@@ -489,6 +520,7 @@ export class Peers extends EventEmitter {
           source: from, decided: entry.from === ledger.group, verifiedClock,
           frames: frames.size ? new Map(frames) : undefined
         });
+        this.#syncFailures.delete(from);
         if (entry.snapshot || entry.rows?.some(([table]) => table === "home" || table === "ended")) await resumeMoves(this.hub);
         frames.clear();
         buffered = 0;
@@ -615,7 +647,8 @@ function machines(hub) {
       pinnedBytes: own ? ledger.pinnedBytes() : undefined,
       clock: own ? 0 : info?.offset, clockWarn: !!info?.warn, uncertainty: info?.uncertainty, paused: !!info?.paused,
       version: own ? pkg.version : info?.version, protocol: own ? [PROTOCOL.major, PROTOCOL.max] : info?.protocol,
-      compared: link?.compared, keyPending: !!link?.keyPending, strays: hub.store.value("SELECT count(*) FROM stray WHERE name=?", id) };
+      compared: link?.compared, keyPending: !!link?.keyPending, strays: hub.store.value("SELECT count(*) FROM stray WHERE name=?", id),
+      ...(!own && !online.has(id) && peer.syncError(id) ? { state: peer.syncError(id) } : {}) };
   });
   const former = hub.store.all("SELECT id,recovered,rival FROM neighbor WHERE retired IS NOT NULL");
   for (const { id, recovered, rival } of former) if (!rows.some(r => r.id === id))

@@ -2,11 +2,11 @@
 
 [English](CONTRIBUTING.md) | 简体中文 | [Orbit Swarm](README.zh-CN.md)
 
-谢谢你愿意参与。这一页说明怎样从源码运行、一次修改应当是什么样子，以及合并之前会检查什么。
+本页说明如何从源码运行 Orbit Swarm、理解目录分工、验证改动并提交贡献。
 
 ## 从源码运行
 
-需要 Node 26 或更新的版本和 Git，不用安装别的东西。
+需要 Node 26 及以上版本与 Git，无需安装依赖或执行构建。
 
 ```sh
 git clone https://github.com/Orbit-Labs-AI/Orbit-Swarm.git
@@ -17,9 +17,27 @@ export SWARM_PORT=4790
 swarm demo
 ```
 
-设了 `SWARM_ROOT` 和 `SWARM_PORT`，试验就不会碰到你平时在用的看板。`node test/trial.mjs lively` 在同一个端口打开一块虚构的看板，里面有很多 Agent；你在 `web/` 里改了什么，刷新就能看到。
+设置 `SWARM_ROOT` 与 `SWARM_PORT` 可让试验环境与日常看板隔离。调试网页界面时可运行 `node test/trial.mjs lively`；`web/` 目录下的改动刷新页面即可生效。
 
-## 测试
+## 目录结构
+
+| 目录 | 职责 |
+| --- | --- |
+| `core/` | 共享内核：SQLite WAL 存储、调度事务、事件账本、权限、guard、规则引擎、后台作业、时钟、备份恢复与 TLS 多机同步 |
+| `modules/` | 36 个声明式功能模块（如任务、消息、检查、代码库、会话、调度、上下文、成员、统计、遥测、故障与守护等） |
+| `harness/` | Agent 适配器（专用：`claude`、`codex`、`pi`；通用 ACP：`acp.mjs` 与 `acp.json`） |
+| `host/` | 进程监管、PTY 辅助程序、隔离包装脚本（`agent.sh`）与钥匙串/凭据管理 |
+| `surface/` | 入口与离线工具：CLI 语法、HTTP/SSE 服务、MCP 服务、客户端 SDK、安装与更新、帮助与诊断 |
+| `types/` | 内置 JSON Schema 定义（消息、任务、角色、检查、通知、上下文、环境、资源、标签） |
+| `web/` | 零构建网页界面（桌面与手机端）及双语文案表 |
+| `guide/` | 角色指南与[编写模块](guide/module.md) |
+| `skills/` | 内置 Agent Skill 定义 |
+| `test/` | 确定性单元/集成测试（`test/*.test.mjs`）与长流程测试（`test/slow/*.test.mjs`） |
+| `tools/` | 文档生成校验（`tools/docs.mjs`）、图表与截图渲染（`tools/pictures/`）及发布签名工具 |
+
+依赖严格单向向下：`surface/` 调用 `modules/`，`modules/` 调用 `core/`。模块一次声明数据表、写操作、读操作与事件，帮助文本、HTTP 路由与权限校验均据此自动生成。详情见[编写模块](guide/module.md)与 [Wiki 第 1 章](docs/wiki/01-structure.zh-CN.md)。
+
+## 验证与测试
 
 ```sh
 node --test --test-force-exit test/task.test.mjs
@@ -27,17 +45,21 @@ npm test
 node --test --test-timeout=60000 --test-force-exit test/slow/*.test.mjs
 ```
 
-开发时运行与修改有关的文件，提交之前全部运行一遍；电脑配置不高时，加上 `--test-concurrency=2` 可以给别的程序留出余地。测试不联网，不调用真实的模型，时钟由测试自己控制。整块看板和较长的流程放在 `test/slow` 里。修好一个故障，就补一个不修会失败的用例。
+开发期间运行与改动相关的测试文件，提交合并请求前跑完相关测试集；资源受限的机器可加 `--test-concurrency=2`。测试不得联网或调用真实模型，且必须使用受控时钟。修复缺陷时需补充不修即失败的回归用例。
 
-## 程序的结构
+修改文档或图片资源后，同时运行：
 
-`core/` 是记录和各部分共用的机制，`modules/` 是任务、消息等各个部分，`harness/` 是各种 Agent 的适配，`surface/` 是命令、HTTP 和 MCP，`web/` 是网页。模块声明自己的数据表、命令和反应，帮助、权限和 HTTP 地址由此生成。[编写模块](guide/module.md)从一个文件讲到能运行的命令，[Wiki 第 1 章](docs/wiki/01-structure.zh-CN.md)说明为什么这样设计。
+```sh
+node tools/docs.mjs --check
+node --test test/docs.test.mjs test/doc-labels.test.mjs test/pictures.test.mjs
+```
 
-## 一次修改应当是什么样子
+## 贡献规范
 
-- 每次只改一件事，并用一句话说明对使用者有什么不同。
-- 不增加依赖。已经有办法做到的事，不再添第二种办法。
-- 给人看的内容，中英文都要有。每个术语用哪个中文词，以[术语表](docs/glossary.md)为准。
-- 命令或模块有变化时，执行 `node tools/docs.mjs --installed`（会更新 `docs/commands.md`、`docs/http.md`、`docs/errors.md` 和 `docs/modules.md`）。图片里的页面有变化时，重新拍摄图片，方法见[图片的统一规范](docs/assets/STYLE.zh-CN.md)。
+- 每次改动聚焦单一主题，并用一句话说明对使用者的变化。
+- 不引入任何 npm 依赖，不为已有功能添加第二套实现。
+- 所有面向用户的文字保持中英文同步，术语遵循[术语表](docs/glossary.md)。
+- 改动命令、HTTP 路由、错误码或模块后，执行 `node tools/docs.mjs --installed` 更新自动生成的参考文档。
+- 改动文档截图对应的页面后，按[图片的统一规范](docs/assets/STYLE.zh-CN.md)重新生成配图。
 
-较大的改动请先开一个 [Issue](https://github.com/Orbit-Labs-AI/Orbit-Swarm/issues) 商量，免得白做。安全漏洞请看[安全说明](SECURITY.zh-CN.md)。
+重大架构改动请先开 [Issue](https://github.com/Orbit-Labs-AI/Orbit-Swarm/issues) 讨论。安全漏洞请按 [SECURITY.zh-CN.md](SECURITY.zh-CN.md) 流程私下报告。

@@ -40,6 +40,12 @@ test("D1 each zone writer seats and retires a session even when its machine is e
   await project();
   assert.equal(seat().state, "ended");
   assert.equal(a.tables.post.count("session=? AND ended IS NULL", name), 0);
+  a.tx(() => {
+    a.tables.session.set(name, { state: "starting", ended: null });
+    a.emit("session.starting", { ref, zone: "pzone", by: "user", data: { who: name, from: "closed" } });
+  });
+  await project();
+  assert.equal(seat().state, "held");
 });
 
 test("D1 a root lead visiting a follower holds and releases its seat on the group writer", async t => {

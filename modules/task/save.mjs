@@ -1,5 +1,8 @@
 import { fail } from "../../core/answer.mjs";
+import { scheduled } from "../../core/frame.mjs";
 import { current } from "./round.mjs";
+
+const repoOf = hub => scheduled(() => hub.resting?.has("repo") ? null : hub.modules.repo);
 
 function assigned(hub, id, by, handing = false, allowHeld = false) {
   const t = hub.modules.task.resolve(hub, id);
@@ -17,20 +20,24 @@ export function handover(hub, id) {
 }
 
 export async function saveBeforeTransfer(hub, task, to) {
-  if (task.state !== "doing" || !task.owner || task.owner === to || !hub.modules.repo?.configured(hub, task)) return;
-  await save(hub, task.id, task.owner).catch(() => {});
+  const repo = repoOf(hub);
+  if (!repo || task.state !== "doing" || !task.owner || task.owner === to || !scheduled(() => repo.configured(hub, task))) return;
+  await scheduled(() => save(hub, task.id, task.owner)).catch(() => {});
 }
 
 export async function saveSession(hub, name, { allowHeld = false } = {}) {
+  const repo = repoOf(hub);
+  if (!repo) return;
   const states = allowHeld ? "state IN ('doing','held')" : "state = 'doing'";
   for (const t of hub.tables.task.all(`WHERE owner = ? AND ${states} AND era IS NULL`, name)) {
     if (t.state === "held" && t.back !== "doing") continue;
-    if (hub.modules.repo?.configured(hub, t)) await save(hub, t.id, name, { allowHeld: t.state === "held" }).catch(() => {});
+    if (scheduled(() => repo.configured(hub, t))) await scheduled(() => save(hub, t.id, name, { allowHeld: t.state === "held" })).catch(() => {});
   }
 }
 
 export async function save(hub, id, by, { allowHeld = false } = {}) {
-  const { repo } = hub.modules;
+  const repo = repoOf(hub);
+  if (!repo) return { delivered: false, why: "repository module unavailable" };
   const t = assigned(hub, id, by, false, allowHeld);
   const place = hub.tables.place.first("WHERE task=? AND session=? AND role='work' AND state='active' ORDER BY created DESC", t.id, by);
   const workEpoch = t.given?.work ?? place?.epoch;
@@ -57,39 +64,39 @@ export async function save(hub, id, by, { allowHeld = false } = {}) {
   });
   let hand;
   try {
-    hand = await repo.snapshot(hub, { place: place.id, task: t.id, epoch: workEpoch, sequence });
+    hand = await scheduled(() => repo.snapshot(hub, { place: place.id, task: t.id, epoch: workEpoch, sequence }));
     if (!hand.stable || !hand.bundle) return result(false, "the snapshot is incomplete", hand);
     const latest = assigned(hub, t.id, by, false, allowHeld);
     if ((latest.state === "doing" && !current(hub, latest, hand, "work")) || latest.spec.saveSequence !== sequence)
       return result(false, "the assignment changed", hand);
-    const receipt = await repo.receive(hub, { ...hand, zone: t.zone }, { name: by });
+    const receipt = await scheduled(() => repo.receive(hub, { ...hand, zone: t.zone }, { name: by }));
     if (receipt.saved !== hand.bundle) return result(false, "the home did not confirm this bundle", hand);
   } catch (error) {
-    const tooLarge = error.code === "limit" || /exceeds d+ MiB|too large|maxBuffer|output exceeds/i.test(error.message ?? "");
+    const tooLarge = error.code === "limit" || error.code === "large" || /exceeds \d+ MiB|too large|maxBuffer|output exceeds/i.test(error.message ?? "");
     return result(false, tooLarge ? "too large to transfer; local snapshot kept" : "handover incomplete; keep the local work", hand);
   }
   return result(true, undefined, hand);
 }
 
 export async function receive(hub, task, args, caller, options) {
-  const { repo } = hub.modules;
-  if (!repo.configured(hub, task)) return;
+  const repo = repoOf(hub);
+  if (!repo || !scheduled(() => repo.configured(hub, task))) return;
   const t = assigned(hub, task.id, caller.name, true);
-  const hand = args.hand ?? await repo.handNear(hub, { task: t.id, preview: Boolean(options?.preview) }, caller);
+  const hand = args.hand ?? await scheduled(() => repo.handNear(hub, { task: t.id, preview: Boolean(options?.preview) }, caller));
   if (hand.task !== t.id || !current(hub, t, hand, "work"))
     fail("state", "The hand-in does not match the current assignment and round. Check the task before submitting again.");
   if (args.commit && (!/^[a-f0-9]{7,64}$/i.test(args.commit) || !hand.commit?.startsWith(args.commit.toLowerCase())))
     fail("usage", "Use the assigned commit or its first seven or more hexadecimal digits.");
-  const joined = await repo.receive(hub, { ...hand, zone: t.zone }, caller, options);
+  const joined = await scheduled(() => repo.receive(hub, { ...hand, zone: t.zone }, caller, options));
   return { hand, subject: { kind: "tree", ...joined }, replaces: t.state === "verify" ? t.spec.proof : undefined };
 }
 
 export async function keepLate(hub, task, args, caller) {
-  const { repo, context } = hub.modules;
+  const repo = repoOf(hub), { context } = hub.modules;
   const place = hub.tables.place.first("WHERE task=? AND session=? AND role='work' ORDER BY created DESC", task.id, caller.name);
   let hand = args.hand;
-  if (!hand && repo.configured(hub, task) && caller.cwd) {
-    try { hand = await repo.handNear(hub, { task: task.id, stale: true }, caller); }
+  if (!hand && repo && scheduled(() => repo.configured(hub, task)) && caller.cwd) {
+    try { hand = await scheduled(() => repo.handNear(hub, { task: task.id, stale: true }, caller)); }
     catch { /* preserve note and files even when the stale worktree is gone or dirty */ }
   }
   const epoch = hand?.epoch ?? place?.epoch ?? task.epoch;

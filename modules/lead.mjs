@@ -248,7 +248,7 @@ class Helm {
       this.state = { ...durable(s), term: m.term, vote: from, share: m.share ?? s.share };
       this.sent = now;
       if (m.share && !same(s.share, m.share)) hub.modules.dispatch.soon(hub);
-      if (m.active && (this.filled !== m.term || hub.ledger.numbers.needsRefill())) this.#refill(m.term);
+      if (m.active && hub.ledger.seq(hub.ledger.seed) && (this.filled !== m.term || hub.ledger.numbers.needsRefill())) this.#refill(m.term);
       return { ...this.domain(), from: this.id, offer: m.active ? hub.modules.dispatch.capacity(hub) : undefined };
     }
     if (m.learn && s.vote === from && s.term === m.term && m.learn.n > s.last[0]) {
@@ -285,7 +285,7 @@ class Helm {
       this.tail.trim(m.trim);
       return out;
     }
-    if (m.active && (this.filled !== m.term || hub.ledger.numbers.needsRefill())) this.#refill(m.term);
+    if (m.active && hub.ledger.seq(hub.ledger.seed) && (this.filled !== m.term || hub.ledger.numbers.needsRefill())) this.#refill(m.term);
     if (m.active) out.offer = hub.modules.dispatch.capacity(hub);
     return out;
   }

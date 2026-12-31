@@ -2,13 +2,13 @@ import "./home.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { probeLinuxWall, wall } from "../modules/env/walls.mjs";
-import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { add, fixture, git } from "./repo-fixture.mjs";
 import * as files from "../modules/repo/store.mjs";
 import { commitTree } from "../modules/repo/git.mjs";
-import { borrow, change, deliver, input, integrate, only, patched, update } from "../modules/repo/store.mjs";
+import { borrow, change, deliver, input, integrate, mergeTree, only, patched, update } from "../modules/repo/store.mjs";
 
 test("S110 S112 changed lines retain odd path names and count deleted lines, not headers or context", async t => {
   const { user, bare, store, base } = await fixture(t);
@@ -159,4 +159,96 @@ test("S2-07 deliver reports explicit reasons when --into cannot advance (checked
   assert.equal(git(user, "rev-parse", "refs/heads/main"), next);
   const same = await deliver(store, { user, commit: next, previous: next, into: "main" });
   assert.deepEqual(same, { ref: "refs/swarm/main", advanced: false, reason: "up_to_date" });
+});
+
+test("G1.3 mergeTree with explicit merge-base works on both native Git >=2.40 and Git <2.40 fallback with exact conflict parity", async t => {
+  const { user, bare, store } = await fixture(t, dir => {
+    mkdirSync(join(dir, "sub"), { recursive: true });
+    add(dir, "lines.txt", "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n");
+    add(dir, "keep.txt", "keep\n");
+    add(dir, "delme.txt", "remove\n");
+    add(dir, "bin.dat", Buffer.from([0, 1, 2, 3]));
+    add(dir, "sub/move me.txt", "alpha\nbeta\ngamma\ndelta\n");
+  });
+  const rootCommit = git(user, "rev-parse", "HEAD");
+  const fetchHead = () => { const sha = git(user, "rev-parse", "HEAD"); git(bare, "fetch", "-q", user, sha); return sha; };
+
+  // Side A: edit top of lines.txt, rename file with space, chmod +x keep.txt, add new file
+  git(user, "checkout", "-qb", "side-a", rootCommit);
+  writeFileSync(join(user, "lines.txt"), "1-A\n2\n3\n4\n5\n6\n7\n8\n9\n10\n");
+  git(user, "mv", "sub/move me.txt", "sub/moved.txt");
+  chmodSync(join(user, "keep.txt"), 0o755);
+  writeFileSync(join(user, "only-a.txt"), "a\n");
+  git(user, "add", "-A");
+  git(user, "commit", "-qm", "side-a");
+  const sideA = fetchHead();
+
+  // Side B: non-overlapping edit to lines.txt, edit original path before rename, delete delme.txt
+  git(user, "checkout", "-qb", "side-b", rootCommit);
+  writeFileSync(join(user, "lines.txt"), "1\n2\n3\n4\n5\n6\n7\n8\n9\n10-B\n");
+  writeFileSync(join(user, "sub/move me.txt"), "alpha\nbeta\ngamma\ndelta-B\n");
+  git(user, "rm", "-q", "delme.txt");
+  git(user, "add", "-A");
+  git(user, "commit", "-qm", "side-b");
+  const sideB = fetchHead();
+
+  // Conflicting pair: content, modify/delete, binary, add/add, directory/file
+  git(user, "checkout", "-qb", "conf-1", rootCommit);
+  writeFileSync(join(user, "lines.txt"), "1-C1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n");
+  writeFileSync(join(user, "delme.txt"), "edited\n");
+  writeFileSync(join(user, "bin.dat"), Buffer.from([0, 9, 9, 9]));
+  writeFileSync(join(user, "both add.txt"), "one\n");
+  writeFileSync(join(user, "df"), "file\n");
+  git(user, "add", "-A");
+  git(user, "commit", "-qm", "conf-1");
+  const conf1 = fetchHead();
+
+  git(user, "checkout", "-qb", "conf-2", rootCommit);
+  writeFileSync(join(user, "lines.txt"), "1-C2\n2\n3\n4\n5\n6\n7\n8\n9\n10\n");
+  git(user, "rm", "-q", "delme.txt");
+  writeFileSync(join(user, "bin.dat"), Buffer.from([0, 8, 8, 8]));
+  writeFileSync(join(user, "both add.txt"), "two\n");
+  mkdirSync(join(user, "df"));
+  writeFileSync(join(user, "df/child"), "nested\n");
+  git(user, "add", "-A");
+  git(user, "commit", "-qm", "conf-2");
+  const conf2 = fetchHead();
+
+  // Linear chain for revert: rootCommit -> step1 (line 1) -> step2 (line 10) -> step3 (line 1 again)
+  git(user, "checkout", "-qb", "linear", rootCommit);
+  const step1 = add(user, "lines.txt", "1-S1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n", "step1");
+  const step2 = add(user, "lines.txt", "1-S1\n2\n3\n4\n5\n6\n7\n8\n9\n10-S2\n", "step2");
+  const step3 = add(user, "lines.txt", "1-S3\n2\n3\n4\n5\n6\n7\n8\n9\n10-S2\n", "step3");
+  git(bare, "fetch", "-q", user, step3);
+
+  const refsBefore = git(bare, "for-each-ref");
+  const userStatusBefore = git(user, "status", "--porcelain");
+  const fallbackStore = { ...store, replay: false };
+
+  const clean = await mergeTree(fallbackStore, sideA, sideB, rootCommit);
+  assert.match(clean.tree, /^[0-9a-f]{40}$/);
+  assert.equal(git(bare, "show", clean.tree + ":lines.txt"), "1-A\n2\n3\n4\n5\n6\n7\n8\n9\n10-B");
+  assert.equal(git(bare, "show", clean.tree + ":sub/moved.txt"), "alpha\nbeta\ngamma\ndelta-B");
+  assert.equal(git(bare, "ls-tree", clean.tree, "keep.txt").split(" ")[0], "100755");
+  assert.equal(git(bare, "ls-tree", clean.tree, "delme.txt"), "");
+
+  const cleanRevert = await mergeTree(fallbackStore, step2, rootCommit, step1);
+  assert.equal(git(bare, "show", cleanRevert.tree + ":lines.txt"), "1\n2\n3\n4\n5\n6\n7\n8\n9\n10-S2");
+
+  const revertConflict = await mergeTree(fallbackStore, step3, rootCommit, step1);
+  assert.deepEqual(revertConflict, { conflict: ["lines.txt"] });
+
+  const multiConflict = await mergeTree(fallbackStore, conf1, conf2, rootCommit);
+  assert.deepEqual(multiConflict.conflict, ["bin.dat", "both add.txt", "delme.txt", "df~" + conf1, "lines.txt"]);
+
+  if (store.replay) {
+    assert.deepEqual(clean, await mergeTree(store, sideA, sideB, rootCommit));
+    assert.deepEqual(cleanRevert, await mergeTree(store, step2, rootCommit, step1));
+    assert.deepEqual(revertConflict, await mergeTree(store, step3, rootCommit, step1));
+    assert.deepEqual(multiConflict, await mergeTree(store, conf1, conf2, rootCommit));
+  }
+
+  // Fallback must not mutate refs in the bare store or touch the user worktree.
+  assert.equal(git(bare, "for-each-ref"), refsBefore);
+  assert.equal(git(user, "status", "--porcelain"), userStatusBefore);
 });

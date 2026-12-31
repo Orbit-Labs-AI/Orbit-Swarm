@@ -502,3 +502,35 @@ test("Obs1 inbox --open returns unread notices and say notes, then drops them on
   assert.equal(after.includes(sRes.id), false, "read say note disappears from inbox --open");
   assert.equal(after.includes(qRes.id), true, "unanswered open question stays in inbox --open");
 });
+
+test("S80 relative say and ask --at --once retries stay idempotent after wall time advances", async t => {
+  const { bind, partsOf } = await import("../core/usage.mjs");
+  const { local } = await import("../core/rights.mjs");
+  const hub = kernel(t);
+  let wall = Date.UTC(2027, 0, 1, 12, 0, 0);
+  hub.now = () => wall;
+  hub.tables.zone.add({ id: "core", title: "Core", opened: wall });
+
+  const sayVerb = hub.verbs.get("say");
+  const bound1 = bind(sayVerb, partsOf(sayVerb), ["@user rel-at-msg"], { at: "2s", zone: "core" }, { now: wall });
+  assert.equal(bound1.at, "2s", "relative --at on say must stay a span string before idempotency hashing");
+
+  const first = await hub.do("say", { words: ["@user rel-at-msg"], options: { at: "2s", zone: "core" }, key: "once:S80-REL-1" }, { ...local, json: true });
+  assert.equal(first.state, "planned");
+  assert.equal(hub.tables.message.get(first.id).plan.at, wall + 2000);
+
+  wall += 1500;
+  const bound2 = bind(sayVerb, partsOf(sayVerb), ["@user rel-at-msg"], { at: "2s", zone: "core" }, { now: wall });
+  assert.equal(bound2.at, "2s");
+  const retry = await hub.do("say", { words: ["@user rel-at-msg"], options: { at: "2s", zone: "core" }, key: "once:S80-REL-1" }, { ...local, json: true });
+  assert.equal(retry.id, first.id);
+  assert.equal(retry.again, true);
+
+  // Fractional relative duration (e.g. 1.5h) also resolves cleanly and stays idempotent on retry.
+  const ask1 = await hub.do("ask", { words: ["@user fractional-due"], options: { at: "1.5h", zone: "core" }, key: "once:S80-REL-2" }, { ...local, json: true });
+  assert.equal(hub.tables.message.get(ask1.id).plan.at, wall + 5_400_000);
+  wall += 5000;
+  const ask2 = await hub.do("ask", { words: ["@user fractional-due"], options: { at: "1.5h", zone: "core" }, key: "once:S80-REL-2" }, { ...local, json: true });
+  assert.equal(ask2.id, ask1.id);
+  assert.equal(ask2.again, true);
+});

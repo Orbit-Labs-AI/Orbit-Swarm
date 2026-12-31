@@ -96,8 +96,25 @@ export function balanced(sections) {
   }
   return new Map(all.map(({ name, side }, i) => [name, best.isMoved(i) ? 1 - side : side]));
 }
+/** Balanced division using measured pixel heights [name, height, naturalSide] and exact inter-section GAP. */
+export function balancedHeights(parts, gap = 32) {
+  let best;
+  for (let moved = 0; moved < 2 ** parts.length; moved++) {
+    let lh = 0, rh = 0, ln = 0, rn = 0, cost = 0;
+    for (let i = 0; i < parts.length; i++) {
+      const [, h, side] = parts[i], flip = (moved >> i) & 1, to = flip ? 1 - side : side;
+      if (flip) cost += h;
+      if (to === 0) { lh += h; ln++; } else { rh += h; rn++; }
+    }
+    if (ln > 1) lh += (ln - 1) * gap;
+    if (rn > 1) rh += (rn - 1) * gap;
+    const hi = Math.max(lh, rh, 1), rank = Math.min(EVEN, Math.min(lh, rh) / hi);
+    if (!best || rank > best.rank || (rank === best.rank && cost < best.cost)) best = { rank, cost, moved };
+  }
+  return new Map(parts.map(([name, , side], i) => [name, ((best.moved >> i) & 1) ? 1 - side : side]));
+}
 /** Where the sections of a page stand, by its reference, and since when it stands there: so many ms its parts still come. */
-const places = new Map(), since = new Map(), lows = new Set(), lengths = new Map(), LOW = 400, YOUNG = 1200, USUAL = 9, headed = (head, sign) => { if (sign) head.children.unshift(icon(sign)); return head; };
+const places = new Map(), naturals = new Map(), since = new Map(), lows = new Set(), lengths = new Map(), tries = new Map(), LOW = 400, YOUNG = 1200, USUAL = 9, headed = (head, sign) => { if (sign) head.children.unshift(icon(sign)); return head; };
 /** How many rows a list shows whose column is OVER px higher than the other one, each row being HIGH: no fewer than one needs to see what goes on, and no more than one reads. */
 export const rowsFor = (over, high, now = USUAL) => Math.max(5, Math.min(14, Math.round(now - over / high)));
 /** The weight of a section is only the number of its lines; as soon as it stands there its height is known. Where all of it together is lower than LOW, two or three short sections, it stands in one column. Only while its parts still come, before anybody has begun to read. */
@@ -106,21 +123,36 @@ const evened = (of) => (node) => {
   since.set(of, begun);
   if (now - begun > YOUNG || !node.offsetHeight) return;
   if (node.classList.contains("single")) { if (node.offsetHeight > 1.5 * LOW && lows.delete(of)) changed(); return; }
-  const parts = [...node.children].flatMap((column, side) => [...column.children].map((one) => [one.key, true, one.offsetHeight / 24, undefined, side])), high = [...node.children].map((column) => column.lastElementChild.getBoundingClientRect().bottom - node.getBoundingClientRect().top);
+  const cols = [...node.children], natural = naturals.get(of);
+  const gap = cols.map(c => c.children.length > 1 ? Math.max(0, Math.round(c.children[1].getBoundingClientRect().top - c.children[0].getBoundingClientRect().bottom)) : 0).find(g => g > 0) ?? 32;
+  const parts = cols.flatMap((column, side) => [...column.children].map((one) => [one.key, one.offsetHeight, natural?.get(one.key) ?? side, side]));
+  const high = cols.map((column) => column.lastElementChild.getBoundingClientRect().bottom - column.firstElementChild.getBoundingClientRect().top);
   if (high[0] + high[1] < LOW) { lows.add(of); return changed(); }
   if (Math.min(...high) >= EVEN * Math.max(...high)) return;
-  const found = balanced(parts);
-  if (parts.some(([name, , , , side]) => found.get(name) !== side)) { places.set(of, found); return changed(); }
-  // no division is even: a list that may be longer or shorter makes up for it
-  const list = lengths.has(of) ? null : node.querySelector("[data-rows]"), rows = list?.querySelectorAll(".step").length, side = [...node.children].findIndex((column) => column.contains(list));
-  if (!rows) return;
-  lengths.set(of, rowsFor(high[side] - high[1 - side], list.querySelector("ol").offsetHeight / rows));
+  const found = balancedHeights(parts, gap);
+  if (parts.some(([name, , , side]) => found.get(name) !== side)) {
+    places.set(of, found);
+    lengths.delete(of);
+    tries.delete(of);
+    return changed();
+  }
+  // no division is even: a list that may be longer or shorter makes up for it (count visible rows only)
+  const tried = tries.get(of) ?? 0;
+  const list = tried >= 2 ? null : node.querySelector("[data-rows]"), ol = list?.querySelector(":scope > ol");
+  const rows = ol?.querySelectorAll(":scope > .step").length ?? 0, side = cols.findIndex((column) => column.contains(list));
+  if (!rows || !ol?.offsetHeight || side < 0) return;
+  const total = Number(list.dataset.rows) || rows;
+  const next = rowsFor(high[side] - high[1 - side], ol.offsetHeight / rows, rows);
+  if (next === rows || (next > rows && rows >= total)) return;
+  lengths.set(of, next);
+  tries.set(of, tried + 1);
   changed();
 };
 /** Sections in two columns, [name, content, weight, note, side, icon]; the weight is the number of lines. CONTENT may ask how many rows it has room for, (most) => …. Where a section once stood it stays, so that nothing moves over while one reads. */
 export function columns(of, sections) {
   const all = sections.map((one) => (typeof one?.[1] === "function" ? one.with(1, one[1](lengths.get(of) ?? USUAL)) : one)).filter(one => one?.[1]), sides = [[], []];
-  if (places.size > 40) { places.clear(); since.clear(); lows.clear(); lengths.clear(); }
+  if (places.size > 40) { places.clear(); naturals.clear(); since.clear(); lows.clear(); lengths.clear(); tries.clear(); }
+  naturals.set(of, new Map(all.map(([name, , , , side = 0]) => [name, side])));
   const sideOf = ([name, , , , side = 0]) => places.get(of)?.get(name) ?? side;
   if (!places.has(of) || (all.length > 1 && new Set(all.map(sideOf)).size < 2)) places.set(of, balanced(all)); // what a section asked for may have come to nothing
   for (const one of all) {

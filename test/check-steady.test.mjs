@@ -300,3 +300,55 @@ test("C9 losing every declared test file retires that version only while its tip
   assert.equal(await moved("old"), "on");
   assert.equal(await moved("new"), "off");
 });
+
+test("S110 (#36912) author lead agent cannot edit its own active or aside check, while another lead or human owner can", async t => {
+  const h = kernel(t), zone = "core";
+  h.tables.zone.add({ id: zone, title: "Core", opened: 1 });
+  h.tables.session.add({ name: "lead-agent-1", person: "user", role: "lead", zone, harness: "play", model: "play", state: "working", since: h.now() });
+  h.tables.post.add({ session: "lead-agent-1", zone, role: "lead", state: "held", since: h.now(), person: "user" });
+  h.tables.session.add({ name: "lead-agent-2", person: "user", role: "lead", zone, harness: "play", model: "play", state: "working", since: h.now() });
+  h.tables.post.add({ session: "lead-agent-2", zone, role: "lead", state: "held", since: h.now(), person: "user" });
+  h.tables.person.add({ id: "alice", salt: "test", at: h.now() });
+  h.tables.granted.add({ person: "alice", zone, level: 4, by: "user", at: h.now() });
+  const lead1 = { name: "lead-agent-1", person: "user", role: "lead", zone, trust: "swarm" };
+  const lead2 = { name: "lead-agent-2", person: "user", role: "lead", zone, trust: "swarm" };
+  const alice = { name: "alice", person: "alice", role: "member", trust: "member", proof: "device" };
+
+  const { id } = add(h, { zone, condition: "guard: `node --test` (read tests)" }, lead1);
+  // Draft check ("new") may still be edited by its author.
+  const draftEdit = change(h, { id, command: "node --test --grep unit" }, lead1);
+  assert.equal(draftEdit.version, 2);
+  h.tables.checks.set(id, { pending: null });
+  allow(h, { id }, { ...local, intent: approval(h, { id }) });
+  h.tables.checks.set(id, { state: "on" });
+
+  // Active ("on") and "aside" checks refuse edits from their own author lead agent (403).
+  assert.throws(() => change(h, { id, command: "true" }, lead1), { status: 403, error: "right", message: /Ask another lead to edit this check/ });
+  await assert.rejects(h.do("check.set", { words: ["C" + id], options: { command: "true" } }, lead1),
+    { status: 403, error: "right", message: /Ask another lead to edit this check/ });
+  assert.equal(h.tables.checks.get(id).pending, null);
+
+  h.tables.checks.set(id, { state: "aside" });
+  assert.throws(() => change(h, { id, command: "true" }, lead1), { status: 403, error: "right", message: /Ask another lead to edit this check/ });
+  assert.equal(h.tables.checks.get(id).pending, null);
+
+  // An independent lead agent may stage a pending revision, but still cannot approve its own proposal.
+  h.tables.checks.set(id, { state: "on" });
+  const staged = change(h, { id, command: "node --test --strict" }, lead2);
+  assert.equal(staged.version, 2);
+  assert.equal(h.tables.checks.get(id).command, "node --test");
+  assert.equal(h.tables.checks.get(id).pending.definition.command, "node --test --strict");
+  assert.throws(() => allow(h, { id }, { ...lead2, intent: approval(h, { id }) }), { status: 403, error: "right" });
+
+  // Human owner and human zone lead may edit their own active and aside checks (staged in pending).
+  for (const [human, name] of [[local, "human_owner"], [alice, "human_member"]]) {
+    const { id: hid } = add(h, { zone, condition: name + ": `true`" }, human);
+    allow(h, { id: hid }, { ...human, intent: approval(h, { id: hid }) });
+    h.tables.checks.set(hid, { state: "on" });
+    assert.equal(change(h, { id: hid, command: "false" }, human).version, 2);
+    assert.equal(h.tables.checks.get(hid).pending.definition.command, "false");
+    h.tables.checks.set(hid, { state: "aside", pending: null });
+    assert.equal(change(h, { id: hid, command: "echo ok" }, human).version, 2);
+    assert.equal(h.tables.checks.get(hid).pending.definition.command, "echo ok");
+  }
+});

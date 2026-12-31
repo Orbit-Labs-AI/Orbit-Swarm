@@ -888,3 +888,45 @@ test("#36861 member.deny --all revokes all named-zone and global grants immediat
   assert.equal(may(h, who("iso", isoDev.id), "see", "docs"), false);
   assert.equal(may(h, who("iso", isoDev.id), "lead", "lab"), true);
 });
+
+test("M4.1 (#36891): member client forwards zone-scoped run and env.try calls while keeping local runs local", async t => {
+  const { MemberClient } = await import("../modules/member/client.mjs");
+  const h = setup(t);
+  h.live.node = { device: "alice.laptop" };
+  const client = new MemberClient(h);
+  const runFn = h.verbs.get("run");
+  const envTryFn = h.verbs.get("env.try");
+
+  // Purely local run without zone/task/remote on stays local
+  assert.equal(client.remote(runFn, { command: "echo hi" }), false);
+  assert.equal(client.remote(runFn, { command: "echo hi", on: "alice.laptop" }), false);
+  assert.equal(client.remote(envTryFn, { id: "env/clean" }), false);
+  assert.equal(client.remote(envTryFn, { id: "env/clean", on: "alice.laptop" }), false);
+
+  // Zone-scoped run (with or without --task / --on) and env.try forward to the hub
+  assert.equal(client.remote(runFn, { command: "echo ok", zone: "core" }), true);
+  assert.equal(client.remote(runFn, { command: "echo ok", zone: "core", on: "alice.laptop", env: "clean" }), true);
+  assert.equal(client.remote(runFn, { command: "echo ok", task: "core-1" }), true);
+  assert.equal(client.remote(runFn, { command: "echo ok", on: "other.host" }), true);
+  assert.equal(client.remote(envTryFn, { id: "env/clean", zone: "core" }), true);
+  assert.equal(client.remote(envTryFn, { id: "env/core:custom" }), true);
+  assert.equal(client.remote(envTryFn, { id: "env/clean", on: "other.host" }), true);
+
+  // Remote run envelope preserves trial flag and remote() forwards observed manifest back to hooks
+  const { envelope, remote: runRemote } = await import("../modules/run/remote.mjs");
+  const baseSpec = { run: 1, epoch: [1, 1], person: "alice", zone: "docs", command: ":", env: "clean", read: "exit", needs: { cores: 1, memory: 2, disk: 1, minutes: 5 } };
+  assert.equal("trial" in envelope(h, baseSpec), false);
+  assert.deepEqual(envelope(h, { ...baseSpec, trial: {} }).trial, {});
+  let seenManifest = null;
+  h.ask = async function* () {
+    yield { state: "preparing" };
+    yield { state: "running", envd: "sha256:abc", holds: [], setup: 0.1 };
+    yield { code: 0, seconds: 0.1, run: 1, epoch: [1, 1], lease: 7, manifest: "sha256:manifest-1" };
+  };
+  const reply = await runRemote(h, { lease: 7, machine: "alice.laptop" }, envelope(h, { ...baseSpec, trial: {} }), {
+    signal: new AbortController().signal,
+    observed(m) { seenManifest = m; }
+  });
+  assert.equal(reply.code, 0);
+  assert.equal(seenManifest, "sha256:manifest-1");
+});

@@ -300,6 +300,10 @@ export function reconsider(hub) {
     hub.count("lease.held");
     notify(hub, row);
   }
+  if (candidates.length) {
+    const need = Math.max(4, candidates.length);
+    hub.after(() => { if (!hub.closing) hub.modules.dispatch?.reclaimIdle?.(hub, need); });
+  }
 }
 
 export function proposal(hub, node, raw) {
@@ -380,15 +384,22 @@ export function wake(hub, id) {
     const row = hub.tables.lease.get(id);
     if (row?.state !== "held" || row.why !== "rest") return false;
     const room = supply(hub, { waking: true }), now = hub.now();
-    if (row.request.cores) row.takes[row.node].cores = row.request.cores;
+    const delta = Object.fromEntries(Object.keys(row.takes).map(key => [key, {}]));
+    if (row.request.cores) {
+      row.takes[row.node].cores = row.request.cores;
+      delta[row.node].cores = row.request.cores;
+    }
     for (const [key, taken] of Object.entries(row.takes)) {
-      if (room.rows.get(key)?.kind === "account") taken.jobs = row.request.jobs;
+      if (room.rows.get(key)?.kind === "account") {
+        taken.jobs = row.request.jobs;
+        delta[key].jobs = row.request.jobs;
+      }
     }
     if (invalid(hub, row, room, now, { waking: true })) return false;
     const others = active(hub).filter(r => r.id !== id);
     const waits = others.filter(r => r.state === "waits").map(r => slot(hub, r));
     const runs = others.filter(r => r.state !== "waits").map(r => slot(hub, r));
-    const waking = { ...slot(hub, row), start: null, ahead: -Infinity };
+    const waking = { ...slot(hub, { ...row, takes: delta }), start: null, ahead: -Infinity };
     if (next([...waits, waking], room.capacity, runs, now).grant !== waking) return false;
     for (const key of Object.keys(row.takes)) if (room.rows.get(key)?.kind === "account") loan.update(hub, row, -1, key);
     if (row.request.cores) loan.update(hub, { ...row, takes: { [row.node]: { cores: row.request.cores } } }, -1, row.node);

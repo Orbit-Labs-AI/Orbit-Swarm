@@ -2,36 +2,36 @@
 
 English | [简体中文](10-types-modules-scripts.zh-CN.md) | [All chapters](../README.md#wiki)
 
-For whoever wants the board to fit his way of working. Afterwards you know which of three ways is the right one, and have a first example of each.
+Orbit Swarm provides three extension surfaces with increasing power and lifecycle weight. Choose the lightest surface that fits your requirement.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/fit-en-dark.svg">
     <img src="../assets/diagrams/fit-en-light.svg" alt="Three files on their way through the server. The type walk.json is checked and lies below Relay, from which it comes; the page gets a form with a field From. The script nightly.mjs runs outside, comes in through the gate as bot, and sends the message The nightly build is green. The module finished.mjs lies in the server itself after a restart and brings the command swarm finished core. Beside each stands the command that takes it back." width="100%">
   </picture><br>
-  <em>Three files of your own: a type lies in the board, a script comes in by the door, a module runs inside the server.</em>
+  <em>Three extension paths: a JSON type lives in the board, a script enters through the door, a module runs inside the hub.</em>
 </p>
 
-| You want | Write | It takes |
-| --- | --- | --- |
-| a kind of message, task, file or check of your own | a type, a JSON file | ten minutes, no restart |
-| to use the board from a program or from CI | a script with the client | a few lines |
-| a new table, command or reaction in the server itself | a module | a file and a restart |
+| Goal | Mechanism | Restart needed | Scope |
+| --- | --- | --- | --- |
+| Custom message, task, file, or check schema | Type (JSON file) | No | Declarative fields, forms, and stopping rules |
+| CI integration, automation, external agent bridge | Script (`orbit-swarm/client`, CLI `--json`, or MCP) | No | Calls any hub verb/read allowed to its program identity |
+| New SQLite tables, verbs, or in-transaction reactions | Module (ES module) | Yes | Full in-process access via declared `needs` and events |
 
 ## A type
 
-[Write a type of your own](../guide/types.md) goes through one step by step. A type can also carry a rule for when something is over. This one is a task that is repeated until something is as fast as it has to be:
+Follow [Write a type of your own](../guide/types.md) to build and register a schema step by step. Types can attach completion rules evaluated by the hub:
 
 ```sh
 swarm type add examples/types/speedup.json
 swarm type show task/speedup
 ```
 
-Rules compare facts with `and`, `or`, `not` and simple arithmetic, for example `speed.p95 < 200ms` or `replies.yes >= 2`. A fact that isn't known yet is neither true nor false, so a test that hasn't run never counts as passed. Rules always end, and can neither change anything nor get past rights or guard.
+Rule expressions support `and`, `or`, `not`, comparisons, and arithmetic (for example `speed.p95 < 200ms` or `replies.yes >= 2`). Evaluation uses three-valued logic: an unknown fact is neither true nor false, so an unrun test never satisfies a condition. Expressions are guaranteed to terminate, produce no side effects, and cannot bypass rights or guard rules.
 
 ## A script
 
-Give it an identity of its own, so that everybody sees who acts and you can end it:
+Create a dedicated program identity so audit logs trace its actions and access can be revoked independently:
 
 ```sh
 swarm program add bot --zone harbour --right say
@@ -45,7 +45,7 @@ ends: 03-31 14:13
 door: ~/.orbit-swarm/data/agents/bot/.door/socket
 ```
 
-Every command takes `--json`. With `--once KEY` a call that is repeated has its effect once. In JavaScript:
+Every CLI command supports `--json`. Pass `--once KEY` on mutating calls so retries return the original result without duplicating effects. Using the JavaScript client:
 
 ```mjs
 import { connect } from "orbit-swarm/client";
@@ -56,11 +56,13 @@ await client.do("say", { text: "@lead The nightly build is green.", zone: "harbo
 for await (const event of client.follow({ zone: "harbour", kind: "task.done", limit: 5 })) console.log(event.text);
 ```
 
-An agent without a terminal reaches the same functions through MCP: `swarm mcp` is the server to name in its settings.
+Tool hosts without a shell connect over MCP by configuring `swarm mcp` as their server command.
 
 ## A module
 
-A module declares its tables, commands and reactions, and the server makes help, rights, HTTP addresses and backups of them. The README has the smallest one that does something; [Writing a module](../../guide/module.md) explains the rest. You can let one rest without taking it out:
+A module declares its tables, verbs, reads, events, and reactions once; the hub automatically generates CLI help, HTTP routes, permission checks, and backup coverage. See the minimal example in the README and the full guide in [Writing a module](../../guide/module.md).
+
+Pause or re-enable an extension safely without deleting its code or tables:
 
 ```sh
 swarm extension list
@@ -68,4 +70,4 @@ swarm extension off translate "Looking for a slow query"
 swarm extension on translate
 ```
 
-Lists made from the program itself: [commands](../commands.md), [HTTP](../http.md), [errors](../errors.md).
+Generated reference documentation from the live build: [commands](../commands.md), [HTTP](../http.md), [errors](../errors.md), and [modules](../modules.md).

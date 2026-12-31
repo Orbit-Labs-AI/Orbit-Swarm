@@ -277,10 +277,11 @@ export async function trial(hub, id, { run, spend }) {
     }
     const failed = steps.find(s => !s.ok && !s.skipped);
     const bad = steps.find(s => !s.ok && !s.skipped && REQUIRED_TRIAL_STEPS.has(s.step));
-    const state = bad ? "bad" : failed ? "new" : spend ? "good" : "new";
-    table.set(id, { state, proof: { steps, live: spend && state === "good" },
+    const keepGood = !spend && !failed && row.state === "good" && row.good?.version === row.version && row.good?.path === row.path;
+    const state = bad ? "bad" : failed ? "new" : spend || keepGood ? "good" : "new";
+    table.set(id, { state, proof: keepGood ? row.proof : { steps, live: spend && state === "good" },
       good: state === "good" ? { version: row.version, path: row.path } : row.good,
-      why: failed ? (failed.why ?? failed.step) : spend ? null : "model trial needs consent" });
+      why: failed ? (failed.why ?? failed.step) : state === "good" ? null : "model trial needs consent" });
     if (failed) hub.count("fault.harness");
     hub.modules.resource?.syncSupplies?.(hub);
     return { state, steps, ...(failed && { exit: 1 }) };

@@ -90,7 +90,7 @@ function wake(hub) {
 
 function queue(hub) {
   if (!hub.access) return [...(hub.live.queue ?? [])].map(([task, why]) => ({ task, why }));
-  return hub.tables.task.all("WHERE era IS NULL AND (state='ready' OR waits IS NOT NULL) ORDER BY priority,number LIMIT 500")
+  return hub.tables.task.all("WHERE era IS NULL AND (state='ready' OR waits IS NOT NULL OR (kind='request' AND state='doing' AND owner IS NULL AND json_extract(spec,'$.needsPlan')=1)) ORDER BY priority,number LIMIT 500")
     .map(t => ({ task: t.id, why: t.waits ?? t.state, code: t.lacks ?? undefined }));
 }
 
@@ -222,7 +222,7 @@ export function dispatch(hub) {
     const local = task => localZone(hub, task.zone);
     const ready = startable(hub).filter(local), seen = new Set();
     offerReady(hub, ready);
-    const orders = hub.tables.task.all("WHERE era IS NULL AND kind = 'request' AND state = 'ready' AND owner IS NULL ORDER BY priority, number");
+    const orders = hub.tables.task.all("WHERE era IS NULL AND kind = 'request' AND owner IS NULL AND (state = 'ready' OR (state = 'doing' AND json_extract(spec, '$.needsPlan') = 1)) ORDER BY priority, number");
     const work = [...orders.filter(local), ...ready];
     const reserved = new Set();
     for (const offer of hub.live.offers?.values() ?? []) for (const id of offer.ids ?? []) reserved.add(id);
@@ -424,7 +424,9 @@ export const dispatching = {
     "proof.unmet": (hub) => { releaseIdleOwnVerifiers(hub); soon(hub); },
     "proof.undecided": (hub) => { releaseIdleOwnVerifiers(hub); soon(hub); },
     "session.free": soon, "session.closed": (hub, e) => { endAgent(hub, e); changed(hub, e); }, "session.succeeded": changed, "session.idle": (hub, event) => { idle(hub, event); offerReady(hub); soon(hub); },
-    "limit.hit": each(strain), "machine.full": each(strain), "limit.back": each(soon), "machine.free": each(soon), "setting.changed": each(soon), "price.set": each(soon)
+    "limit.hit": each(strain), "machine.full": each(strain), "limit.back": each(soon), "machine.free": each(soon), "setting.changed": each(soon),
+    "alert.over": each(hub => { offerReady(hub); soon(hub); }),
+    "alert.told": each((hub, event) => { if (event.data?.state === "unknown") { offerReady(hub); soon(hub); } })
   },
   stop(hub) { delete hub.live.diagnose; for (const who of hub.live.offers?.keys() ?? []) release(hub, who); },
   start(hub) {

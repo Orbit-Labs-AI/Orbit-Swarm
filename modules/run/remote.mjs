@@ -19,7 +19,7 @@ export const digestOf = ({ from, lease, ...input }) => digest(input);
 
 export function envelope(hub, spec) {
   const { run, epoch, person, zone, repo, commit, command, needs, keep, reads, seed, source, rule, origin,
-    check, version, digest: checkDigest, bundle, sourceDate, proof, task, driver } = spec;
+    check, version, digest: checkDigest, bundle, sourceDate, proof, task, driver, trial } = spec;
   const env = environment(hub, spec.env, zone);
   const id = spec.read ?? "exit";
   if (!registry(hub).boards.has("check")) hub.modules.check.types(hub);
@@ -27,7 +27,7 @@ export function envelope(hub, spec) {
   if (type.aside) throw Error("unavailable result reader");
   const read = { id: "check/" + type.scope + ":" + type.id + "@" + type.v, rules: spec.reader, digest: type.digest };
   return { run, epoch, person, zone, repo, commit, command, needs, keep, reads, seed, source, rule, origin,
-    env, read, check, version, digest: checkDigest, bundle, sourceDate, proof, task, driver };
+    env, read, check, version, digest: checkDigest, bundle, sourceDate, proof, task, driver, ...(trial && { trial }) };
 }
 
 export async function attachSource(hub, packet) {
@@ -64,6 +64,7 @@ function begin(hub, body, lease, work, file, id) {
   const notify = () => { state.tick.resolve(); state.tick = Promise.withResolvers(); };
   const hooks = {
     signal: controller.signal,
+    observed(manifest) { state.manifest = manifest; },
     phase(row) { state.phase = row; notify(); },
     tell(data) {
       const text = data.stdout ?? data.stderr;
@@ -89,7 +90,7 @@ function begin(hub, body, lease, work, file, id) {
     const log = await hub.objects.put(Buffer.from(output), { holder });
     const files = Object.create(null);
     for (const [key, data] of Object.entries(kept)) files[key] = await hub.objects.put(data, { holder });
-    const terminal = { ...result, log, kept: files, gap: !!state.gap, run: body.run, epoch: body.epoch, lease: body.lease };
+    const terminal = { ...result, log, kept: files, gap: !!state.gap, run: body.run, epoch: body.epoch, lease: body.lease, ...(state.manifest != null && { manifest: state.manifest }) };
     if (result.code == null) { delete terminal.code; terminal.why = why ?? result.state; }
     else if (why) terminal.text = why;
     write(file, { id, terminal });
@@ -267,6 +268,7 @@ export async function remote(hub, grant, request, hooks, source) {
       if (reply.need) throw Error("missing authorized export");
     }
     terminal = reply;
+    if (terminal.manifest != null) hooks.observed?.(terminal.manifest);
     const kept = Object.create(null);
     for (const [key, id] of Object.entries(terminal.kept ?? {})) {
       if (key !== request.source && !request.keep?.includes(key)) throw Error("unexpected remote evidence");

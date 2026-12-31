@@ -208,12 +208,47 @@ export async function changed(store, base, commit) {
   return out.toString().split("\0").slice(0, -1);
 }
 
-export async function mergeTree(store, base, commit, common) {
-  if (common && !store.replay) throw new Error("Git needs merge-tree --merge-base to replay a change");
-  const { code, out } = await raw(store.dir, ["merge-tree", "--write-tree", "--name-only", "-z",
-    ...(common ? ["--merge-base=" + oid(common)] : []), oid(base), oid(commit)], { ok: [0, 1] });
+function parseMergeTree(code, out, mapName) {
   const [tree, ...rest] = out.toString().split("\0");
-  return code ? { conflict: rest.slice(0, rest.indexOf("")) } : { tree: oid(tree) };
+  if (!code) return { tree: oid(tree) };
+  const conflict = rest.slice(0, rest.indexOf(""));
+  return { conflict: mapName ? conflict.map(mapName) : conflict };
+}
+
+// Git 2.38-2.39 (e.g. Debian 12 Git 2.39.5) supports merge-tree --write-tree but
+// lacks --merge-base. Synthesize three unreachable commits rooted at common^{tree}
+// so merge-tree's ORT engine performs the identical three-way merge without touching
+// refs, index, or any working tree.
+async function replayMergeTree(store, base, commit, common) {
+  const baseId = oid(base), commitId = oid(commit), commonId = oid(common);
+  const [commonTree, baseTree, commitTreeId] = (
+    await git(store.dir, ["rev-parse", commonId + "^{tree}", baseId + "^{tree}", commitId + "^{tree}"])
+  ).split("\n");
+  const opts = { checkDate: "2000-01-01T00:00:00Z" };
+  const root = await commitTree(store.dir, commonTree, [], "merge-base\n", opts);
+  const [left, right] = await Promise.all([
+    commitTree(store.dir, baseTree, [root], "ours\n", opts),
+    commitTree(store.dir, commitTreeId, [root], "theirs\n", opts),
+  ]);
+  const { code, out } = await raw(store.dir, ["merge-tree", "--write-tree", "--name-only", "-z", left, right], { ok: [0, 1] });
+  const mapName = name => name.replace("~" + left, "~" + baseId).replace("~" + right, "~" + commitId);
+  return parseMergeTree(code, out, mapName);
+}
+
+export async function mergeTree(store, base, commit, common) {
+  if (common) {
+    if (!store.replay) return replayMergeTree(store, base, commit, common);
+    const { code, out } = await raw(store.dir, ["merge-tree", "--write-tree", "--name-only", "-z",
+      "--merge-base=" + oid(common), oid(base), oid(commit)], { ok: [0, 1, 129] });
+    if (code === 129) {
+      store.replay = false;
+      return replayMergeTree(store, base, commit, common);
+    }
+    return parseMergeTree(code, out);
+  }
+  const { code, out } = await raw(store.dir, ["merge-tree", "--write-tree", "--name-only", "-z",
+    oid(base), oid(commit)], { ok: [0, 1] });
+  return parseMergeTree(code, out);
 }
 
 export async function integrate(store, { base, commit, message = "Check merged tree\n", squash = false, options }) {

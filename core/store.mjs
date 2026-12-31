@@ -11,6 +11,16 @@ const WAL_LIMIT = 8 * 1024 ** 2;
 const spareBytes = 64 * 1024 ** 2;
 const signature = Buffer.from("Orbit Swarm disk reserve\n");
 
+async function readExact(handle, buffer, length, position) {
+  let offset = 0;
+  while (offset < length) {
+    const { bytesRead } = await handle.read(buffer, offset, length - offset, position + offset);
+    if (!bytesRead) return offset;
+    offset += bytesRead;
+  }
+  return offset;
+}
+
 let source = 0;
 export class Store {
   #db;
@@ -87,17 +97,27 @@ export class Store {
   get needsCheckpoint() {
     return !this.readOnly && this.file !== ":memory:" && (fs.statSync(this.file + "-wal", { throwIfNoEntry: false })?.size ?? 0) > WAL_LIMIT;
   }
-
-  reserve() {
-    if (this.readOnly || this.#spare || !boardFile(this.file)) return;
-    return this.#reserving ??= this.#makeSpare().finally(() => { this.#reserving = undefined; });
+  get spareNeeded() { return !this.readOnly && boardFile(this.file); }
+  get hasSpare() {
+    if (!this.#spare) return false;
+    const { file, ino, dev } = this.#spare;
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (stat?.isFile() && stat.ino === ino && stat.dev === dev && stat.size === spareBytes) return true;
+    this.#spare = undefined;
+    return false;
   }
 
-  async #makeSpare() {
+  reserve({ minFree } = {}) {
+    if (this.readOnly || this.hasSpare || !boardFile(this.file)) return;
+    return this.#reserving ??= this.#makeSpare(minFree).finally(() => { this.#reserving = undefined; });
+  }
+
+  async #makeSpare(minFree) {
     const dir = path.dirname(this.file), file = path.join(dir, "spare");
     const space = await fs.promises.statfs(dir);
-    const low = space.bavail * space.bsize < 1024 ** 3;
-    if (low && !fs.existsSync(file)) return;
+    const freeBytes = space.bavail * space.bsize;
+    const createFloor = minFree ?? 1024 ** 3;
+    if (freeBytes < createFloor && !fs.existsSync(file)) return;
     let created = true;
     await using data = await fs.promises.open(file, "wx+", 0o600).catch(error => {
       if (error.code !== "EEXIST") throw error;
@@ -112,12 +132,14 @@ export class Store {
       const headLen = Math.min(info.size, signature.length);
       if (headLen > 0) {
         const header = Buffer.alloc(headLen);
-        if ((await data.read(header, 0, headLen, 0)).bytesRead !== headLen ||
+        if ((await readExact(data, header, headLen, 0)) !== headLen ||
             !header.equals(signature.subarray(0, headLen))) throw collision();
       }
     }
     if (info.size < spareBytes) {
-      if (low && !created) return;
+      const needed = spareBytes - info.size;
+      const resumeFloor = needed + Math.min(createFloor, spareBytes);
+      if (!created && freeBytes < resumeFloor) return;
       const block = Buffer.alloc(1024 ** 2);
       signature.copy(block);
       if (!created) {
@@ -125,7 +147,7 @@ export class Store {
         const part = Buffer.alloc(block.length);
         for (let at = 0; at < info.size; at += block.length) {
           const n = Math.min(block.length, info.size - at);
-          if ((await data.read(part, 0, n, at)).bytesRead !== n || !part.subarray(0, n).equals(block.subarray(0, n))) throw collision();
+          if ((await readExact(data, part, n, at)) !== n || !part.subarray(0, n).equals(block.subarray(0, n))) throw collision();
         }
       }
       try {
@@ -146,11 +168,16 @@ export class Store {
   }
 
   releaseSpare() {
-    if (!this.#spare) return;
+    if (!this.#spare) return false;
     const { file, ino, dev } = this.#spare;
     const stat = fs.lstatSync(file, { throwIfNoEntry: false });
-    if (stat?.ino === ino && stat.dev === dev) fs.unlinkSync(file);
+    let released = false;
+    if (stat?.ino === ino && stat.dev === dev) {
+      fs.unlinkSync(file);
+      released = true;
+    }
     this.#spare = undefined;
+    return released;
   }
 
   async #sync() {

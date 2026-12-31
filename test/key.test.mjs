@@ -6,6 +6,8 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { test } from "node:test";
 import { testOwnerEnv } from "./cleanup.mjs";
+import { errorBody, exitCode, isProblem } from "../core/answer.mjs";
+import { zhError } from "../surface/zh.mjs";
 import {
   addKey,
   dropKey,
@@ -186,9 +188,20 @@ test("J6.2 unavailable keychain never falls back silently; explicit --store file
   assert.equal(mode, 0o600);
   assert.equal(await getKey("svc", { stateDir: dir, backend: fileStore }), marker);
 
-  // Overly permissive key file is rejected on read.
+  // Overly permissive key file is rejected as a clean state refusal (HTTP 409 / CLI exit 5), never broken exit 9.
   fs.chmodSync(path.join(dir, "keys.json"), 0o644);
-  await assert.rejects(fileStore.get("svc"), /permissions are too open/);
+  for (const op of [() => fileStore.get("svc"), () => fileStore.set("svc", marker), () => fileStore.drop("svc")]) {
+    await assert.rejects(op, err => {
+      assert.equal(isProblem(err), true);
+      assert.equal(err.error, "state");
+      assert.equal(err.status, 409);
+      assert.equal(exitCode(errorBody(err)), 5);
+      assert.match(err.message, /permissions are too open/);
+      assert.deepEqual(err.next, ["swarm doctor --install --fix"]);
+      assert.match(zhError(errorBody(err)), /0600/);
+      return true;
+    });
+  }
 });
 
 test("J6.2 keychain backends pass secrets strictly on stdin, never in argv", async () => {
@@ -362,6 +375,21 @@ test("J6.2, J6.1, J7.1 CLI key add hints --store file without hub trouble when k
     assert.match(body.say, /--store file/);
     assert.deepEqual(JSON.parse((await run("swarm", ["trouble", "list", "--json"], cliEnv)).stdout).rows, []);
     assert.deepEqual(JSON.parse((await run("swarm", ["key", "list", "--json"], cliEnv)).stdout), []);
+
+    // 1b. J6.2: chmod 0644 state/keys.json is refused on swarm key add --store file with exit 5 (not exit 9) and zero hub troubles
+    const keysFile = path.join(root, "state", "keys.json");
+    fs.writeFileSync(keysFile, "{}\n", { mode: 0o644 });
+    fs.chmodSync(keysFile, 0o644);
+    const badPerm = await run("swarm", ["key", "add", "openai", "--name", "k1", "--url", "http://127.0.0.1:" + srv.address().port + "/ok", "--store", "file", "--json"], cliEnv, "sk-test-perm-123456\n");
+    assert.equal(badPerm.code, 5, badPerm.stderr);
+    const badPermBody = JSON.parse(badPerm.stderr);
+    assert.equal(badPermBody.error, "state");
+    assert.equal(badPermBody.status, 409);
+    assert.match(badPermBody.say, /permissions are too open/);
+    assert.deepEqual(JSON.parse((await run("swarm", ["trouble", "list", "--json"], cliEnv)).stdout).rows, []);
+    fs.chmodSync(keysFile, 0o600);
+    const okPerm = await run("swarm", ["key", "add", "openai", "--name", "k1", "--url", "http://127.0.0.1:" + srv.address().port + "/ok", "--store", "file", "--json"], cliEnv, "sk-test-perm-123456\n");
+    assert.equal(okPerm.code, 0, okPerm.stderr);
   } finally {
     await run("swarm", ["down", "--agents"], cliEnv);
   }

@@ -2,21 +2,22 @@
 
 [English](05-library.md) | 简体中文 | [全部章节](../README.zh-CN.md#wiki)
 
-写给希望知识不随对话结束而消失的人。读完以后，你找得到 Agent 写下的内容，能和它们一起修改而不丢一行，也能决定每个 Agent 工作前会读到什么。
+本章说明 Orbit Swarm 如何跨会话沉淀团队知识、在不静默覆盖的前提下处理并发编辑、分离文件索引与本机对话检索、组装 Agent 启动资料包，以及管控隔离分区的内容外发。
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/plates/library-zh-dark.webp">
-    <img src="../assets/plates/library-zh-light.webp" alt="资料库的两个窗口。上：文件《如何读取时刻表》，其中一段有第 4 版和第 5 版两种写法，可以两段都留、用第 4 版、用第 5 版或自己写；右侧是五个版本的作者和时间。下：文件列表，标明类型、标题、来源和时间。" width="100%">
+    <img src="../assets/plates/library-zh-light.webp" alt="资料库的两个窗口。上方：文件《时刻表怎么读》，其中一段并存版本 4 与版本 5，带保留两份、用版本 4、用版本 5 和自己写四个按钮，旁边列出五个版本的作者与时间。下方：文件清单，含类型、标题、来源与时间。" width="100%">
   </picture><br>
-  <em>同一段话的两个版本并排摆着，等人来选。</em>
+  <em>同一段出现版本冲突时两份文本并排保留，直到人工明确选定。</em>
 </p>
 
 ## 里面有什么
 
-任务书、报告、决策、证据、交接、经验、技能、图片和链接。每一份都有地址，例如 `quay:/tides.md`：冒号前面是分区，能看这个分区的人就能看它。`A12` 是同一份内容的编号。
+资料库保存任务书、报告、决定、证据、交接记录、经验、技能、图片和链接。每份条目同时拥有分区路径（如 `quay:/tides.md`）和稳定编号（如 `A12`）。可见性与所属分区一致：有权查看该分区的人才能访问其条目。
 
 ```sh
+swarm zone open quay "Quay"
 swarm write quay:/tides.md --text "High tide at 16:40." "The ramp is steepest at low tide."
 swarm write quay:/tides.md --text "High tide at 16:52." --base 1 "Measured again."
 swarm file log quay:/tides.md
@@ -31,39 +32,59 @@ swarm read quay:/tides.md --diff 1
 +High tide at 16:52.
 ```
 
-最后一句写的是理由。每次都要写，因为一个月以后没有人还记得。
+每次写入都要求附带修改理由，避免日后回溯时翻查聊天记录。文件内容按 SHA-256 摘要存放在 `state/objects/` 下，相同内容只存一份。
 
 ## 两个人改了同一份
 
-`--base` 写明你读过的是哪个版本。这期间如果有别人写了新版本，只要改的不是同一处，两边会合在一起。改到了同一处，两种写法就并排保留，像图里那样，直到有人用 `swarm file accept` 或 `swarm file decline` 选定。不会悄悄覆盖任何内容。
+写入通过 `--base` 指定编辑前读取的版本号，实现乐观并发控制：
+
+| 并发编辑情况 | 调度服务行为 | 处理方式 |
+| --- | --- | --- |
+| 无更新版本 | 原子推进最新版本 | 完成 |
+| 修改了不同位置 | 自动三方合并为新版本 | 完成 |
+| 修改了同一位置 | 并排保留两份表述，不做覆盖 | `swarm file accept` 或 `swarm file decline` |
+
+任何修改都不会被静默丢弃。如需回退某个作者在某时刻之后的改动，可执行 `swarm file undo`。
 
 ## 查找
 
-```sh
-swarm find tide --of file
-swarm file list --zone quay
-swarm talk find "steep at low tide"
-```
+| 命令 | 检索范围 | 索引位置 | 匹配方式 |
+| --- | --- | --- | --- |
+| `swarm find tide --of file` | 资料库文件（去掉 `--of file` 可同时查任务、消息和会话） | 调度服务 SQLite | 关键词 / 全文匹配 |
+| `swarm file list --zone quay` | 指定分区条目元数据 | 调度服务 SQLite | 按分区、类型或状态筛选 |
+| `swarm talk find "steep at low tide"` | Agent 完整对话转录 | 存放转录的本机 | 关键词字面匹配 |
 
-第一条查找文件、任务和消息里的词；最后一条查找你的 Agent 的完整对话，对话留在当时那台电脑上。它比较的是词，不是意思。
+检索按字面词项而非语义向量匹配，结果确定且完全在本地完成。完整对话转录始终留在运行该会话的机器上。
 
 ## 每个 Agent 会读到什么
 
-Agent 启动时会得到一段简短的文字，据此开始工作：通用的规则、所在分区和岗位的规则、它的任务，以及相关的 Skill。
+会话启动时，调度服务按层级拼装精简的启动资料包：
+
+| 层级 | 示例条目 | 作用范围 |
+| --- | --- | --- |
+| 通用指令 | `instruction/common`（`program:/kit/instruction/common.md`） | 看板上的全部会话 |
+| 角色指令 | `instruction/research`（`program:/kit/instruction/research.md`） | 承担该角色的会话 |
+| 分区指令 | 写入分区的 `instruction` 类型条目 | 该分区内的会话 |
+| 技能 | `skill/swarm-context`（`program:/kit/skill/swarm-context/SKILL.md`） | 按角色或分区匹配 |
+| 任务背景 | 当前任务说明、相关决定与上轮失败记录 | 仅当前会话 |
 
 ```sh
-swarm kit show ben
-swarm skill list
+swarm kit show --zone quay --role research
 ```
 
 ```text
-instruction/common    program:/kit/instruction/common.md
+instruction/common  program:/kit/instruction/common.md
 instruction/research  program:/kit/instruction/research.md
-skill/swarm-context   program:/kit/skill/swarm-context/SKILL.md
+skill/swarm-context  program:/kit/skill/swarm-context/SKILL.md
+…
 ```
 
-想增加内容，就在分区里写一份类型为 `instruction` 或 `skill` 的资料。在一个任务里学到的东西，如果在另外几个任务里也有帮助，会有 Agent 把它写成 Skill，再由别人看过，服务器统计它是否真的有用。改了什么都看得见，`swarm file undo` 可以收回某个作者从某个时间起写的内容。
+传入运行中的会话名（`swarm kit show <agent>`）可检查它实际收到的快照；`swarm skill list` 列出分区新增的技能。从任务经验提炼的新技能需经独立复核，并由系统统计其对后续任务的效果。
 
 ## 不公开的内容
 
-隔离的分区只属于自己：外面的人看不到里面的内容，搜索不到，也数不到。要把其中一份给出去，必须由人读过，再用 `swarm file release survey:/raw.md --to core:/summary.md "读过，没有不能公开的内容"` 放行。
+隔离分区对外完全不可见，不会出现在列表、计数、检索或报错提示中。跨边界共享内容必须经人工阅读后显式放行：
+
+```sh
+swarm file release survey:/raw.md --to core:/summary.md "Read, nothing private in it"
+```

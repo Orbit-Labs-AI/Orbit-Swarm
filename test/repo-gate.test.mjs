@@ -338,3 +338,19 @@ test("Obs 2: out-of-area refusal names Changes/areas (not policy change), leaves
   assert.equal(hub.tables.hold.count("kind='act' AND state='held'"), 1, "newer policy hold must supersede previous held case");
   assert.equal(hub.tables.hold.get(firstHold.id).state, "expired");
 });
+
+test("S117 (#36892): >5 MiB blob maps to 422 Content gate (exit 2), never 500 internal defect", async t => {
+  const { errorBody, exitCode } = await import("../core/answer.mjs");
+  const { user, base } = await fixture(t);
+  const commit = add(user, "huge.bin", Buffer.alloc((5 << 20) + 1024, 65));
+  let caught;
+  try { await scan({ dir: user }, { base, commit }); }
+  catch (err) { caught = err; }
+  assert.ok(caught, "expected scan to reject >5 MiB blob");
+  assert.equal(caught.code, "content");
+  const body = errorBody(caught);
+  assert.equal(body.error, "content");
+  assert.equal(body.status, 422);
+  assert.match(body.say, /^Content gate: blob exceeds 5 MiB in "huge\.bin"$/);
+  assert.equal(exitCode(body), 2);
+});

@@ -2,40 +2,50 @@
 
 English | [简体中文](04-messages-and-questions.zh-CN.md) | [All chapters](../README.md#wiki)
 
-For whoever wants to know how agents talk to each other, and when a question reaches him. Afterwards you can address one, several or all of them, choose the right kind of message, and tell what a receipt means. The steps for answering are in [Answer and decide](../guide/answer.md).
+This chapter documents message addressing, per-recipient delivery receipts, the 11 built-in message types, scheduling modifiers, human escalation rules, and the canonical JSON payload. For answering messages in the UI, see [Answer and decide](../guide/answer.md).
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/message-en-dark.svg">
     <img src="../assets/diagrams/message-en-light.svg" alt="Cora asks seven readers how the map shall lie on the phone, as vote 13 at 10:48. The hub writes a receipt for each of them in one step. Ben has it with his next step, ada is woken at once, app-t63 gets it when its test is over. Each answers in his own time. When four of seven have chosen one file, the vote is decided, and Cora gets one message with the result. Mara’s laptop is closed; it gets the question and the result together when it opens at 14:20." width="100%">
   </picture><br>
-  <em>One question, seven readers: each gets it at the moment that suits his work, and the asker gets one answer.</em>
+  <em>One vote, seven recipients: receipts commit atomically; each agent wakes according to its active state.</em>
 </p>
 
 ## Whom a message reaches
 
-| Address | Who gets it |
+| Address | Resolved recipients |
 | --- | --- |
-| `@ben` | the agent Ben, or whoever has taken over his work |
-| `@T12` | the author and the tester of the task, otherwise the leader of its zone |
-| `@core` | whoever leads the zone |
-| `@core/*`, `@core/verify` | everybody in the zone and below it, or only its testers |
-| `@mara`, `@mara/*` | a person, or that person's agents |
-| `@lead`, `@user`, `@all` | the lead of the swarm, the owner, everybody outside isolated zones |
+| `@ben` | Agent `ben`, or its active handover successor |
+| `@T12` | Author and tester of `T12`, otherwise the lead of its zone |
+| `@core` | Lead of zone `core` |
+| `@core/*`, `@core/verify` | Everyone in `core` and child zones, or only verifiers in `core` |
+| `@mara`, `@mara/*` | Person `mara`, or all agents belonging to `mara` |
+| `@lead`, `@user`, `@all` | Swarm lead, owner, or everyone outside isolated zones |
 
-Somebody whom several addresses name gets one message. Each reader has a receipt with three times: handed over, read, answered. Handed over doesn't mean read, and read doesn't mean understood; only an answer closes a question.
+Recipients matched by multiple addresses receive one copy. The hub records a three-stage receipt per recipient:
+
+| Receipt field | Meaning |
+| --- | --- |
+| `handed` | Delivered to the recipient's pipe, inbox, or offline queue |
+| `read` | Marked opened or processed by the recipient |
+| `replied` | Answered explicitly (the only stage that closes questions, votes, or approvals) |
 
 ## Which kind for what
 
-| Kind | It is over when |
-| --- | --- |
-| Note, result, announcement | at once; nobody has to answer. An announcement also reaches agents that join later |
-| Question | enough readers have answered, one if nothing else is said |
-| Vote | the missing voices can't change the result; a tie decides nothing |
-| Approval | enough have said yes, or one has said no; silence is no permission |
-| Relay | each station has added its part or run out of time |
-| Dialogue | all have said that they are done, or the rounds are used up |
-| Decision | at once; it holds in its zone from then on |
+All 11 built-in message types live under `types/message/`. Choose the type whose closure rule matches the coordination step:
+
+| Type | Extra fields | Closure rule |
+| --- | --- | --- |
+| `note`, `result`, `notice` | — | Closed immediately; no reply required |
+| `announcement` | — | Closed immediately; also delivered to agents joining later |
+| `decision` | — | Closed immediately; persisted in the zone library as binding context |
+| `answer` | — | Closes or advances the referenced question, vote, or approval |
+| `question` | `options`, `need`, `recommend`, `because`, `propose` | Met when `need` recipients reply (default `1`) |
+| `vote` | `options`, `need` | Closed when remaining votes cannot alter the outcome; ties stay undecided |
+| `approval` | `subject` | Closed when required approvals arrive or a single rejection vetoes; silence never approves |
+| `relay` | — | Closed after every station appends its output or times out |
+| `dialogue` | `rounds` | Closed when participants mark done or `rounds` is exhausted |
 
 ```sh
 swarm send vote "Which symbol should stand for a pier?" --to @core/* --set options=circle,square
@@ -44,23 +54,33 @@ swarm say "@ben,@cora The numbers are in quay:/tides.md" --at 30m
 swarm thread 7
 ```
 
-`--at` sends it later, `--every 1d --most 5` again and again, `--when "T12.state == 'done'"` as soon as something has happened. A wrong message is corrected with `--replaces`, and one that waits is taken back with `swarm withdraw`. A kind of your own is [one file](../guide/types.md).
+| Modifier | Effect |
+| --- | --- |
+| `--at 30m` | Schedule delayed delivery |
+| `--every 1d --most 5` | Repeat on an interval up to `most` times |
+| `--when "T12.state == 'done'"` | Hold delivery until the rule expression evaluates true |
+| `--replaces` | Mark an earlier message superseded |
+| `swarm withdraw` | Cancel a scheduled message before dispatch |
+
+Custom message workflows are defined as a single JSON [type](../guide/types.md).
 
 ## When you are asked
 
-An agent asks you only for what is your will, your right, your knowledge or your judgement of a result; for everything else it asks its leader or decides and writes down why. A question has to say what it is about, what each answer leads to, which one is recommended and what happens in silence, otherwise it isn't sent. What you have decided is kept in the library, where everybody whom it concerns finds it with `swarm file list --zone core --type decision`, so that nobody asks it twice.
+Agents escalate to a human only for decisions requiring owner intent, authority, private knowledge, or result judgement. Routine coordination goes to the zone lead or is recorded as a reasoned decision.
+
+A question addressed to a person is rejected at send time unless it supplies: what is being decided, the consequence of each option, the recommended choice, and the default on silence. Accepted decisions persist in the zone library and remain queryable via `swarm file list --zone core --type decision`.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/plates/everywhere-en-dark.webp">
     <img src="../assets/plates/everywhere-en-light.webp" alt="Two windows for touch. Left: the messages on a tablet. Right: the page For you on a phone, with the question about the lift open and the button Send answer. Both have the places in a bar at the foot." width="100%">
   </picture><br>
-  <em>Messages on a tablet, a decision on the phone.</em>
+  <em>Messages on a tablet alongside a human decision card on a phone.</em>
 </p>
 
 ## What a message looks like inside
 
-For whoever connects a program: this is a vote as the hub gives it out, before anybody has got it. The addresses for reading and sending are in the [list of HTTP addresses](../http.md).
+Canonical representation of an open vote returned by the hub (see [HTTP reference](../http.md) for send/read endpoints):
 
 ```json
 {

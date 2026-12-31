@@ -42,7 +42,7 @@ export async function bundle(dir, { base, commit, ref = "HEAD" }, { policy, put 
   let out;
   try { ({ out } = await raw(dir, ["bundle", "create", "--version=2", "-", oid(base) + ".." + ref], { max: limit })); }
   catch (error) {
-    if (/output exceeds|maxBuffer|limit/i.test(error.message)) error.code = "limit";
+    if (/output exceeds|maxBuffer|limit/i.test(error.message)) error.code = "large";
     throw error;
   }
   const { required, pack } = header(out, commit, ref);

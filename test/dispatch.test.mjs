@@ -502,3 +502,85 @@ test("07 E8 (#36794) syncBlockNotices and clearExplain only mutate notices owned
   syncBlockNotices(hub, [], { scoped: true });
   assert.equal(hub.tables.notice.get(remoteId).state, "open");
 });
+
+test("S57 (#36908) dropping or clearing the last hold alert schedules dispatch via alert.over without unrelated events", async t => {
+  const { addAlert, dropAlert, evaluateAlert } = await import("../modules/alert.mjs");
+  const { book } = await import("../modules/usage.mjs");
+  const { DAY } = await import("../modules/stats/time.mjs");
+  const h = await scheduler(t);
+  let now = Date.UTC(2026, 11, 20, 12, 0);
+  h.now = () => now;
+  openZone(h, "core", {});
+  openZone(h, "other", {});
+  book(h, { name: "s0", zone: "core" }, [
+    { id: "u1", at: now - 1000, zone: "core", model: "opus", input: 100, read: 0, write: 0, output: 100, cost: "2.00", source: "harness" }
+  ]);
+  const a1 = addAlert(h, { rule: "cost.today > 0.5", zone: "core", then: "hold", why: "cap1" });
+  const a2 = addAlert(h, { rule: "cost.today > 1.0", zone: "core", then: "hold", why: "cap2" });
+  assert.equal(a1.state, "true");
+  assert.equal(a2.state, "true");
+
+  const tCore = addTask(h, { zone: "core", title: "Core held", state: "ready" }, "user");
+  const tOther = addTask(h, { zone: "other", title: "Other free", state: "ready" }, "user");
+  dispatch(h);
+  assert.equal(h.tables.task.get(tOther.id).state, "doing");
+  assert.equal(h.tables.task.get(tCore.id).state, "ready");
+  assert.equal(h.tables.task.get(tCore.id).waits, "this zone is on hold");
+
+  let dispatchScheduled = 0;
+  const origLater = h.later.bind(h);
+  h.later = (key, ms, fn) => {
+    if (key === "dispatch" && fn) dispatchScheduled++;
+    return origLater(key, ms, fn);
+  };
+
+  // Dropping the first hold alert emits alert.over and schedules dispatch, but core stays held by a2.
+  h.later("dispatch");
+  dispatchScheduled = 0;
+  dropAlert(h, { id: a1.id, why: "drop1" });
+  assert.ok(dispatchScheduled >= 1, "alert.over must schedule dispatch");
+  h.later("dispatch");
+  dispatch(h);
+  assert.equal(h.tables.task.get(tCore.id).state, "ready");
+  assert.equal(h.tables.task.get(tCore.id).waits, "this zone is on hold");
+
+  // Dropping the last hold alert emits alert.over and schedules dispatch -> core task dispatches.
+  dispatchScheduled = 0;
+  dropAlert(h, { id: a2.id, why: "drop2" });
+  assert.ok(dispatchScheduled >= 1, "dropping last hold alert must schedule dispatch");
+  h.later("dispatch");
+  dispatch(h);
+  assert.equal(h.tables.task.get(tCore.id).state, "doing");
+
+  // Natural clearing (evaluateAlert -> quiet -> alert.over) and global hold alert drop also wake dispatch.
+  const a3 = addAlert(h, { rule: "cost.today > 0.5", zone: "core", then: "hold", why: "auto-clear" });
+  const tCore2 = addTask(h, { zone: "core", title: "Core auto-clear", state: "ready" }, "user");
+  dispatch(h);
+  assert.equal(h.tables.task.get(tCore2.id).state, "ready");
+  assert.equal(h.tables.task.get(tCore2.id).waits, "this zone is on hold");
+  h.later("dispatch");
+  dispatchScheduled = 0;
+  now += DAY;
+  const cleared = evaluateAlert(h, h.store.get("SELECT * FROM alert WHERE id = ?", a3.id));
+  assert.equal(cleared.state, "quiet");
+  assert.ok(dispatchScheduled >= 1, "natural alert.over must schedule dispatch");
+  h.later("dispatch");
+  dispatch(h);
+  assert.equal(h.tables.task.get(tCore2.id).state, "doing");
+
+  // Global hold alert (zone: null) drop also wakes dispatch across zones.
+  book(h, { name: "s1", zone: "core" }, [
+    { id: "u2", at: now - 1000, zone: "core", model: "opus", input: 100, read: 0, write: 0, output: 100, cost: "2.00", source: "harness" }
+  ]);
+  const aGlobal = addAlert(h, { rule: "cost.today > 0.5", zone: null, then: "hold", why: "global cap" });
+  const tGlobal = addTask(h, { zone: "other", title: "Global held", state: "ready" }, "user");
+  dispatch(h);
+  assert.equal(h.tables.task.get(tGlobal.id).state, "ready");
+  h.later("dispatch");
+  dispatchScheduled = 0;
+  dropAlert(h, { id: aGlobal.id, why: "lift global" });
+  assert.ok(dispatchScheduled >= 1, "global alert.over must schedule dispatch");
+  h.later("dispatch");
+  dispatch(h);
+  assert.equal(h.tables.task.get(tGlobal.id).state, "doing");
+});

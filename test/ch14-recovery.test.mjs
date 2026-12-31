@@ -220,3 +220,57 @@ test("S120 concurrent shifts.resume during active flush does not kill healthy sh
   assert.equal(closed.state, "closed");
   assert.equal(closed.why, "unconfirmed pipe write");
 });
+
+test("agent.resume restores the session post for brief() and launch while enforcing open zone and single chief", { timeout: 15000 }, async t => {
+  const hub = kernel(t);
+  hub.live.play = true;
+  await hub.start();
+  openZone(hub, "tides", { title: "Tides" }, "user");
+  const task = addTask(hub, { zone: "tides", title: "Boarding sign", kind: "docs" }, "user");
+  const editor = hub.modules.session.open(hub, {
+    name: "tides-ed", zone: "tides", role: "docs", harness: "play", model: "play", task: task.id, text: "draft"
+  }, "user");
+  const waitIdle = name => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { off(); reject(Error(name + " did not become idle")); }, 8000);
+    const off = hub.listen(() => {
+      if (hub.tables.session.get(name)?.state === "idle") { clearTimeout(timer); off(); resolve(); }
+    });
+    if (hub.tables.session.get(name)?.state === "idle") { clearTimeout(timer); off(); resolve(); }
+  });
+  await waitIdle(editor.name);
+  const waitClosed = name => new Promise((resolve, reject) => {
+    const done = () => !hub.store.value("SELECT 1 FROM shift WHERE session=? AND ended IS NULL", name);
+    if (done()) return resolve();
+    const timer = setTimeout(() => { off(); reject(Error(name + " shift did not close")); }, 8000);
+    const off = hub.listen(() => { if (done()) { clearTimeout(timer); off(); resolve(); } });
+  });
+  await hub.do("agent.close", { args: { names: [editor.name], why: "idle" } }, local);
+  await waitClosed(editor.name);
+  await hub.reactions.settle();
+  assert.equal(hub.tables.post.first("WHERE session=? AND zone='tides' AND role='docs'", editor.name)?.state, "ended");
+
+  await hub.do("agent.resume", { args: { name: editor.name, text: "answer boarding check" } }, local);
+  assert.equal(hub.tables.post.first("WHERE session=? AND zone='tides' AND role='docs'", editor.name)?.state, "held");
+  const resumedRow = hub.tables.session.get(editor.name);
+  const fullBrief = hub.modules.context.brief(hub, resumedRow, "answer boarding check");
+  assert.match(fullBrief, /Boarding sign/);
+  await waitIdle(editor.name);
+  assert.equal(hub.events.all("WHERE kind='hub.fault'").length, 0);
+
+  // Refuses resuming a closed coord when another coord holds the zone
+  const c1 = hub.modules.session.open(hub, { name: "c1", zone: "tides", role: "coord", harness: "play", model: "play", text: "coord" }, "user");
+  await waitIdle(c1.name);
+  await hub.do("agent.close", { args: { names: [c1.name], why: "done" } }, local);
+  await waitClosed(c1.name);
+  await hub.reactions.settle();
+  const c2 = hub.modules.session.open(hub, { name: "c2", zone: "tides", role: "coord", harness: "play", model: "play", text: "coord2" }, "user");
+  await waitIdle(c2.name);
+  await assert.rejects(hub.do("agent.resume", { args: { name: c1.name } }, local), /already has an active coord/);
+
+  // Refuses resuming into a closed zone
+  await hub.do("agent.close", { args: { names: [editor.name], why: "done" } }, local);
+  await waitClosed(editor.name);
+  await hub.reactions.settle();
+  hub.tables.zone.set("tides", { state: "closed" });
+  await assert.rejects(hub.do("agent.resume", { args: { name: editor.name } }, local), /not an open zone/);
+});

@@ -1,37 +1,37 @@
 # 10. 类型、模块与脚本
 
-[English](10-types-modules-scripts.md) | 简体中文 | [全部章节](../README.zh-CN.md#wiki)
+[English](10-types-modules-scripts.md) | 简体中文 | [全部章节](../README.md#wiki)
 
-写给想让看板适应自己做法的人。读完以后，你知道三种办法里该用哪一种，每一种都有一个可以开始的例子。
+Orbit Swarm 提供三种能力递增、生命周期重量各异的扩展方式。请优先选择能满足需求的最轻量路径。
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/fit-zh-dark.svg">
-    <img src="../assets/diagrams/fit-zh-light.svg" alt="三个文件怎样进入服务器。类型 walk.json 先经过检查，放在它所依据的“接力”下面，网页上多出一张带“起点”的表单。脚本 nightly.mjs 在外面运行，以 bot 的身份从门口进来，发出消息“昨夜的构建全部通过”。模块 finished.mjs 在重启以后留在服务器里，带来命令 swarm finished core。每一种旁边都写着用哪条命令收回。" width="100%">
+    <img src="../assets/diagrams/fit-zh-light.svg" alt="三个文件进入服务器的路径。类型 walk.json 通过检查后落在接力之下，网页自动多出带出发地字段的表单。脚本 nightly.mjs 在外部运行，以 bot 身份从门进来，发出消息每夜构建通过。模块 finished.mjs 重启后运行在服务器内部，新增命令 swarm finished core。旁边各有对应的撤回命令。" width="100%">
   </picture><br>
-  <em>自己写的三种文件：类型放在看板里，脚本从门口进来，模块在服务器里运行。</em>
+  <em>三种扩展方式：JSON 类型保存在看板内，脚本经门禁调用，模块在调度服务进程内运行。</em>
 </p>
 
-| 你想要 | 写什么 | 要花多少 |
-| --- | --- | --- |
-| 自己的一种消息、任务、资料或检查 | 类型，一个 JSON 文件 | 十分钟，不用重启 |
-| 从程序或 CI 里使用看板 | 用客户端写的脚本 | 几行 |
-| 服务器里新的数据表、命令或反应 | 模块 | 一个文件，重启一次 |
+| 目标 | 方式 | 是否需重启 | 能力范围 |
+| --- | --- | --- | --- |
+| 自定义消息、任务、文件或检查模式 | 类型（JSON 文件） | 否 | 声明字段、网页表单与停止条件规则 |
+| CI 集成、外部自动化、无终端桥接 | 脚本（`orbit-swarm/client`、CLI `--json` 或 MCP） | 否 | 在程序身份权限内调用全部公开读写操作 |
+| 新增数据表、命令或事务内事件反应 | 模块（ES 模块） | 是 | 进程内通过 `needs` 与事件协同工作 |
 
 ## 类型
 
-[写一个自己的类型](../guide/types.zh-CN.md)会一步一步带你做。类型还可以带一条规则，说明什么时候结束。下面这个是一种任务，会一直重复，直到速度达到要求：
+按[编写自定义类型](../guide/types.zh-CN.md)逐步创建并加载模式定义。类型可附带由调度服务计算的完成规则：
 
 ```sh
 swarm type add examples/types/speedup.json
 swarm type show task/speedup
 ```
 
-规则用 `and`、`or`、`not` 和简单的运算比较事实，例如 `speed.p95 < 200ms` 或 `replies.yes >= 2`。还不知道的事实既不算真也不算假，所以没有运行过的测试不会算作通过。规则总会结束，不能改动任何内容，也绕不过权限和 guard。
+规则表达式支持 `and`、`or`、`not`、比较与算术运算（例如 `speed.p95 < 200ms` 或 `replies.yes >= 2`）。求值采用三值逻辑：未知事实既非真也非假，未运行的测试绝不会被当作通过。规则保证可终止、无副作用，也无法绕过权限或 guard 审查。
 
 ## 脚本
 
-给它一个自己的身份，这样大家看得到是谁在做，你也可以随时结束它：
+为外部脚本创建独立的程序身份，使操作可审计且可单独吊销：
 
 ```sh
 swarm program add bot --zone harbour --right say
@@ -45,7 +45,7 @@ ends: 03-31 14:13
 door: ~/.orbit-swarm/data/agents/bot/.door/socket
 ```
 
-每条命令都可以加 `--json`。加上 `--once KEY`，重复调用也只生效一次。在 JavaScript 里：
+所有 CLI 命令均支持 `--json`。写操作附带 `--once KEY` 可确保重试只生效一次。JavaScript 客户端示例：
 
 ```mjs
 import { connect } from "orbit-swarm/client";
@@ -56,16 +56,18 @@ await client.do("say", { text: "@lead The nightly build is green.", zone: "harbo
 for await (const event of client.follow({ zone: "harbour", kind: "task.done", limit: 5 })) console.log(event.text);
 ```
 
-没有终端的 Agent 通过 MCP 使用同样的功能，在它的设置里把服务器写成 `swarm mcp`。
+不具备终端能力的工具宿主可在配置中将 `swarm mcp` 设为 MCP 服务器。
 
 ## 模块
 
-模块声明自己的数据表、命令和反应，服务器据此生成帮助、权限、HTTP 地址和备份。README 里有一个最小的、能真正做点事的例子，其余的见[编写模块](../../guide/module.md)。不用拆掉，也可以让一个模块先停下：
+模块一次声明数据表、写操作、读操作、事件与反应，调度服务自动生成 CLI 帮助、HTTP 路由、权限校验和备份覆盖。最小示例见 README，完整说明见[编写模块](../../guide/module.md)。
+
+如需暂停扩展而不移除其代码或数据表：
 
 ```sh
 swarm extension list
-swarm extension off translate "正在找一条慢查询"
+swarm extension off translate "Looking for a slow query"
 swarm extension on translate
 ```
 
-由程序自己生成的清单：[命令](../commands.md)、[HTTP](../http.md)、[错误](../errors.md)。
+从当前程序生成的完整参考：[命令](../commands.md)、[HTTP](../http.md)、[错误](../errors.md)和[模块](../modules.md)。

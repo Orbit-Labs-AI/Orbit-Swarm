@@ -1,23 +1,31 @@
 # 邀请同事
 
-[English](invite.md) | 简体中文 | [全部教程](../README.zh-CN.md#教程)
+[English](invite.md) | 简体中文 | [全部教程](../README.zh-CN.md)
 
-写给已经有看板、想让别人参与其中一部分的人。照做以后，同事在自己的电脑上，用自己的 Agent 和账户工作，只看得到你给他的分区，而你随时可以结束。我们用两台 Mac 在私有网络里走过这些步骤。
+本教程通过局域网或隧道安全开放看板入口，签发一次性分区邀请码，在另一台机器上使用对方自己的 Agent 和账户加入，调整分区权限，并随时撤销访问。以下步骤已在私有网络中的两台 Mac 上完整验证。
 
-## 1. 开一个入口
+| 项目 | 说明 |
+| --- | --- |
+| 用时 | 约 15 分钟 |
+| 前置条件 | 一块运行中的所有者看板，以及另一台已安装 Orbit Swarm 的机器 |
+| 上一篇 / 下一篇 | [回答与决定](answer.zh-CN.md) / [照看服务器](server.zh-CN.md) |
 
-到现在为止，外面谁也连不上你的看板。如果两台电脑在同一个网络里，写上你这台的地址（默认直接监听 `tls://` 地址中的端口；只有在需要端口转发到不同本地端口时才加 `--port`）：
+## 1. 开启公网入口
+
+默认情况下看板仅接受本机连接。同一局域网内直接绑定本机地址（默认监听 `tls://` URL 中的端口；仅在路由器转发到不同本地端口时传 `--port`）：
 
 ```sh
 swarm public on tls://192.168.1.20:4725 --bind 192.168.1.20
 ```
 
-如果不在同一个网络，就用 Cloudflare Tunnel 或 Tailscale Funnel 之类的隧道，指向公网入口端口（默认为 `127.0.0.1:4725`，不要指向本地端口 `SWARM_PORT`），再写上隧道的地址。需要成员通过浏览器访问网页时加上 `--pages`，挂在 Cloudflare Tunnel 后面时加上 `--from-header cf-connecting-ip`，让限流按访客真实地址分别计数（在开启 TUN 代理的 macOS 上，给 `cloudflared` 配上 `protocol: http2` 与 `edge-ip-version: "4"`）：
+跨网络时，使用 Cloudflare Tunnel 或 Tailscale Funnel 指向公网入口端口（默认为 `127.0.0.1:4725`，切勿指向本地所有者端口 `SWARM_PORT`）。需要成员用浏览器访问网页时加上 `--pages`，位于 Cloudflare Tunnel 后时加上 `--from-header cf-connecting-ip` 以按访客真实地址独立限流（开启 TUN 代理的 macOS 上，给 `cloudflared` 配 `protocol: http2` 与 `edge-ip-version: "4"`）：
 
 ```sh
 swarm public on wss://swarm.example.org/line --pages --from-header cf-connecting-ip
 swarm public show
 ```
+
+预期输出：
 
 ```text
 公网入口已开启。
@@ -26,24 +34,34 @@ swarm public show
 已开启网页 · 禁止访客
 ```
 
-只有受邀的设备能连上 `/line`，每台设备有自己的密钥，内容全程端到端加密，提供隧道的一方什么也看不到。不想从外面打开网页就去掉 `--pages`。开启 `--pages` 后，可以用一次性手机链接登录（有效期五分钟，登录后浏览器会话 Cookie 有效 30 天）：
+> **内部机制：** 单个 TCP 监听端口通过嗅探首字节同时复用两种协议：`0x16` 进入双向 TLS 对等通道，其余进入 HTTP/1.1 并仅允许 `/line` 升级为 WebSocket。待完成握手限制为单地址 16 个、全局 128 个，超时 4 秒。`/line` 上的流量使用固定设备密钥端到端加密，隧道运营商无法读取载荷。
+
+不需要从外部打开网页时去掉 `--pages`。开启 `--pages` 后，可生成 5 分钟有效的一次性手机登录链接（登录后会话 Cookie 有效 30 天）：
 
 ```sh
 swarm open --phone
 swarm open --phone --svg
 ```
 
-## 2. 写邀请
+## 2. 生成一次性邀请
+
+签发限定单个分区与权限级别的邀请码：
 
 ```sh
 swarm member invite mara --zone harbour --right work
 ```
 
+预期输出：
+
 ```text
 swarm join swarm1-UlteiHjM…
 ```
 
-用你信得过的方式把这一行发给她。它只能用一次，两天内有效。加上 `--confirm` 时，她的设备在 `swarm join` 后会等待确认并显示六位数字；你在服务器上运行 `swarm member allow mara.laptop 150405`（带空格也可），或在网页的**团队** → **成员与设备**里输入这六位数字放行：
+通过可信渠道发给对方。邀请码仅可使用一次，两天后失效。
+
+> **内部机制：** 每段 `swarm1-` 邀请码打包了服务器的 32 字节 SHA-256 证书指纹、16 字节一次性密钥与服务器 URL。加入方直接校验服务器指纹，无需依赖外部证书颁发机构。
+
+加上 `--confirm` 后，对方加入后会暂停并显示六位数字；你在服务器上运行 `swarm member allow mara.laptop 150405`（可带空格），或在网页的**团队** → **成员与设备**中核对放行：
 
 <p align="center">
   <picture>
@@ -52,17 +70,17 @@ swarm join swarm1-UlteiHjM…
   </picture>
 </p>
 
-| 权限 | 她在这个分区里可以做什么 |
+| 权限 | 分区内允许的操作 |
 | --- | --- |
-| see | 查看 |
-| say | 还可以写消息 |
-| work | 还可以领取、添加、交付任务以及在分区内作决定 |
-| lead | 还可以分派工作、跨分区作决定和修改计划 |
-| admin | 还可以授予权限和修改设置 |
+| `see` | 只读查看 |
+| `say` | 查看并发送消息 |
+| `work` | 领取、添加和提交任务，并在分区内作决定 |
+| `lead` | 分派工作、跨分区决策并修改计划 |
+| `admin` | 授予权限并修改设置 |
 
-## 3. 她加入
+## 3. 在同事的机器上加入
 
-在她的电脑上装好 Orbit Swarm 后执行（如果她先前运行过不带参数的 `swarm`，先用 `swarm down` 停掉空看板即可加入；如果要保留自己的独立看板，则用单独的 `SWARM_ROOT` 目录运行以下命令）：
+在同事的电脑上执行（若对方此前跑过空 `swarm`，先运行 `swarm down` 停止空看板；若对方需保留独立个人看板，请指定单独的 `SWARM_ROOT`）：
 
 ```sh
 swarm join swarm1-UlteiHjM… --name laptop
@@ -70,15 +88,21 @@ swarm up
 swarm zone list
 ```
 
+预期输出：
+
 ```text
 已作为 mara.laptop 加入。请运行 swarm up 启动。
 看板地址：http://127.0.0.1:4724/；运行 swarm open 获取登录链接
 harbour  open    0/—  0  海港地图
 ```
 
-她的看板上只有一个分区，即使你那边有十个。她按[接入你的 Agent](connect.zh-CN.md)接入自己的 Agent，并可用 `swarm member budget '$20'` 设定自己的每日消费上限。她随时可以用 `swarm server show` 和 `swarm me` 查看连接与当前身份。她添加的任务马上出现在你的看板上，由她的 Agent 在她的电脑上完成，费用从她的账户里出。如果她需要在可见分区申请更高权限，可以运行 `swarm member request lead --zone harbour`，管理员会在**待你处理**里看到**允许**和**不允许**两个按钮，答复也会私密送回她自己的**待你处理**。
+即使你的服务器有十个分区，她的看板上也只出现 `harbour`。她按[接入你的 Agent](connect.zh-CN.md)接入自己的 Agent，用 `swarm member budget '$20'` 设定个人每日预算，并可随时用 `swarm server show` 和 `swarm me` 检查状态。她添加的任务即时同步到你的看板，在她本机运行并消耗她的账户额度。
 
-## 4. 看看谁能做什么
+当她需要在可见分区申请更高权限时，运行 `swarm member request lead --zone harbour`。管理员会在**待你处理**收到通知及**允许** / **不允许**按钮，决定结果私密送回她的**待你处理**。
+
+## 4. 查看与调整权限
+
+列出成员、查看分区授权并提升权限：
 
 ```sh
 swarm member list
@@ -86,14 +110,14 @@ swarm member who harbour
 swarm member grant mara lead --zone harbour
 ```
 
+预期输出：
+
 ```text
 user  owner  user
 mara  open  mara  harbour:work
 ```
 
-分区里的每个人都可以用 `swarm member list` 查看看板主人和同分区的同事。`swarm member who harbour` 面向分区负责人（查看名单与级别）和管理员（查看完整授权记录）。
-
-网页上在**团队**里，分区和成员并排列出：
+分区内任何成员都能运行 `swarm member list` 查看所有者与同区同事。`swarm member who harbour` 向分区负责人显示名单与权限级别，向管理员显示完整授权来源。网页端可在**团队**查看同一矩阵：
 
 <p align="center">
   <picture>
@@ -102,14 +126,16 @@ mara  open  mara  harbour:work
   </picture>
 </p>
 
-## 5. 结束
+## 5. 撤销访问并关闭入口
+
+立即移除成员访问权限，并在不再需要外部连接时关闭公网入口：
 
 ```sh
 swarm member cut mara "测绘已经结束"
 swarm public off
 ```
 
-第一行会立即断开她的设备并把你的原因传给她的设备；她本机的 Agent 和登录状态都会保留，她在停掉看板后运行 `swarm down` 和 `swarm server leave` 即可解绑并接受新的邀请。她已经读过的内容收不回来，她交上来的成果留在你这里。第二行对所有人关闭入口。在网页上，也是在**成员与设备**里操作：
+移除成员会立即断开她的设备并送达撤销原因。她本机的 Agent 配置和登录状态保持不变；停掉看板后运行 `swarm down` 和 `swarm server leave` 即可解绑并接受新的邀请。她此前已读取的内容无法撤回，已提交的成果留在看板上。网页端同样在**成员与设备**中操作：
 
 <p align="center">
   <picture>
@@ -118,4 +144,17 @@ swarm public off
   </picture>
 </p>
 
-分区和权限怎样起作用、线路断开时会怎样，见 [Wiki 第 7 章](../wiki/07-people-and-machines.zh-CN.md)。
+## 常见问题排查
+
+| 现象 | 原因 | 处理方式 |
+| --- | --- | --- |
+| `swarm join` 停在等待确认状态 | 邀请码创建时启用了 `--confirm` | 在所有者服务器执行 `swarm member allow <成员.设备> <六位数字>` |
+| 隧道意外暴露了网页界面 | 开启了 `--pages` 或隧道指向了所有者端口 | 将隧道指向 `4725`（而非 `SWARM_PORT`），不需要外部网页时去掉 `--pages` |
+| 同事因已有看板无法加入 | 默认 `SWARM_ROOT` 已存在看板 | 未使用的空看板先 `swarm down`；需保留旧看板则设置独立 `SWARM_ROOT` |
+| 限流把所有访客算作同一地址 | 反向代理隐藏了客户端真实 IP | 加上 `--from-header cf-connecting-ip` 或对应的可信代理头 |
+
+## 下一步
+
+- **上一篇 / 下一篇：** [回答与决定](answer.zh-CN.md) / [照看服务器](server.zh-CN.md)。
+- **架构原理：** [Wiki 第 7 章：人与机器](../wiki/07-people-and-machines.zh-CN.md)说明分区隔离、复制协议与断线恢复。
+- **接口参考：** [命令清单](../commands.md)与[HTTP 地址](../http.md)。

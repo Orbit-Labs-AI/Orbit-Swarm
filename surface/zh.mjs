@@ -84,7 +84,8 @@ const ZH_EXACT_ERRORS = Object.freeze({
   "only the local owner may do this": "只有本机主人可以执行此操作。",
   "only the local owner may answer": "只有本机主人可以答复。",
   "Allowing a secret requires interactive terminal confirmation; run swarm secret allow from an interactive terminal.": "授权密钥需要交互式终端确认；请在交互式终端中运行 swarm secret allow。",
-  "Secret authorization cancelled.": "已取消密钥授权。"
+  "Secret authorization cancelled.": "已取消密钥授权。",
+  "key file permissions are too open; expected mode 0600": "密钥文件权限过于宽松，应为 0600。"
 });
 
 function fillPattern(template, values = {}) {

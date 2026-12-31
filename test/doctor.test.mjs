@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { runDoctor, formatDoctorText, prepareDoctorAgent } from "../bin/doctor.mjs";
+import { runDoctor, formatDoctorText, prepareDoctorAgent, doctorHarnesses } from "../bin/doctor.mjs";
 import { writeCrashFile } from "../core/crash.mjs";
 import { processLock } from "../core/release.mjs";
 import { dispatchProgram } from "../surface/program.mjs";
@@ -338,4 +338,63 @@ test("#36715 doctor counts leftover shift folders in EN/ZH, stays read-only with
 
   holder.kill("SIGKILL");
   await once(holder, "exit");
+});
+
+test("B5 doctor excludes fake play accounts and never marks unsigned-in harnesses as signed in", async t => {
+  const root = tmpDir(t);
+  const { stateDir, dbFile, backupDir } = makeHealthyState(root);
+
+  // Play enabled + unsigned-in codex (never tried -> state 'new', accounts 0) + signed-out claude
+  const raw = [
+    { id: "play", version: "1", state: "good", accounts: 1, why: null },
+    { id: "codex", version: null, state: "new", accounts: 0, why: null },
+    { id: "claude", version: "2.1.358", state: "bad", accounts: 0, why: "not signed in" }
+  ];
+  const mapped = doctorHarnesses(raw);
+  assert.deepEqual(mapped.map(h => [h.id, h.found, h.signedIn, h.accounts]), [
+    ["codex", true, false, 0],
+    ["claude", true, false, 0]
+  ]);
+
+  const res = await runDoctor({
+    stateDir, dbFile, backupDir, offline: false, hubAlive: true, freeMemGb: 8,
+    probeHub: async () => ({ ok: true, version: "0.1.0" }),
+    inspectHarnesses: async () => ({ harnesses: mapped }),
+    checkAccounts: async () => ({ state: "ok", say: mapped.filter(h => h.signedIn).reduce((n, h) => n + h.accounts, 0) + " configured accounts" })
+  });
+  const hRow = res.answers.find(a => a.id === "harnesses");
+  const aRow = res.answers.find(a => a.id === "accounts");
+  assert.equal(hRow.state, "look");
+  assert.match(hRow.say, /codex not signed in/);
+  assert.match(hRow.say, /claude not signed in/);
+  assert.doesNotMatch(hRow.say, /play|, signed in$/);
+  assert.equal(aRow.say, "0 configured accounts");
+  const zh = formatDoctorText(res, { lang: "zh" });
+  assert.match(zh, /codex 未登录/);
+  assert.match(zh, /已配置 0 个账户/);
+  assert.doesNotMatch(zh, /play|已登录/);
+
+  // Play-only board reports no harnesses configured and 0 configured accounts
+  const playOnly = doctorHarnesses([{ id: "play", version: "1", state: "good", accounts: 1 }]);
+  assert.deepEqual(playOnly, []);
+  const resPlay = await runDoctor({
+    stateDir, dbFile, backupDir, offline: false, hubAlive: true, freeMemGb: 8,
+    probeHub: async () => ({ ok: true, version: "0.1.0" }),
+    inspectHarnesses: async () => ({ harnesses: playOnly }),
+    checkAccounts: async () => ({ state: "ok", say: "0 configured accounts" })
+  });
+  assert.equal(resPlay.answers.find(a => a.id === "harnesses").state, "ok");
+  assert.equal(resPlay.answers.find(a => a.id === "harnesses").say, "no harnesses configured");
+
+  // Real signed-in harnesses (both untried 'new' with account and tried 'good' with account) count accurately
+  const realSigned = doctorHarnesses([
+    { id: "play", version: "1", state: "good", accounts: 1 },
+    { id: "codex", version: "0.180.0", state: "new", accounts: 1, why: "model trial needs consent" },
+    { id: "claude", version: "2.1.358", state: "good", accounts: 2, why: null }
+  ]);
+  assert.deepEqual(realSigned.map(h => [h.id, h.signedIn, h.accounts]), [
+    ["codex", true, 1],
+    ["claude", true, 2]
+  ]);
+  assert.equal(realSigned.filter(h => h.signedIn).reduce((n, h) => n + h.accounts, 0), 3);
 });

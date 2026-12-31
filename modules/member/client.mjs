@@ -269,6 +269,7 @@ export class MemberClient {
       }
       if (auth.state === "cut" && (auth.device === profile.device ||
           profile.state === "waits" && !profile.device && auth.device?.endsWith("." + profile.name))) {
+        await hub.live.node?.stopAgents?.();
         hub.live.node?.cut();
         hub.tables.node_line.set(1, {
           state: "cut",
@@ -430,7 +431,8 @@ export class MemberClient {
   remote(fn, args) {
     if (/^(?:harness|key|secret)\./.test(fn.command ?? fn.name)) return false;
     if (fn.command === "server.show" || fn.name === "health") return false;
-    if (fn.name === "run" && args && (args.task || args.on && !this.isLocalResource(args.on))) return true;
+    if (fn.name === "run" && args && (args.task || args.zone || args.on && !this.isLocalResource(args.on))) return true;
+    if (fn.name === "env.try" && args && (args.zone || typeof args.id === "string" && args.id.includes(":") || args.on && !this.isLocalResource(args.on))) return true;
     if (fn.name === "open") return !!args?.phone;
     if (fn.module === "log" || fn.command === "resource.list" || fn.name === "resources" || fn.name === "me" || fn.command === "me") return this.online;
     if (fn.offline || nearby.has(fn.module) || fn.name === "share.add") return false;

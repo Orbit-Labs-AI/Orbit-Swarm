@@ -109,3 +109,22 @@ export function opened(hub, { ref }) {
   }
   if (own && !s.root) session.set(s.name, { root: s.name });
 }
+
+export function resumed(hub, { ref, by = "hub" }) {
+  const { session, post } = hub.tables, s = session.get(ref.slice(8));
+  if (!s || s.ended != null || s.after || !s.role) return;
+  const here = p => !hub.ledger || hub.ledger.owns("post", p);
+  const chiefRole = chiefRoleOf(hub, s.role);
+  const rootPlan = !chiefRole && !s.zone && !s.boundary && s.origin === "hub" && baseRole(hub, s.role) === "plan" && Boolean(activeRootPlan(hub, s));
+  const zone = chiefRole === "lead" || rootPlan ? "" : s.zone;
+  if (chiefRole === "lead" && (s.zone || s.boundary)) return;
+  if (!zone && chiefRole !== "lead" && !rootPlan || !here({ zone })) return;
+  if (zone) {
+    const z = hub.tables.zone.get(zone);
+    if (z && (z.state !== "open" || z.kind === "vault")) return;
+  }
+  const existing = post.first("WHERE session=? AND zone=? AND role=?", s.name, zone, s.role);
+  if (existing?.state === "held" && (existing.until == null || existing.until > hub.now())) return;
+  if (chiefRole && post.first("WHERE zone=? AND chiefRole IN ('lead','coord') AND state='held' AND session!=?", zone, s.name)) return;
+  writePost(hub, { session: s.name, zone, role: s.role }, "held", { by, why: "resumed" });
+}

@@ -6,7 +6,7 @@ import { nodes, speak, wordsIn } from "./browser.mjs";
 const { cells, packed } = await import("../web/hours.js");
 const { laid, roomFor, track } = await import("../web/track.js");
 const { course, figuresOf, storyOf, wayOf } = await import("../web/task-page.js");
-const { balanced, rowsFor } = await import("../web/tell.js");
+const { balanced, balancedHeights, rowsFor } = await import("../web/tell.js");
 beforeEach(() => speak("en"));
 
 test("what was used counts in the stretch of time it belongs to, and an hour that is only known as a whole is spread over its stretches", () => {
@@ -69,6 +69,11 @@ test("the columns of a page end at about the same height, whatever the data; a s
   assert.deepEqual([141, 83, -97, 0, 900, -900].map((over) => rowsFor(over, 39)), [5, 7, 11, 9, 5, 14], "where no division is even, the list of steps is as long as the other column leaves it");
   assert.deepEqual(side([["parts", 20, 0]]), { parts: 0 });
   assert.deepEqual(side([["steps", 9, 0], ["built", 2, 0], ["tested", 3, 0], ["said", 5, 0], ["met", 1, 1], ["kit", 2, 1], ["files", 1, 1]]), { steps: 0, built: 0, tested: 0, said: 1, met: 1, kit: 1, files: 1 }, "what isn't the last of its column may move, as little as needed");
+  // #36889: measured heights use exact inter-section gap (no double-counted +3) so core.sync.git-t145-deepseek stays within 20%
+  const deepSides = Object.fromEntries(balancedHeights([["Lately", 320, 0], ["Built", 105, 0], ["Spoke", 76, 1], ["Given", 148, 1]], 32));
+  assert.deepEqual(deepSides, { Lately: 0, Built: 1, Spoke: 1, Given: 1 });
+  // #36889: quality-t74-kimi counts visible steps (32 px/row, 9 shown), growing to 11 rows (~1.2% diff) instead of overshooting to 14
+  assert.equal(rowsFor(-69, 32, 9), 11);
 });
 
 test("the figures say how it went", () => {

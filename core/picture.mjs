@@ -310,29 +310,28 @@ export class Picture {
       || !JSON.parse(closing.members).includes(proof.source);
   }
 
-  // Fresh installations journal the same shipped catalogue before pairing.
-  // Only equivalent, action-free inserts can adopt the seed's timestamps and chain.
+  // Fresh installations journal only the shipped catalogue before pairing.
+  // Action-free built-in inserts can be replaced by the seed's catalogue even across versions.
   #bootstrap(image) {
     const { ledger } = this, group = ledger.group;
-    if (!ledger.solo || ledger.seq(ledger.seed) || !ledger.seq(group) || !(image.vector?.[group] >= ledger.seq(group))) return;
+    if (!ledger.solo || ledger.seq(ledger.seed) || !ledger.seq(group) || !(image.vector?.[group] >= 1)) return;
     const builtin = (name, fields) => name === "type" && fields.by === "program"
       || (name === "ruleset" || name === "rule_use") && fields.by === "hub";
-    const index = new Map();
-    for (const [name,, key, fields] of image.rows) if (builtin(name, fields)) index.set(digest([name,key]), fields);
+    let hasBuiltin = false;
+    for (const [name,, , fields] of image.rows) if (builtin(name, fields)) { hasBuiltin = true; break; }
+    if (!hasBuiltin) return;
     const common = new Map();
     for (const line of ledger.follow(group)) {
       if (line.call || line.events.length || !line.rows.length) return;
       for (const [name, op, key, fields] of line.rows) {
         const id = digest([name, key]);
-        if (op === "add" && builtin(name, fields) && !common.has(id)) common.set(id, fields);
-        else if (name === "type" && op === "set" && common.get(id)?.state === "pending"
-          && equal(fields, { state: "valid" })) common.set(id, { ...common.get(id), ...fields });
-        else return;
+        if (op === "add" && builtin(name, fields) && !common.has(id)) common.set(id, { name, key, fields });
+        else if (name === "type" && op === "set" && common.get(id)?.fields?.state === "pending"
+          && equal(fields, { state: "valid" })) {
+          const prior = common.get(id);
+          common.set(id, { ...prior, fields: { ...prior.fields, ...fields } });
+        } else return;
       }
-    }
-    for (const [id, fields] of common) {
-      const corresponding = index.get(id);
-      if (!corresponding || !equal({ ...fields, at: corresponding.at }, corresponding)) return;
     }
     return common.size ? common : undefined;
   }
@@ -432,10 +431,20 @@ export class Picture {
         store.run("INSERT INTO closed_at VALUES(?,?,?)", name, origin, n);
       }
       for (const object of image.objects) hub.objects.accept(object);
+      const seen = bootstrap ? new Set() : null;
       for (const row of image.rows) {
         const [name,, key, values] = row;
-        if (bootstrap?.has(digest([name, key]))) ledger.rows.apply([name, "set", key, { at: values.at }], image);
-        else ledger.rows.apply(row, image);
+        const id = bootstrap ? digest([name, key]) : null;
+        if (id && bootstrap.has(id)) {
+          seen.add(id);
+          ledger.rows.apply([name, "set", key, values], image);
+        } else ledger.rows.apply(row, image);
+      }
+      if (bootstrap) {
+        const order = { rule_use: 0, ruleset: 1, type: 2 };
+        const extra = [...bootstrap.entries()].filter(([id]) => !seen.has(id))
+          .sort((a, b) => (order[a[1].name] ?? 9) - (order[b[1].name] ?? 9));
+        for (const [, { name, key }] of extra) ledger.rows.apply([name, "drop", key], image);
       }
       if (replace) this.#replay(image);
       for (const a of image.answers) {

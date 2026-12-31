@@ -86,9 +86,11 @@ export async function copy(hub, folder, { signal, holder = "copy/" + randomUUID(
   signal.throwIfAborted();
   const stage = await mkdtemp(path.join(folder, ".copy-")), file = path.join(folder, "board.db");
   const done = hub.objects?.hold();
+  hub.objects?.activeCopies.add(holder);
   let pinned = false;
   const release = () => {
     if (pinned) hub.objects.free(holder);
+    else hub.objects?.activeCopies.delete(holder);
     pinned = false;
   };
   try {

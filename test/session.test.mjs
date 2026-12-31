@@ -876,6 +876,81 @@ test("upgraded 0.1.0 board with retired gemini harness row does not break offers
   assert.equal(hub.tables.harness.get("gemini"), undefined);
 });
 
+test("B1 harness try without --spend checks startup/end without downgrading an already-good harness", { timeout: 10000 }, async t => {
+  const hub = await live(t);
+  const full = await hub.do("harness.try", { words: ["play"], options: { spend: true, model: "play" } });
+  assert.equal(full.state, "good");
+  const before = hub.tables.harness.get("play");
+  assert.equal(before.proof.live, true);
+  assert.equal(before.proof.steps.length, 7);
+
+  const recheck = await hub.do("harness.try", { words: ["play"], options: { model: "play" } });
+  assert.equal(recheck.state, "good");
+  assert.deepEqual(recheck.steps.map(s => s.step), ["start", "end"]);
+  const after = hub.tables.harness.get("play");
+  assert.equal(after.state, "good");
+  assert.equal(after.why, null);
+  assert.equal(after.proof.live, true);
+  assert.equal(after.proof.steps.length, 7);
+});
+
+test("B6 hub restart with a repo-bound doing task session restores cleanly without needs:repo or needs:trouble errors", { timeout: 15000 }, async t => {
+  const { execFileSync } = await import("node:child_process");
+  const os = await import("node:os");
+  const { local } = await import("../core/rights.mjs");
+  const { stop } = await import("./kernel.mjs");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "swarm-restart-repo-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const repoDir = path.join(dir, "project");
+  fs.mkdirSync(repoDir, { recursive: true });
+  execFileSync("git", ["init", "-qb", "main"], { cwd: repoDir });
+  execFileSync("git", ["config", "user.name", "Tester"], { cwd: repoDir });
+  execFileSync("git", ["config", "user.email", "test@example.invalid"], { cwd: repoDir });
+  fs.writeFileSync(path.join(repoDir, "README.md"), "# Harbour\n");
+  execFileSync("git", ["add", "README.md"], { cwd: repoDir });
+  execFileSync("git", ["commit", "-qm", "init"], { cwd: repoDir });
+  const dbFile = path.join(dir, "board.db");
+
+  const hub1 = kernel(t, dbFile);
+  hub1.live.play = true;
+  await hub1.start();
+  await hub1.do("zone.open", { words: ["harbour", "Harbour"] }, local);
+  await hub1.do("repo.set", { words: ["harbour"], options: { path: repoDir, base: "main" } }, local);
+  const added = await hub1.do("task.add", { words: ["Double", "scale"], options: { zone: "harbour" } }, local);
+  const s = hub1.modules.session.open(hub1, { name: "harbour-t1-play", zone: "harbour", role: "build", harness: "play", model: "play", task: added.id }, "user");
+  const taken = hub1.tables.task.get(added.id);
+  hub1.tables.task.set(taken.id, { state: "doing", owner: s.name, given: { work: [1, 1] }, epoch: [1, 1] });
+  const placed = await hub1.modules.repo.place(hub1, { ...s, task: taken.id, epoch: [1, 1] });
+  assert.ok(placed.cwd);
+  const now = hub1.now();
+  hub1.store.run(
+    `INSERT OR REPLACE INTO shift(session,n,kind,state,request,cwd,released,started,harness,model,writer,lease,task,epoch,report,began,ended,why)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    s.name, 1, "program", "closed", "{}", placed.cwd, null, now - 2000, "play", "play",
+    "play/harbour-t1-play", "play/harbour-t1-play", taken.id, JSON.stringify([1, 1]), JSON.stringify({ final: true }), now - 2000, now - 1000, "ended"
+  );
+  await stop(hub1);
+
+  const hub2 = kernel(t, dbFile);
+  hub2.live.play = true;
+  const logs = [];
+  hub2.log = (...args) => logs.push(args.map(String).join(" "));
+  await hub2.start();
+  assert.equal(logs.filter(l => /must declare needs:|could not record it|session\.restore/.test(l)).join("\n"), "");
+  assert.equal(hub2.store.value("SELECT count(*) FROM event WHERE kind='hub.fault'"), 0);
+  assert.notEqual(hub2.store.value("SELECT released FROM shift WHERE session=? AND n=1", s.name), null);
+
+  // Verify hub.fault called from inside a module's invocation scope records cleanly without needs:trouble error
+  const faultLogs = [];
+  hub2.log = (...args) => faultLogs.push(args.map(String).join(" "));
+  const { invocation } = await import("../core/frame.mjs");
+  const runScoped = invocation(hub2, hub2.modules.session, function f(h) { return h.modules.resource; });
+  runScoped(() => hub2.fault("synthetic.restore", Error("boom")));
+  assert.equal(faultLogs.filter(l => /could not record it|must declare needs: trouble/.test(l)).join("\n"), "");
+  assert.equal(hub2.store.value("SELECT count(*) FROM event WHERE kind='hub.fault'"), 1);
+  await stop(hub2);
+});
+
 test("Ch22: role lead with --zone, coord without --zone, duplicate chief, and immediate start+close race raise zero hub.fault", { timeout: 6000 }, async t => {
   const { local } = await import("../core/rights.mjs");
   const hub = await live(t);

@@ -122,24 +122,33 @@ function followOrder(hub, requestRef, text, key, caller, signature) {
   }
 
   const appended = appendPoints(hub, task.id, text, actor);
-  const isLive = row => Boolean(row && (!row.ended || row.after));
+  const liveOf = row => {
+    let cur = row;
+    for (let i = 0; cur?.ended && cur.after && i < 16; i++) cur = hub.tables.session.get(cur.after);
+    return cur && !cur.ended ? cur : null;
+  };
   const assignedRows = [...new Set([task.owner, spec.recipient, spec.planner].filter(Boolean))]
     .map(name => hub.tables.session.get(name)).filter(Boolean);
-  const liveAssigned = assignedRows.find(isLive);
-  const zoneChief = task.zone ? chiefOf(hub, task.zone) : null;
+  const liveAssigned = assignedRows.map(liveOf).find(Boolean) ?? null;
+  const zoneChief = task.zone ? liveOf(chiefOf(hub, task.zone)) : null;
   const livePlanner = hub.tables.session.first(
     "WHERE task=? AND role='plan' AND ended IS NULL AND era IS NULL ORDER BY since DESC", task.id
-  );
-  const boardLead = (!task.zone || !boundary(hub, task.zone)) ? leadOf(hub) : null;
-  const receiver = liveAssigned
-    ?? (isLive(zoneChief) ? zoneChief : null)
-    ?? (isLive(livePlanner) ? livePlanner : null)
-    ?? (isLive(boardLead) ? boardLead : null)
-    ?? assignedRows[0]
+  ) ?? (task.zone ? hub.tables.session.first(
+    "WHERE zone=? AND role='plan' AND ended IS NULL AND era IS NULL ORDER BY since DESC", task.zone
+  ) : null);
+  const boardLead = (!task.zone || !boundary(hub, task.zone)) ? liveOf(leadOf(hub)) : null;
+  const liveReceiver = liveAssigned
+    ?? zoneChief
+    ?? livePlanner
+    ?? boardLead
     ?? null;
-  const to = receiver ? (receiver.ended && !receiver.after ? "queued" : receiver.role) : "plan";
+  const deadStanding = !liveReceiver
+    ? assignedRows.find(r => r.role === "lead" || r.role === "coord") ?? null
+    : null;
+  const receiver = liveReceiver ?? deadStanding;
+  const to = liveReceiver ? liveReceiver.role : deadStanding ? "queued" : "plan";
   const updates = [...earlier, { key, by: actor, text, to, points: appended.points.map(p => p.n), signature, at: hub.now() }];
-  hub.modules.task.updateRequest(hub, task.number, updates, actor);
+  hub.modules.task.updateRequest(hub, task.number, updates, actor, { needsPlan: !liveReceiver });
   expireNotices(hub, "task/" + task.id, "The plan changed.");
 
   if (receiver) {

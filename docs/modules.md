@@ -139,7 +139,7 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 - **Tables:** `handover`, `post`, `post_fact`
 - **Verbs:** `agent.join`, `agent.leave`, `agent.move`
 - **Reads:** `agent.posts` (`posts`), `agent.record` (`record`)
-- **Events:** `post.asked`, `post.ended`, `post.held`, `post.leaving`; listens to `member.cut`, `member.handed`, `session.closed`, `session.opened`, `task.*`, `zone.closed`, `zone.moved`
+- **Events:** `post.asked`, `post.ended`, `post.held`, `post.leaving`; listens to `member.cut`, `member.handed`, `session.closed`, `session.opened`, `session.starting`, `task.*`, `zone.closed`, `zone.moved`
 - **Uses of others:** tables: `person` (member), `repo` (repo), `session` (session), `task` (task), `zone` (zone), `zone_watch` (zone); modules: `message`, `session`, `task`, `type`
 
 ## `surface`
@@ -301,7 +301,7 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 - **Tables:** none
 - **Verbs:** `next`, `prefer.add`, `prefer.drop`, `task.give`, `task.split`, `task.take`
 - **Reads:** `dispatch.show` (`choice`)
-- **Events:** `dispatch.aside`, `dispatch.chosen`, `dispatch.impossible`, `dispatch.possible`; listens to `board.cut`, `board.join`, `lease.lapsed`, `limit.back`, `limit.hit`, `machine.free`, `machine.full`, `prefer.*`, `price.set`, `proof.met`, `proof.needed`, `proof.undecided`, `proof.unmet`, `resource.*`, `session.asleep`, `session.closed`, `session.free`, `session.idle`, `session.opened`, `session.succeeded`, `session.waiting`, `session.working`, `setting.changed`, `share.*`, `task.*`, `zone.*`
+- **Events:** `dispatch.aside`, `dispatch.chosen`, `dispatch.impossible`, `dispatch.possible`; listens to `alert.over`, `alert.told`, `board.cut`, `board.join`, `lease.lapsed`, `limit.back`, `limit.hit`, `machine.free`, `machine.full`, `prefer.*`, `price.set`, `proof.met`, `proof.needed`, `proof.undecided`, `proof.unmet`, `resource.*`, `session.asleep`, `session.closed`, `session.free`, `session.idle`, `session.opened`, `session.succeeded`, `session.waiting`, `session.working`, `setting.changed`, `share.*`, `task.*`, `zone.*`
 - **Uses of others:** tables: `attached` (node), `device` (member), `gate` (trouble), `harness` (session), `lease` (resource), `node_line` (node), `notice` (human), `person` (member), `person_budget` (resource), `post` (post), `proof` (check), `resource` (resource), `run` (run), `session` (session), `share` (share), `task` (task), `zone` (zone); modules: `check`, `context`, `human`, `learn`, `post`, `repo`, `resource`, `run`, `session`, `share`, `stats`, `task`, `trouble`, `usage`
 
 ## `search`

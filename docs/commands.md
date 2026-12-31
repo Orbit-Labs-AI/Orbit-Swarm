@@ -1460,13 +1460,14 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
 ## `harness try`
 
     swarm harness try <id> --model --kit? --spend?
-    check startup or authorize a model trial with --spend
+    check startup or run the 7-step model trial with --model and --spend
     Right: own
       --model  Which model to use
       --kit  Include the session kit during the trial
       --spend  Authorize the model calls of this trial
 
     swarm harness try pi
+    swarm harness try codex --model gpt-5.6-luna --spend
     swarm guide swarm-team
 
 ## `help`

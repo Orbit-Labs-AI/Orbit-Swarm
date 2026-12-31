@@ -45,7 +45,7 @@ function safePath(row, seen) {
 }
 
 function checkBlob(row, bytes) {
-  if (bytes.length > maxBlob) block("blob exceeds 5 MiB", row.path, "limit");
+  if (bytes.length > maxBlob) block("blob exceeds 5 MiB", row.path);
   const text = bytes.toString();
   secrets(text, row.path);
   if (/^(?:<{7}|>{7})(?:[ \t]|\r?$)/m.test(text)) block("unresolved conflict marker", row.path);

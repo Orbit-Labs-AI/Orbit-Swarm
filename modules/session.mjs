@@ -418,7 +418,7 @@ export function go(hub, name, text, more, caller) {
     const clearWake = s.noted?.pendingWake ? { noted: { ...s.noted, pendingWake: null } } : {};
     const current = change(hub, name, { state: "starting", held: null, why: null, moved: hub.now(), ceiling: s.ceiling, ...clearWake });
     if (wasCeiling || more != null) restoreCeilingTasks(hub, name);
-    const byHand = Boolean(caller && access(hub, caller).human);
+    const byHand = Boolean((caller && access(hub, caller).human) || old?.request?.byHand);
     return shifts.open(current, { ...continuation(hub, current, old), key: randomUUID(), text: text ?? "Continue from where you stopped.", ...(byHand && { byHand: true }) });
   });
   if (revoked) fail("right", "Review the kit on this device before starting the agent.");
@@ -693,6 +693,13 @@ export function close(hub, name, why, by = "hub", { failure } = {}) {
     const release = hub.modules.task?.releaseAfterFailure;
     for (const t of hub.tables.task.all("WHERE owner = ? AND state = 'doing'", who)) {
       if (failure && release) release(hub, t.id, { role: "work", ...failure, by });
+      else if (t.kind === "request" && hub.tables.task.count("parent = ? AND era IS NULL", t.id) > 0) {
+        const pts = hub.modules.human?.points?.(hub, t.id, { details: false }) ?? [];
+        const uncovered = pts.some(p => p.state === "new" || p.state === "changed");
+        const { needsPlan: _np, planNotes: _pn, ...cleanSpec } = t.spec ?? {};
+        move(hub, t.id, "doing", by, { owner: null, spec: uncovered ? { ...cleanSpec, needsPlan: true, ...(t.spec?.planNotes && { planNotes: t.spec.planNotes }) } : cleanSpec });
+        hub.emit("task.changed", { ref: "task/" + t.id, zone: t.zone, by, data: { title: t.title, what: uncovered ? "needs planner" : "plan updated" } });
+      }
       else move(hub, t.id, "ready", by, { owner: null });
     }
     for (const t of hub.tables.task.all("WHERE verifier = ? AND state = 'verify'", who)) {

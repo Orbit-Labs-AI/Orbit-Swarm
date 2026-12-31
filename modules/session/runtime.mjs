@@ -22,6 +22,7 @@ import { createServerHost } from "../../host/server.mjs";
 import { priceOf } from "../price.mjs";
 import { familyOf, MODELS } from "./models.mjs";
 import { CLASSES, mapAdapterFault } from "../trouble/codes.mjs";
+import { scheduled } from "../../core/frame.mjs";
 import { saveSession } from "../task/save.mjs";
 import { stateDirOf } from "../../core/move.mjs";
 import { sweepShiftFolders } from "../../host/shift-folder.mjs";
@@ -337,7 +338,7 @@ export function report(hub, s, r, row) {
     const windows = r.limits.filter(w => w.window && Number.isFinite(w.used) && w.used >= 0);
     if (windows.length) hub.modules.allowance.noted(hub, row.account, windows, r.at);
   }
-  if (r.openedSkills?.length) hub.modules.surface?.openedSkills(hub, s, r.openedSkills);
+  if (r.openedSkills?.length) scheduled(() => hub.modules.surface?.openedSkills(hub, s, r.openedSkills));
   for (const via of r.from) readSource(hub, s, { via, zone: s.zone });
   if (r.heard.length) {
     const names = [s.name, ...hub.modules.post.predecessors(hub, s.name)];
@@ -394,7 +395,7 @@ export function report(hub, s, r, row) {
         : mapped?.thing ?? ("harness/" + s.harness);
       const sent = ["no", "yes", "maybe"].includes(f.sent) ? f.sent
         : f.sent === true ? "maybe" : f.sent === false ? "no" : undefined;
-      hub.modules.trouble?.take?.(hub, {
+      scheduled(() => hub.modules.trouble?.take?.(hub, {
         kind: cls === "allowance" ? "limit.hit" : "session.waiting",
         level: 2,
         class: cls,
@@ -410,7 +411,7 @@ export function report(hub, s, r, row) {
           ...(sent !== undefined ? { sent } : {}),
           code, thing
         }
-      });
+      }));
     }
   }
   if (r.compacted) hub.emit("session.compacted", { ref: "session/" + s.name, zone: s.zone, data: { who: s.name } });
@@ -681,17 +682,19 @@ function retryLost(hub, s) {
 
 export function runtime(hub) {
   return hub.live.shifts ??= new Shifts(hub, { home: hub.live.writerHome,
-    prepare: (s, row, signal) => prepare(hub, s, row, signal), allowed: (s, row) => allowed(hub, s, row),
-    take: (s, r, row) => report(hub, s, r, row), release: row => release(hub, row) });
+    prepare: (s, row, signal) => scheduled(() => prepare(hub, s, row, signal)),
+    allowed: (s, row) => scheduled(() => allowed(hub, s, row)),
+    take: (s, r, row) => scheduled(() => report(hub, s, r, row)),
+    release: row => scheduled(() => release(hub, row)) });
 }
 
 export const stopped = {
   find(hub, limit) {
     return hub.store.all(`SELECT s.name FROM session s JOIN shift x ON x.session=s.name AND x.n=s.shift
     WHERE s.origin='hub' AND s.machine=? AND s.ended IS NULL AND s.after IS NULL AND s.era IS NULL
-      AND NOT coalesce(s.held,0) AND s.state IN ('working','starting')
+      AND NOT coalesce(s.held,0) AND s.state IN ('working','starting','blocked')
       AND x.kind='program' AND x.ended IS NOT NULL AND x.released IS NOT NULL
-      AND x.why IN ('program ended','unconfirmed pipe write') LIMIT ?`, localMachine(hub), limit);
+      AND x.why IN ('program ended','unconfirmed pipe write','no ready in 60 seconds','ended') LIMIT ?`, localMachine(hub), limit);
   },
   mend(hub, rows) {
     for (const { name } of rows) resumeStopped(hub, name);
@@ -714,11 +717,15 @@ function resumeStopped(hub, name) {
   const assigned = task?.state === "doing" ? task.owner : task?.state === "verify" ? task.verifier : null;
   const active = assigned === name || parent && assigned === parent.name && parent.task === s.task &&
     !parent.ended && !parent.held && !parent.after && !s.noted?.reported;
-  const current = hub.modules.session.change(hub, name, { state: active ? "lost" : "idle" });
+  const current = hub.modules.session.change(hub, name, { state: active ? "lost" : "idle", ask: null });
   if (active) retryLost(hub, current);
 }
 
-export async function restore(hub, { rest = false } = {}) {
+export function restore(hub, opts = {}) {
+  return scheduled(() => restoreInner(hub, opts));
+}
+
+async function restoreInner(hub, { rest = false } = {}) {
   const shifts = runtime(hub);
   const isAlive = row => {
     try { return alive(row); }
@@ -899,8 +906,8 @@ export const jobs = {
           await shifts.close(data, why);
           const current = hub.tables.session.get(row.session);
           hub.count("shift.failed", 1, { zone: current?.zone });
-          if (error.code !== "LEASE_UNAVAILABLE" && hub.modules.telemetry?.recordError) {
-            try { hub.modules.telemetry.recordError(hub, error, { zone: current?.zone }); } catch {}
+          if (error.code !== "LEASE_UNAVAILABLE") {
+            try { scheduled(() => hub.modules.telemetry?.recordError?.(hub, error, { zone: current?.zone })); } catch {}
           }
           if (current && !current.ended && !current.held && current.shift === row.n)
             hub.modules.session.close(hub, row.session, why, "hub", {

@@ -62,3 +62,38 @@ test("J5.5 J8.1 J8.2: visit race 409, restart preserves visited, 5x SIGKILL surv
     cli(env, ["down", "--agents"]);
   }
 });
+
+// Slow (>2s): launches a real play agent subprocess, runs swarm down --agents and swarm up, and hands in over the reopened door.
+test("S31 (#36908): swarm down --agents && swarm up while working recovers session, reopens door, and allows task hand", async t => {
+  const tmp = makeTemp(t, "sw-down-agents-");
+  const root = path.join(tmp, "h");
+  const port = await freePort();
+  const env = envOf(root, port);
+  const doorOf = name => path.join(root, "agents", name, ".door", "socket");
+  try {
+    assert.equal(cli(env, ["up"]).code, 0);
+    assert.equal(cli(env, ["zone", "open", "fz", "FZ"]).code, 0);
+    assert.equal(cli(env, ["harness", "set", "play", "--use", "no"]).code, 0);
+    assert.equal(cli(env, ["agent", "start", "Work on fz", "--zone", "fz", "--name", "fw1", "--harness", "play", "--model", "play", "--role", "build", "--json"]).code, 0);
+    assert.ok(await waitFor(() => parse(cli(env, ["agent", "show", "fw1", "--json"]).stdout)?.turns >= 1 && fs.existsSync(doorOf("fw1"))));
+    const taskId = parse(cli(env, ["task", "add", "Survive down --agents", "--zone", "fz", "--json"]).stdout)?.id;
+    assert.ok(taskId);
+    assert.equal(cli(envOf(root, port, { SWARM_DOOR: doorOf("fw1") }), ["task", "take", taskId]).code, 0);
+    assert.equal(parse(cli(env, ["agent", "show", "fw1", "--json"]).stdout)?.state, "working");
+
+    assert.equal(cli(env, ["down", "--agents"]).code, 0);
+    assert.equal(fs.existsSync(doorOf("fw1")), false);
+    assert.equal(cli(env, ["up"]).code, 0);
+
+    assert.ok(await waitFor(() => {
+      const s = parse(cli(env, ["agent", "show", "fw1", "--json"]).stdout);
+      return s?.shift >= 2 && fs.existsSync(doorOf("fw1")) && ["working", "idle"].includes(s?.state);
+    }, 10000), "fw1 must recover onto shift 2 with live door socket after down --agents && up");
+    const hand = cli(envOf(root, port, { SWARM_DOOR: doorOf("fw1") }), ["task", "hand", taskId, "after restart"]);
+    assert.equal(hand.code, 0, hand.stderr || hand.stdout);
+    const troubles = parse(cli(env, ["trouble", "list", "--all", "--json"]).stdout)?.rows ?? [];
+    assert.equal(troubles.filter(r => r.class === "hub").length, 0, "no hub.fault troubles during restore");
+  } finally {
+    cli(env, ["down", "--agents"]);
+  }
+});

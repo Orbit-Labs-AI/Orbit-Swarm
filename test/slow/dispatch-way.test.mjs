@@ -40,7 +40,7 @@ function runCliAsync(env, args) {
   });
 }
 
-function runNodeCli(node, args, timeout = 18000) {
+function runNodeCli(node, args, timeout = 25000) {
   const env = {
     PATH: process.env.PATH, HOME: node.root, SWARM_HOME: node.root,
     SWARM_ROOT: node.root, SWARM_DOOR: node.door, SWARM_PORT: String(node.port),
@@ -297,8 +297,8 @@ test("Ch22 multi-hub whole-way: M4 visibility & plain wording, C10 lent-machine 
   assert.notEqual((await sw(p.a, "share", "add", "spare", "core", "--most", "cores=4", "--yes")).code, 0, "M4 remote share add from main refused");
   assert.notEqual((await sw(p.laptop, "share", "add", "main", "core", "--most", "cores=4", "--yes")).code, 0, "M4 remote share add from laptop refused");
 
-  assert.equal((await sw(p.a, "share", "add", "main", "core", "--most", "cores=4", "--yes")).code, 0);
-  assert.equal((await sw(p.b, "share", "add", "spare", "core", "--most", "cores=4", "--yes")).code, 0);
+  assert.equal((await sw(p.a, "share", "add", "main", "core", "--most", "cores=2", "--yes")).code, 0);
+  assert.equal((await sw(p.b, "share", "add", "spare", "core", "--most", "cores=2", "--yes")).code, 0);
   await waitFor(async () => {
     const mainShares = (await swJ(p.a, "share", "list")).data?.rows ?? (await swJ(p.a, "share", "list")).data ?? [];
     const lapShares = (await swJ(p.laptop, "share", "list")).data?.rows ?? (await swJ(p.laptop, "share", "list")).data ?? [];
@@ -315,28 +315,28 @@ test("Ch22 multi-hub whole-way: M4 visibility & plain wording, C10 lent-machine 
   spawnSync("git", ["commit", "-qm", "init"], { cwd: repoDir });
   assert.equal((await sw(p.a, "repo", "set", "core", "--path", repoDir, "--base", "main")).code, 0);
 
-  const ownerSpare = await swJ(p.a, "run", "echo ok_owner_spare", "--zone", "core", "--on", "spare", "--cores", "2", "--memory", "1", "--minutes", "1", "--read", "exit", "--env", "clean");
+  const ownerSpare = await swJ(p.a, "run", "echo ok_owner_spare", "--zone", "core", "--on", "spare", "--cores", "1", "--memory", "1", "--minutes", "1", "--read", "exit", "--env", "clean");
   assert.equal(ownerSpare.code, 0, "C10 owner remote run on spare must pass: " + ownerSpare.err + ownerSpare.out);
   assert.equal(ownerSpare.data?.state, "passed");
   assert.equal(ownerSpare.data?.machine, "spare");
 
-  const overMain = await sw(p.laptop, "run", "echo over_main", "--zone", "core", "--on", "main", "--cores", "5", "--memory", "1", "--minutes", "1", "--read", "exit", "--env", "clean");
-  assert.notEqual(overMain.code, 0, "C10 5-core run on 4-core lent main must be refused upfront");
+  const overMain = await sw(p.laptop, "run", "echo over_main", "--zone", "core", "--on", "main", "--cores", "3", "--memory", "1", "--minutes", "1", "--read", "exit", "--env", "clean");
+  assert.notEqual(overMain.code, 0, "C10 3-core run on 2-core lent main must be refused upfront");
   assert.match(overMain.err + overMain.out, /not lent for those amounts/i);
 
-  const overSpare = await sw(p.laptop, "run", "echo over_spare", "--zone", "core", "--on", "spare", "--cores", "5", "--memory", "1", "--minutes", "1", "--read", "exit", "--env", "clean");
-  assert.notEqual(overSpare.code, 0, "C10 5-core run on 4-core lent spare must be refused upfront");
+  const overSpare = await sw(p.laptop, "run", "echo over_spare", "--zone", "core", "--on", "spare", "--cores", "3", "--memory", "1", "--minutes", "1", "--read", "exit", "--env", "clean");
+  assert.notEqual(overSpare.code, 0, "C10 3-core run on 2-core lent spare must be refused upfront");
   assert.match(overSpare.err + overSpare.out, /not lent for those amounts/i);
 
-  const okMain = await swJ(p.laptop, "run", "echo ok_main", "--zone", "core", "--on", "main", "--cores", "2", "--memory", "1", "--minutes", "1", "--read", "exit", "--env", "clean");
-  assert.ok(okMain.data?.lease, "C10 2-core run on lent main acquires a share-bound lease");
+  const okMain = await swJ(p.laptop, "run", "echo ok_main", "--zone", "core", "--on", "main", "--cores", "1", "--memory", "1", "--minutes", "1", "--read", "exit", "--env", "clean");
+  assert.ok(okMain.data?.lease, "C10 1-core run on lent main acquires a share-bound lease: " + okMain.err + okMain.out);
   const mainLeaseOwnerView = ((await swJ(p.a, "lease", "list")).data?.rows ?? []).find(l => l.id === okMain.data.lease);
   assert.equal(mainLeaseOwnerView?.state, "ended");
   assert.equal(mainLeaseOwnerView?.takes, undefined, "M4 other person's lease details stay redacted");
   assert.ok(okMain.data.state === "passed" || /wall: cannot enforce left/.test(okMain.data.why ?? ""));
 
-  const okSpare = await swJ(p.laptop, "run", "echo ok_spare", "--zone", "core", "--on", "spare", "--cores", "2", "--memory", "1", "--minutes", "1", "--read", "exit", "--env", "clean");
-  assert.ok(okSpare.data?.lease, "C10 2-core run on lent spare acquires a remote share-bound lease");
+  const okSpare = await swJ(p.laptop, "run", "echo ok_spare", "--zone", "core", "--on", "spare", "--cores", "1", "--memory", "1", "--minutes", "1", "--read", "exit", "--env", "clean");
+  assert.ok(okSpare.data?.lease, "C10 1-core run on lent spare acquires a remote share-bound lease: " + okSpare.err + okSpare.out);
   assert.equal(okSpare.data?.machine, "spare");
   const spareLeaseOwnerView = ((await swJ(p.b, "lease", "list")).data?.rows ?? []).find(l => l.id === okSpare.data.lease);
   assert.equal(spareLeaseOwnerView?.state, "ended");

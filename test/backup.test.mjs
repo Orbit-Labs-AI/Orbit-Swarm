@@ -575,4 +575,59 @@ describe("K3 verified backup, GC coordination, trial verification, erasure barri
     ) WITHOUT ROWID;`));
     assert.equal(hub.tables.harness.get("claude").version, "2.1.358");
   });
+
+  test("M7.2 interrupted backup cleans orphaned backup/* and copy/* pins and stale .new-* staging dirs while preserving active locks and verdict pins", async t => {
+    const { cleanupBackupStaging } = await import("../core/backup.mjs");
+    const { processLock } = await import("../core/release.mjs");
+    const dir = fs.mkdtempSync(path.join(root, "m72-cleanup-"));
+    const stateDir = path.join(dir, "state");
+    const backupsDir = path.join(stateDir, "backups");
+    fs.mkdirSync(backupsDir, { recursive: true });
+    const hub = kernel(t, path.join(stateDir, DB_NAME));
+
+    const digest = await hub.objects.put(Buffer.from("payload-for-pin-cleanup"));
+    hub.objects.activeCopies.add("backup/live-copy");
+    hub.objects.pin(digest, "backup/live-copy");
+    let released = false;
+    const releaseActiveCopy = () => {
+      if (released) return;
+      released = true;
+      hub.objects.free("backup/live-copy");
+    };
+    t.after(() => { if (!released && !hub.closing) releaseActiveCopy(); });
+
+    // Simulate leaked pins from a killed mid-backup hub plus a durable verdict pin.
+    hub.store.run("INSERT OR REPLACE INTO pin(holder,digest,until) VALUES(?,?,NULL)", "backup/2026-12-31/crashed", digest);
+    hub.store.run("INSERT OR REPLACE INTO pin(holder,digest,until) VALUES(?,?,NULL)", "copy/crashed-copy", digest);
+    hub.store.run("INSERT OR REPLACE INTO pin(holder,digest,until) VALUES(?,?,NULL)", "verdict/keep-me", digest);
+
+    // Simulate one orphaned staging dir and one actively locked staging dir.
+    const orphanStage = path.join(backupsDir, ".new-orphan");
+    const activeStage = path.join(backupsDir, ".new-active");
+    fs.mkdirSync(orphanStage, { recursive: true });
+    fs.writeFileSync(path.join(orphanStage, "partial.db"), "partial");
+    fs.mkdirSync(activeStage, { recursive: true });
+    const releaseLock = processLock(activeStage + ".lock");
+    t.after(() => { releaseLock?.(); fs.rmSync(activeStage + ".lock", { force: true }); });
+
+    const reclaimed = hub.objects.reclaimCopyPins();
+    assert.equal(reclaimed, 2, "must delete only orphaned backup/* and copy/* pins");
+    const holders = hub.store.all("SELECT holder FROM pin ORDER BY holder").map(r => r.holder);
+    assert.deepEqual(holders, ["backup/live-copy", "verdict/keep-me"]);
+
+    const removed = cleanupBackupStaging(backupsDir);
+    assert.equal(removed, 1);
+    assert.equal(fs.existsSync(orphanStage), false, "orphaned .new-* staging dir must be removed");
+    assert.equal(fs.existsSync(activeStage), true, "actively locked .new-* staging dir must be preserved");
+
+    // Releasing lock + running a clean backup removes the now-stale staging dir and leaves zero leaked backup/* pins.
+    releaseLock();
+    fs.rmSync(activeStage + ".lock", { force: true });
+    releaseActiveCopy();
+    const snap = await backup({ root: dir, stateDir, dbFile: path.join(stateDir, DB_NAME), skipBoot: true });
+    assert.ok(fs.existsSync(path.join(snap.dir, "manifest.json")));
+    assert.equal(fs.existsSync(activeStage), false);
+    const remaining = hub.store.all("SELECT holder FROM pin ORDER BY holder").map(r => r.holder);
+    assert.deepEqual(remaining, ["verdict/keep-me"]);
+  });
 });

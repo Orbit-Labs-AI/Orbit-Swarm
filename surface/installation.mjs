@@ -45,20 +45,27 @@ export function canonicalPath(p) {
   return path.join(fs.realpathSync(cur), ...tail);
 }
 
-export function registerRoot({ home, root, userHome, id, serviceMode = "off" }) {
+export function registerRoot({ home, root, userHome, id, serviceMode = "off", port }) {
   const paths = pathsFor({ home, root, userHome });
   using lock = installationLock(paths);
   const install = installation(paths);
   const roots = install.roots ??= [];
   const canon = canonicalPath(paths.root);
+  const validPort = Number.isInteger(port) && port >= 0 && port <= 65535 ? port : undefined;
   const existing = roots.find(r => canonicalPath(r.path) === canon);
-  if (existing) return existing;
+  if (existing) {
+    if (validPort !== undefined && existing.port !== validPort) {
+      existing.port = validPort;
+      writeJsonAtomic(paths.installFile, install);
+    }
+    return existing;
+  }
   requireIdle(paths, "register a new board");
   const name = path.basename(canon);
   const base = id ?? (name === "data" ? "work" : name.replace(/[^a-z0-9_-]/gi, "-") || "board");
   let chosen = base;
   for (let n = 2; roots.some(r => r.id === chosen); n++) chosen = `${base}-${n}`;
-  const record = { id: chosen, path: canon, service_mode: serviceMode };
+  const record = { id: chosen, path: canon, service_mode: serviceMode, ...(validPort !== undefined && { port: validPort }) };
   roots.push(record);
   writeJsonAtomic(paths.installFile, install);
   return record;

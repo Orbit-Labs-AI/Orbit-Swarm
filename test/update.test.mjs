@@ -1,6 +1,6 @@
 import "./home.mjs";
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -1236,4 +1236,122 @@ test("dispatchProgram update prints plain words in English and Chinese while pre
   const bunZh = await dispatchProgram(["update", "--bundle", bundleDir, "--from", mirror], { home: swarmHome, userHome: fakeHome, env: zhEnv });
   assert.equal(bunZh.json.version, "0.1.1");
   assert.match(bunZh.text, /已导出 Orbit Swarm 0\.1\.1 离线安装包/);
+});
+
+test("S140 S141 (#36888): swarm update refuses yanked releases and untrusted key_epoch with exit code 4", t => {
+  const tmp = makeTemp(t);
+  const key1 = generateKeyPair(), key2 = generateKeyPair();
+  const { mirror: yankedMirror } = buildSignedMirror(tmp, {
+    key: key1, versions: ["0.1.2"], keyEpoch: 1,
+    yanked: [{ version: "0.1.2", why: "critical bug" }]
+  });
+  const u2 = path.join(tmp, "u2");
+  fs.mkdirSync(u2, { recursive: true });
+  const { mirror: untrustedMirror } = buildSignedMirror(u2, {
+    key: key2, versions: ["0.1.3"], keyEpoch: 2
+  });
+  const swarmHome = path.join(tmp, "home");
+  fs.mkdirSync(path.join(swarmHome, "versions/0.1.0"), { recursive: true });
+  fs.mkdirSync(path.join(swarmHome, "state"), { recursive: true });
+  fs.symlinkSync("versions/0.1.0", path.join(swarmHome, "current"));
+  writeJsonAtomic(path.join(swarmHome, "state/install.json"), {
+    form: 1, key_epoch: 1, min_version: "0.1.0", yanked: [], roots: [],
+    trusted_keys: [{ epoch: 1, pubkey_b64: key1.pubkey_b64 }]
+  });
+  const env = { ...process.env, HOME: tmp, SWARM_HOME: swarmHome, SWARM_ROOT: path.join(tmp, "root"), LANG: "en_US.UTF-8", SWARM_LANG: "" };
+  const run = (...args) => spawnSync(process.execPath, [path.join(CODE, "bin/swarm"), ...args], { env, encoding: "utf8", timeout: 10000 });
+
+  // S140: yanked target version exits 4 (refusal), not 9 (defect)
+  const yPlain = run("update", "--from", yankedMirror, "--to", "0.1.2");
+  assert.equal(yPlain.status, 4);
+  assert.match(yPlain.stderr, /version 0\.1\.2 is withdrawn: critical bug/);
+  const yJson = run("update", "--from", yankedMirror, "--to", "0.1.2", "--json");
+  assert.equal(yJson.status, 4);
+  assert.deepEqual(JSON.parse(yJson.stderr), { error: "right", status: 403, say: "version 0.1.2 is withdrawn: critical bug" });
+
+  // S141: untrusted key_epoch exits 4 (refusal), not 9 (defect)
+  const ePlain = run("update", "--from", untrustedMirror);
+  assert.equal(ePlain.status, 4);
+  assert.match(ePlain.stderr, /untrusted key_epoch 2/);
+  const eJson = run("update", "--from", untrustedMirror, "--json");
+  assert.equal(eJson.status, 4);
+  const parsed = JSON.parse(eJson.stderr);
+  assert.equal(parsed.error, "right");
+  assert.equal(parsed.status, 403);
+  assert.match(parsed.say, /untrusted key_epoch 2/);
+});
+
+test("J7.5 registerRoot persists port, freeze records per-board ports, and startOtherBoards strips inherited SWARM_PORT", async t => {
+  const { startOtherBoards } = await import("../core/keep-control.mjs");
+  const tmp = makeTemp(t, "j75-port-");
+  const home = path.join(tmp, "h");
+  const b1 = path.join(tmp, "b1"), b2 = path.join(tmp, "b2"), b3 = path.join(tmp, "b3");
+  for (const d of [b1, b2, b3]) fs.mkdirSync(path.join(d, "state"), { recursive: true });
+
+  const key = generateKeyPair();
+  const { mirror } = buildSignedMirror(tmp, { key, versions: ["0.1.0", "0.1.1"] });
+  execFileSync("sh", [path.join(CODE, "install.sh"), "--from", mirror, "--version", "0.1.0", "--home", home, "--no-link", "--pubkey", key.pubkey_b64], {
+    env: { ...process.env, HOME: tmp, PATH: "/usr/bin:/bin:/opt/homebrew/bin:" + path.dirname(process.execPath) },
+    stdio: "pipe"
+  });
+
+  // registerRoot saves and updates per-board port in install.json.
+  const r1 = registerRoot({ home, root: b1, userHome: tmp, port: 18961 });
+  assert.equal(r1.port, 18961);
+  assert.equal(registerRoot({ home, root: b1, userHome: tmp, port: 18965 }).port, 18965);
+  registerRoot({ home, root: b2, userHome: tmp });
+  writeJsonAtomic(path.join(b2, "state", "keeper.json"), { pid: 999999, port: 18966 });
+
+  // updateSwarm freeze resolves port from keeper.json (b2) and install.json (b1) into update.json boards.
+  const captured = [];
+  const res = await updateSwarm({
+    home, userHome: tmp, all: true, from: mirror, to: "0.1.1",
+    isBoardRunning: async () => true,
+    backup: async ({ root }) => {
+      const dir = path.join(root, "state", "backups", "mock");
+      fs.mkdirSync(dir, { recursive: true });
+      return { ok: true, dir, manifest: { tried: { ok: true } } };
+    },
+    trial: successfulTrial,
+    quiesceBoards: async () => ({ ok: true }),
+    startBoards: async boards => { captured.push(...boards.map(b => ({ id: b.id, port: b.port }))); }
+  });
+  assert.equal(res.ok, true);
+  assert.deepEqual(
+    captured.sort((a, b) => a.id.localeCompare(b.id)),
+    [{ id: "b1", port: 18965 }, { id: "b2", port: 18966 }]
+  );
+
+  // startOtherBoards must strip inherited SWARM_PORT so each board receives only its own port (or none).
+  const outLog = path.join(tmp, "launched.ndjson");
+  const launcherDir = path.join(home, "versions", "0.1.1", "bin");
+  fs.mkdirSync(launcherDir, { recursive: true });
+  fs.writeFileSync(path.join(launcherDir, "swarm"), `#!/usr/bin/env node
+import fs from "node:fs";
+fs.appendFileSync(${JSON.stringify(outLog)}, JSON.stringify({
+  root: process.env.SWARM_ROOT,
+  port: process.env.SWARM_PORT ?? null
+}) + "\\n");
+`, { mode: 0o755 });
+
+  const prevPort = process.env.SWARM_PORT;
+  process.env.SWARM_PORT = "18965";
+  t.after(() => { if (prevPort === undefined) delete process.env.SWARM_PORT; else process.env.SWARM_PORT = prevPort; });
+
+  await startOtherBoards(
+    [{ id: "b1", path: b1, run: true, port: 18965 }, { id: "b2", path: b2, run: true }, { id: "b3", path: b3, run: true }],
+    "0.1.1", home, undefined
+  );
+  // Wait briefly for the detached probe launchers to write their env records.
+  let rows = [];
+  for (let i = 0; i < 40; i++) {
+    if (fs.existsSync(outLog)) {
+      rows = fs.readFileSync(outLog, "utf8").trim().split("\n").filter(Boolean).map(l => JSON.parse(l));
+      if (rows.length === 3) break;
+    }
+    await new Promise(r => setTimeout(r, 50));
+  }
+  assert.equal(rows.length, 3);
+  const byRoot = Object.fromEntries(rows.map(r => [path.basename(r.root), r.port]));
+  assert.deepEqual(byRoot, { b1: "18965", b2: "18966", b3: null });
 });

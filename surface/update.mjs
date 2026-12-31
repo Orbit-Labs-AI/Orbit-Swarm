@@ -9,7 +9,27 @@ import { exportBundle, installArchive, releaseSource } from "./bundle.mjs";
 import { currentVersion, failure, installation, installationLock } from "./installation.mjs";
 import { reconcileUpdate, restore, save, switchGroup, verifyPrevious } from "./switch.mjs";
 
-async function freeze(roots = [], { all, isBoardRunning = boardRunning }, schema = null) {
+const validPort = value => Number.isInteger(value) && value >= 0 && value <= 65535 ? value : undefined;
+
+async function boardPort(root, run, options) {
+  const saved = validPort(readJsonSafe(path.join(root.path, "state", "keeper.json"))?.port);
+  if (saved !== undefined) return saved;
+  if (run) {
+    try {
+      const { knock } = await import("../core/keep-control.mjs");
+      const socket = pathsFor({ home: options.home, root: root.path, userHome: options.userHome }).socket;
+      const reply = await knock("/api/server", undefined, { socket, signal: AbortSignal.timeout(1000) });
+      if (reply?.status === 200) {
+        const live = validPort(JSON.parse(reply.text)?.port);
+        if (live !== undefined) return live;
+      }
+    } catch {}
+  }
+  return validPort(root.port);
+}
+
+async function freeze(roots = [], options = {}, schema = null) {
+  const { all, isBoardRunning = boardRunning } = options;
   if (roots.length > 1 && !all) {
     const ids = roots.map(r => r.id).join(", ");
     throw failure(`multiple boards share this installation (${ids}); pass --all to update all of them together`, 2);
@@ -20,7 +40,8 @@ async function freeze(roots = [], { all, isBoardRunning = boardRunning }, schema
       throw failure(`registered board root is inaccessible: ${root.path}`);
     }
     const run = await isBoardRunning(root.path);
-    boards.push({ ...root, run: !!run, ready: null, schema_from: null, schema_to: schema, backup_path: null, crashes: [], watched_ms: 0 });
+    const port = await boardPort(root, run, options);
+    boards.push({ ...root, ...(port !== undefined && { port }), run: !!run, ready: null, schema_from: null, schema_to: schema, backup_path: null, crashes: [], watched_ms: 0 });
   }
   return boards;
 }
@@ -123,7 +144,7 @@ export async function updateSwarm({ clock = Date, ...args } = {}) {
       return { ok: true, unchanged: true, version: from, warnings };
     }
     const { version, release } = picked;
-    if (release.reversible === false) throw failure(`refusing irreversible release ${version}`);
+    if (release.reversible === false) throw failure(`refusing irreversible release ${version}`, 4);
     for (const bridge of await runningBridges?.() ?? []) {
       const result = negotiateProtocol(release.protocol ?? PROTOCOL, bridge.protocol);
       if (!result.ok) throw failure(`running bridge ${bridge.name}: ${result.error}`, result.exitCode);
@@ -161,7 +182,7 @@ export async function rollbackUpdate(options) {
     throw failure("the current version and rollback journal disagree; check the installation", 5);
   }
   if (withdrawn && !await options.confirmWithdrawn?.({ version, why: withdrawn.why })) {
-    throw failure(`rollback to withdrawn version ${version} (${withdrawn.why}) cancelled; running version stays untouched`);
+    throw failure(`rollback to withdrawn version ${version} (${withdrawn.why}) cancelled; running version stays untouched`, 4);
   }
   const dir = verifyPrevious(paths, install, version, options);
   change.boards = await freeze(install.roots, options);

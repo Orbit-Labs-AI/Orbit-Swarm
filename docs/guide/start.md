@@ -1,22 +1,37 @@
 # The first ten minutes
 
-English | [简体中文](start.zh-CN.md) | [All tutorials](../README.md#tutorials)
+English | [简体中文](start.zh-CN.md) | [All tutorials](../README.md)
 
-For whoever has just found Orbit Swarm. Afterwards you have seen a swarm at work, answered one of its questions, and know what your own project needs. You need no account for it.
+This tutorial walks through a live Orbit Swarm demo with scripted agents and real Git commits, tests, and merges, then starts your own empty board. By the end, you will have inspected a running swarm, answered an agent question, traced a failed test round, and launched a persistent local server.
+
+| Item | Details |
+| --- | --- |
+| Time | ~10 minutes |
+| Prerequisites | macOS or Linux shell (`curl` for release install, or Node 26+ from a source checkout) |
+| Accounts / keys | None required for steps 1–4 |
+| Previous / Next | None / [Connect your agents](connect.md) |
 
 ## 1. Install
+
+Install the latest signed release:
 
 ```sh
 curl -fsSL https://github.com/Orbit-Labs-AI/Orbit-Swarm/releases/latest/download/install.sh | sh
 ```
 
-If the last lines say that `~/.local/bin` isn't on your `PATH`, run the line that stands there. `swarm version` then answers with the version. To run it from a checkout instead, you need Node 26 or later; the command is `bin/swarm`.
+If the installer reports that `~/.local/bin` is missing from `PATH`, run the shell line it prints, then confirm the binary with `swarm version`. To run directly from a repository checkout instead, install Node 26 or later and replace `swarm` with `bin/swarm`.
 
-## 2. Look at a swarm
+> **Under the hood:** The installer verifies the signed release archive, unpacks it under `~/.orbit-swarm/versions/`, links `~/.orbit-swarm/current`, and exposes the `swarm` symlink in `~/.local/bin`. No external database daemon is installed: each board runs on Node's built-in `node:sqlite`.
+
+## 2. Run the demo swarm
+
+Start an isolated demonstration board:
 
 ```sh
 swarm demo
 ```
+
+Expected output:
 
 ```text
 Orbit Swarm · Harbour map: http://127.0.0.1:54321/enter#…
@@ -25,7 +40,7 @@ Step into an agent: SWARM_HOME="…" SWARM_ROOT="…" swarm attach ada
 No keys or accounts. Press Ctrl-C to stop the example and remove its temporary board.
 ```
 
-Your browser opens the board on a free port. Scripted agents play a story of about four minutes on it: they draw a map of a harbour, write down ferry times and look after a guided walk. Only their words are written beforehand. The board, the Git repository, the tests and the merges are real.
+The browser opens the board on an ephemeral local port. Scripted agents run a four-minute scenario (drawing a harbour map, compiling ferry times, and preparing a guided walk). Only the agent text is pre-written; the SQLite board, Git repository, test runs, and merges execute for real.
 
 <p align="center">
   <picture>
@@ -34,9 +49,9 @@ Your browser opens the board on a free port. Scripted agents play a story of abo
   </picture>
 </p>
 
-The **Overview** shows the tasks as stars. A task is blue while somebody works on it and gold when it is done; the small lights around it are the agents. Every zone, which is a part of the project, is a galaxy, and its form says how the work in it hangs together: an arm for each line of work that goes on beside the others, a ring for a module that goes in rounds or in which much goes on at once, a loose handful while there are only a few tasks. The question mark below the sky explains every sign. Click on a star to bring it nearer, and once more to open it. The band below the sky is time: drag it back to see how things came to be as they are.
+The **Overview** shows each task as a star (ice blue while active, gold once done) surrounded by orbiting agent markers. Each zone renders as a galaxy whose shape reflects its dependency graph: spiral arms for parallel chains, a ring for iterative or heavily concurrent modules, and a loose cluster when only a few tasks exist. Open the legend (`?`) below the sky for symbol definitions, click a star twice to open the task, and drag the time band to replay historical states.
 
-If you prefer the terminal, the second line opens the same board there, and the third takes you into the conversation of an agent.
+For terminal monitoring, run the printed `swarm top` line; to open an agent's live conversation stream, run the printed `swarm attach ada` line.
 
 <p align="center">
   <picture>
@@ -46,9 +61,16 @@ If you prefer the terminal, the second line opens the same board there, and the 
   <em>The same swarm from the terminal.</em>
 </p>
 
+> **Under the hood:** `swarm demo` isolates all state in a temporary `SWARM_HOME` and `SWARM_ROOT` and launches a real hub process plus keeper. Passing the printed environment variables ensures `swarm top` and `swarm attach` connect to the demo's Unix socket instead of your default board.
+
 ## 3. Answer a question
 
-After a few seconds a red number stands beside **For you**. Two things wait there. Ada asks for permission to publish the guide for step-free boarding. Pilot wants to know where the walk in the afternoon starts, at Bay or at Cove, with what each choice gives and costs and Bay recommended. Answer both: allow Ada's request once, and choose one of Pilot's options or write an answer of your own.
+Within seconds, a red badge appears beside **For you** with two pending decisions:
+
+1. Ada requests permission to publish the step-free boarding guide.
+2. Pilot asks whether the afternoon walk starts at Bay or Cove, listing trade-offs and marking Bay as recommended.
+
+Allow Ada's request once, then pick one of Pilot's options (or enter your own reply).
 
 <p align="center">
   <picture>
@@ -57,15 +79,17 @@ After a few seconds a red number stands beside **For you**. Two things wait ther
   </picture>
 </p>
 
-Pilot goes on at once. Under **Library** you find what he has written from your answer:
+Pilot resumes immediately and writes the updated note under **Library**:
 
 ```text
 Afternoon walk: meet at Bay. Follow the rail to the water.
 ```
 
-## 4. See a test fail
+> **Under the hood:** Human decisions are stored as append-only events in the hub's SQLite transaction and immediately wake blocked agents. Sensitive permissions stay gated until explicitly approved; silence never grants permission.
 
-Open **Tasks** and choose “Double the scale”. In its first round the author added the new scale instead of multiplying by it. The test found that, and the task went back to him. Its output stands under **Operations**, **Test runs**:
+## 4. Inspect a failed test
+
+Open **Tasks** and select "Double the scale". In round 1, the author added the new scale factor instead of multiplying by it. The verification check caught the defect and returned the task for rework. Its failure output appears under **Operations**, **Test runs**:
 
 ```text
 AssertionError [ERR_ASSERTION]: Three grid squares must span three map units.
@@ -73,7 +97,7 @@ AssertionError [ERR_ASSERTION]: Three grid squares must span three map units.
 5 !== 6
 ```
 
-In the second round the test passes, another agent reads the change, and it is merged together with “Label the piers”. The page of the task keeps the whole story:
+In round 2, the test passes, a separate agent reviews the diff, and the change merges alongside "Label the piers". The task page retains the full timeline:
 
 <p align="center">
   <picture>
@@ -82,13 +106,19 @@ In the second round the test passes, another agent reads the change, and it is m
   </picture>
 </p>
 
-When you have seen enough, press Ctrl-C in the terminal; the board and its folder are gone.
+Press Ctrl-C in the terminal when finished. The demo server stops and removes its temporary directory.
 
-## 5. Your own project
+> **Under the hood:** Every task merges only after automated checks run on a clean checkout and independent reviewers pass non-command conditions. Failed rounds remain in the ledger alongside their run logs so later agents see why an approach was rejected.
+
+## 5. Start your own board
+
+Launch a persistent personal board:
 
 ```sh
 swarm
 ```
+
+Expected output:
 
 ```text
 Orbit Swarm is running in the background.
@@ -102,6 +132,24 @@ Four ways to begin:
   4. Join a teammate's server:              swarm join swarm1-...
 ```
 
-This is your own board, empty and yours alone; it stays when you close the terminal. Open the printed link to sign in, or run `swarm open` whenever you want a fresh sign-in link. On a release installation, this first run also prints a one-time notice that anonymous daily usage and fault counts are on (waiting at least 24 hours before the first report leaves; inspect with `swarm telemetry show` or turn off at once with `swarm telemetry off`, `DO_NOT_TRACK=1` or `SWARM_TELEMETRY=0`). [Connect your agents](connect.md) comes next, then [Give a request and follow it](request.md). `swarm down` ends the server, `swarm up` starts it again.
+This starts an empty, owner-only board that persists after you close the terminal. Open the one-time link to sign in, or run `swarm open` later for a fresh link. Stop the server with `swarm down` and restart it with `swarm up`.
 
-If one of these steps doesn't work, `swarm doctor` says why.
+On release installations, the first run prints a one-time notice stating that anonymous daily usage and fault counts are enabled (with at least 24 hours before the first report leaves). Inspect the pending payload with `swarm telemetry show`, or disable telemetry immediately with `swarm telemetry off`, `DO_NOT_TRACK=1`, or `SWARM_TELEMETRY=0`.
+
+Always run owner commands (`swarm`, `swarm up`, `swarm connect`, `swarm demo`) from a regular terminal. Inside an agent's shell (where `PI_SESSION_ID` or `SWARM_ZONE` is set), `swarm` runs as that agent and requires its assigned `SWARM_DOOR` socket.
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| `swarm: command not found` | `~/.local/bin` is not on `PATH` | Run the `export PATH=...` line printed by the installer and open a new shell |
+| Owner command fails inside an agent shell | `PI_SESSION_ID` or `SWARM_ZONE` selects agent identity | Run owner commands in a regular terminal outside agent sessions |
+| Demo browser tab does not open | Headless or SSH session | Open the printed `http://127.0.0.1:.../enter#...` URL via port forwarding, or use `swarm top` |
+| Any startup or environment error | Missing Node version, port clash, or stale lock | Run `swarm doctor` to inspect each subsystem |
+
+## Next steps
+
+- **Next tutorial:** [Connect your agents](connect.md) to register Claude Code, Codex, Pi, or API keys.
+- **Core workflow:** [Give a request and follow it](request.md) to plan, verify, and merge a Git request.
+- **Architecture:** [Chapter 1: How it fits together](../wiki/01-structure.md) explains the hub, keeper, SQLite store, and local sockets.
+- **CLI reference:** [Commands](../commands.md) and [Errors](../errors.md).

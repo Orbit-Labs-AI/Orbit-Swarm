@@ -11,6 +11,7 @@ import { check, keeper, record, routed, safeMessage, second } from "../../core/g
 import { compile } from "../../core/rule.mjs";
 import { firstOf } from "../../core/text.mjs";
 import { leads, chief, machineOf } from "../../core/hub.mjs";
+import { duration } from "../../core/value.mjs";
 import { span } from "../type.mjs";
 import { checkCircle, quiet } from "./care.mjs";
 import { external } from "./facts.mjs";
@@ -74,8 +75,8 @@ function timing(type, input, at) {
     catch (error) { fail("content", "--" + option + ": " + error.message, { option }); }
   }
   const time = input.at ?? p.at;
-  const relative = typeof time === "string" && Number.isFinite(span(time));
-  const start = relative ? at + span(time) : time;
+  const offset = typeof time === "string" ? (Number.isFinite(span(time)) ? span(time) : duration(time)) : NaN;
+  const start = Number.isSafeInteger(offset) ? at + offset : time;
   const next = type.take("at", start, at);
   const raw = input.due ?? p.due;
   const absolute = typeof raw === "number" || typeof raw === "string" && /^\d{4}-/.test(raw);

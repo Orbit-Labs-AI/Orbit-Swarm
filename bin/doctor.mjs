@@ -520,13 +520,22 @@ export async function diagnose(paths, { agent, fix, port, containmentAvailable, 
       return entry.at ? answer(entry.ok ? "ok" : "look", entry.ok ? "public entrance checked" : "public entrance not verified") :
         answer("ok", "no public entrance configured");
     },
-    inspectHarnesses: async () => ({ harnesses: (await harnesses).map(row => ({
-      id: row.id, version: row.version, found: row.state !== "gone", signedIn: row.state !== "bad"
-    })) }),
-    checkAccounts: async () => answer("ok", (await harnesses).filter(row => row.state !== "gone" && row.state !== "bad").reduce((n, row) => n + row.accounts, 0) + " configured accounts"),
+    inspectHarnesses: async () => ({ harnesses: doctorHarnesses(await harnesses) }),
+    checkAccounts: async () => answer("ok", doctorHarnesses(await harnesses).filter(row => row.signedIn).reduce((n, row) => n + row.accounts, 0) + " configured accounts"),
     checkWork: async () => summary((await active.read("troubles", { limit: 50 })).rows.length, "open troubles"),
     makeBackup: current?.mode === "normal" && (async () => { await active.do("server.backup"); return { ok: true }; })
   });
+}
+
+export function doctorHarnesses(rows = []) {
+  return rows
+    .filter(row => row && row.id !== "play")
+    .map(row => {
+      const found = row.state !== "gone";
+      const accounts = Number(row.accounts) || 0;
+      const signedIn = found && row.state !== "bad" && row.why !== "not signed in" && accounts > 0;
+      return { id: row.id, version: row.version ?? null, found, signedIn, accounts };
+    });
 }
 
 const stripInternal = say => String(say ?? "").replace(/(^|;\s*)install\.[a-z]+:\s*/gi, "$1");

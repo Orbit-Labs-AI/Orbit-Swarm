@@ -135,7 +135,7 @@ export async function up({ explicit = false } = {}) {
   if (explicit) fs.rmSync(STOPPED, { force: true });
   const result = await startKeeper();
   if (explicit && fs.existsSync(path.join(SWARM_HOME, "state", "install.json"))) {
-    registerRoot({ home: SWARM_HOME, root: ROOT });
+    registerRoot({ home: SWARM_HOME, root: ROOT, port: PORT });
   }
   return result;
 }
@@ -216,7 +216,7 @@ export async function keep({ silence = 25000, pause = 1000, grace = 1200, downGr
   const boot = resolveBootId({ prevBoot: old.boot, prevUptimeSec: old.uptimeSec, currentUptimeSec: os.uptime(), pid: process.pid });
   const same = old.boot === boot && old.version === pkg.version;
   const state = {
-    form: 1, pid: process.pid, root: rootPath, lock,
+    form: 1, pid: process.pid, root: rootPath, lock, port: PORT,
     hub: null, ready: false, boot, mode: modeOf(),
     board: old.board ?? null, seq: old.seq ?? 0, life: old.life ?? 1,
     falls: same ? old.falls ?? [] : [], skip: same ? old.skip ?? [] : [], version: pkg.version,

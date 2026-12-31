@@ -4,7 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { dispatch } from "../modules/dispatch.mjs";
 import { local } from "../core/rights.mjs";
-import { addTask } from "../modules/task.mjs";
+import { addTask, briefing } from "../modules/task.mjs";
 import { openZone } from "../modules/zone.mjs";
 import { format } from "../core/answer.mjs";
 import { titleOfOrder } from "../modules/human/order.mjs";
@@ -349,4 +349,74 @@ test("#36633 task show reports request as read by its planner even after plan lo
   const zhText = hub.reads.get("task").words(after, "zh");
   assert.match(zhText, /core-plan-1 已读/);
   assert.doesNotMatch(zhText, /未读/);
+});
+
+test("S5-07 (#36868) order --request and point set on a done request without a live planner dispatch a new planner with review context", async t => {
+  const hub = kernel(t);
+  hub.after = () => {};
+  await testOffers(hub);
+  hub.setTo("dispatch", true);
+  openZone(hub, "tally", { title: "Tally" }, "user");
+
+  // 1. Place order -> dispatch starts planner 1 -> load plan -> finish children -> request done -> close planner 1
+  const ord = await give(hub, "1. Add percent helper\n2. Document helper", { zone: "tally" });
+  const reqId = ord.id;
+  dispatch(hub);
+  const planner1 = hub.tables.task.get(reqId).owner;
+  assert.ok(planner1, "initial planner dispatched");
+  const book1 = "# Tally\n## tally: Tally\n### pct: Add percent\ncovers: 1\ndone: ok\n### doc: Doc helper\ncovers: 2\ndone: ok";
+  await hub.do("plan.load", { args: { request: reqId, book: { name: "plan.md", text: book1 } } }, local);
+  hub.modules.task.move(hub, "pct", "done", "user");
+  hub.modules.task.move(hub, "doc", "done", "user");
+  assert.equal(hub.tables.task.get(reqId).state, "done");
+  const rev1 = hub.tables.notice.first("WHERE type='finished' AND state='open' AND source=?", "task/" + reqId);
+  assert.ok(rev1, "finished review notice opens");
+  hub.modules.session.close(hub, planner1, "finished planning");
+
+  // 2. Follow-up order --request on done request -> reopens to doing with needsPlan & dispatches planner 2
+  const follow = await give(hub, "Add a --version flag", { request: reqId });
+  assert.equal(follow.to, "plan");
+  assert.equal(hub.tables.task.get(reqId).state, "doing");
+  assert.equal(hub.tables.task.get(reqId).owner, null);
+  assert.equal(hub.tables.task.get(reqId).spec.needsPlan, true);
+  assert.equal(hub.tables.notice.get(rev1.id).state, "gone");
+
+  dispatch(hub);
+  const planner2 = hub.tables.task.get(reqId).owner;
+  assert.ok(planner2 && planner2 !== planner1, "follow-up order dispatches a fresh planner");
+  const p2Brief = briefing(hub, [hub.tables.task.get(reqId)], hub.tables.session.get(planner2));
+  assert.match(p2Brief, /Add a --version flag/);
+  assert.match(p2Brief, /3\. Add a --version flag \[new\]/);
+
+  // Reload plan covering point 3 -> clears needsPlan, delivers task, completes request again -> close planner 2
+  const book2 = book1 + "\n### ver: Version flag\ncovers: 3\ndone: ok";
+  await hub.do("plan.load", { args: { request: reqId, base: 1, book: { name: "plan2.md", text: book2 } } }, local);
+  assert.equal(hub.tables.task.get(reqId).spec.needsPlan, undefined);
+  assert.equal(hub.tables.task.get("ver").state, "ready");
+  hub.modules.task.move(hub, "ver", "done", "user");
+  assert.equal(hub.tables.task.get(reqId).state, "done");
+  hub.modules.session.close(hub, planner2, "finished replan");
+
+  // 3. point set on done request without a live planner -> reopens with needsPlan & planNotes, dispatches planner 3
+  await hub.do("point.set", { args: { request: reqId, n: "2", words: "Document helper with CLI examples", base: 1 } }, local);
+  const afterSet = hub.tables.task.get(reqId);
+  assert.equal(afterSet.state, "doing");
+  assert.equal(afterSet.owner, null);
+  assert.equal(afterSet.spec.needsPlan, true);
+  assert.ok(afterSet.spec.planNotes?.some(n => n.includes("Finished tasks") && n.includes("2@2")));
+
+  dispatch(hub);
+  const planner3 = hub.tables.task.get(reqId).owner;
+  assert.ok(planner3 && planner3 !== planner1 && planner3 !== planner2, "point set dispatches a fresh planner");
+  const p3Brief = briefing(hub, [hub.tables.task.get(reqId)], hub.tables.session.get(planner3));
+  assert.match(p3Brief, /Needs planner review:/);
+  assert.match(p3Brief, /Finished tasks .* covered the earlier wording; review them against 2@2/);
+
+  // Reload plan covering 2@2 -> clears needsPlan & planNotes and returns request to done
+  const book3 = book2.replace("covers: 2", "covers: 2@2");
+  await hub.do("plan.load", { args: { request: reqId, base: 2, book: { name: "plan3.md", text: book3 } } }, local);
+  const finalReq = hub.tables.task.get(reqId);
+  assert.equal(finalReq.state, "done");
+  assert.equal(finalReq.spec.needsPlan, undefined);
+  assert.equal(finalReq.spec.planNotes, undefined);
 });

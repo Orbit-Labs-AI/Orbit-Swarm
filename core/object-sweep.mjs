@@ -174,6 +174,7 @@ export async function sweep(objects, { cacheRoom, verify = false } = {}) {
   const now = hub.now(), refs = references(hub);
   objects.flushUsed();
   store.run("DELETE FROM pin WHERE until<=?", now);
+  objects.reclaimCopyPins();
   let surplus = store.value("SELECT coalesce(sum(bytes),0) FROM object WHERE kept=0 AND form=2") - cacheRoom;
   const unpinned = `NOT EXISTS (SELECT 1 FROM pin WHERE digest=o.digest)
     AND NOT EXISTS (SELECT 1 FROM part WHERE digest=o.digest)`;

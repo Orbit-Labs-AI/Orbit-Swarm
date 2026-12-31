@@ -7,7 +7,7 @@ import { playground } from "../surface/harbour.mjs";
 import { words } from "../surface/story.en.mjs";
 
 test("S19 missing Git names the failing step and removes the private board", async () => {
-  await assert.rejects(startDemo({ check: true, open: false, env: { PATH: "" } }), error => {
+  await assert.rejects(startDemo({ check: true, open: false, env: { PATH: "" }, probeWall: async () => ({ ok: true }) }), error => {
     assert.match(error.message, /repository.*git/i);
     assert.ok(error.dir && !existsSync(error.dir));
     return true;

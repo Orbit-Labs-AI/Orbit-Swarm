@@ -233,7 +233,7 @@ export function fileKeyStore(file = path.join(STATE, "keys.json")) {
     if (!fs.existsSync(file)) return {};
     const stat = fs.statSync(file);
     if ((stat.mode & 0o077) !== 0) {
-      throw new Error("key file permissions are too open; expected mode 0600");
+      throw problemOf("state", "key file permissions are too open; expected mode 0600", { next: "swarm doctor --install --fix" });
     }
     return JSON.parse(fs.readFileSync(file, "utf8"));
   }
@@ -267,7 +267,7 @@ export function fileKeyStore(file = path.join(STATE, "keys.json")) {
 export function defaultBackend(store = "keychain", options = {}) {
   const dir = resolveStateDir(options);
   if (store === "file") return fileKeyStore(options.keysFile ?? path.join(dir, "keys.json"));
-  if (store !== "keychain") throw new Error("unknown key store: " + store + " (expected keychain or file)");
+  if (store !== "keychain") throw problemOf("usage", "unknown key store: {store} (expected keychain or file)", { store });
   const platform = options.platform ?? process.platform;
   if (platform === "darwin") return macosKeychain(options.run);
   if (platform === "linux") return linuxSecretService(options.run);
@@ -300,9 +300,10 @@ export function jsonMetaStore(file = path.join(STATE, "keys-meta.json")) {
 }
 
 export function normalizeBaseUrl(rawUrl) {
-  const parsed = new URL(rawUrl);
+  let parsed;
+  try { parsed = new URL(rawUrl); } catch { throw problemOf("usage", "provider URL must use http or https"); }
   if (!["http:", "https:"].includes(parsed.protocol)) {
-    throw new Error("provider URL must use http or https");
+    throw problemOf("usage", "provider URL must use http or https");
   }
   return parsed.toString().replace(/\/+$/, "");
 }

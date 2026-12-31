@@ -12,8 +12,9 @@ import { stopGroup } from "./keep-control.mjs";
 import { broken, HEX64, inspectSnapshotDb, sha256FileHex, syncPath, writeAtomic } from "./snapshot.mjs";
 import { emptyDigest, formatErasureJournal, parseErasureJournal, readErasureJournal } from "./erasure.mjs";
 import { retainedObjects, trial } from "./trial.mjs";
+import { lockStatus } from "./doctor.mjs";
 import { DB, ROOT, STATE } from "./paths.mjs";
-import { readJsonSafe, sha256, writeJsonAtomic } from "./release.mjs";
+import { processLock, readJsonSafe, sha256, writeJsonAtomic } from "./release.mjs";
 
 export { trial, resolveProgramLaunch } from "./trial.mjs";
 export { inspectSnapshotDb, sha256FileHex } from "./snapshot.mjs";
@@ -21,7 +22,50 @@ export { applyErasuresToCopy, formatErasureJournal, readErasureJournal } from ".
 export { createBackupKeyStore, decryptBuffer, encryptBuffer, formatRecoveryKey, parseRecoveryKey, witnessKey, keyIdHex } from "./backup-crypto.mjs";
 
 const active = new Map();
+const activeStages = new Set();
 const random = () => randomBytes(6).toString("hex");
+
+function lockStage(stage) {
+  const lockFile = stage + ".lock";
+  const release = processLock(lockFile);
+  activeStages.add(path.resolve(stage));
+  return () => {
+    activeStages.delete(path.resolve(stage));
+    try { release?.(); } catch {}
+    fs.rmSync(lockFile, { force: true });
+    fs.rmSync(lockFile + "-journal", { force: true });
+  };
+}
+
+export function cleanupBackupStaging(folder) {
+  if (!folder || !fs.existsSync(folder)) return 0;
+  let list;
+  try { list = fs.readdirSync(folder, { withFileTypes: true }); }
+  catch (error) { if (error.code === "ENOENT" || error.code === "ENOTDIR") return 0; throw error; }
+  let removed = 0;
+  for (const item of list) {
+    if (!item.name.startsWith(".new-")) continue;
+    const full = path.join(folder, item.name);
+    if (item.isDirectory()) {
+      if (activeStages.has(path.resolve(full))) continue;
+      const lockFile = full + ".lock";
+      if (fs.existsSync(lockFile) && lockStatus(lockFile) === "held") continue;
+      fs.rmSync(full, { recursive: true, force: true });
+      fs.rmSync(lockFile, { force: true });
+      fs.rmSync(lockFile + "-journal", { force: true });
+      removed++;
+    } else if (item.isFile() && item.name.endsWith(".lock")) {
+      const stageDir = full.slice(0, -5);
+      if (activeStages.has(path.resolve(stageDir))) continue;
+      if (lockStatus(full) === "held") continue;
+      if (!fs.existsSync(stageDir)) {
+        fs.rmSync(full, { force: true });
+        fs.rmSync(full + "-journal", { force: true });
+      }
+    }
+  }
+  return removed;
+}
 
 function serializeFor(stateDir, task) {
   const key = path.resolve(stateDir);
@@ -222,7 +266,9 @@ async function secondCopy({ backupTo, backupEncrypt, requireMount, backupKeep, k
   if (key === undefined) key = keyStore.getKey()?.key;
   if (!key) throw broken("backup encryption key unavailable; run swarm server backup-key show");
   const { manifest, dir, name } = local;
+  cleanupBackupStaging(backupTo);
   const stage = fs.mkdtempSync(path.join(backupTo, ".new-"));
+  const unlockStage = lockStage(stage);
   const keyId = keyIdHex(key);
   try {
     let reusedObjects = 0, verifiedReadBack = 0;
@@ -245,6 +291,7 @@ async function secondCopy({ backupTo, backupEncrypt, requireMount, backupKeep, k
     return { ok: true, dir: remote, keyId, encrypted: true, verifiedReadBack: verifiedReadBack + 1, reusedObjects };
   } finally {
     fs.rmSync(stage, { recursive: true, force: true });
+    unlockStage();
   }
 }
 
@@ -330,6 +377,9 @@ export async function backup({ why = "hand", hub, root = ROOT, stateDir = path.j
   return serializeFor(stateDir, async () => {
     const folder = path.join(stateDir, "backups");
     fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+    cleanupBackupStaging(folder);
+    const live = hub && hub.store.file !== ":memory:";
+    if (live) hub.objects?.reclaimCopyPins?.();
     const suffix = callKey ? sha256(String(callKey)).slice(0, 32) : random();
     const scheduled = why === "night" && /^backup-(\d{4}-\d\d-\d\d)$/.exec(callKey)?.[1];
     if (callKey) {
@@ -342,7 +392,7 @@ export async function backup({ why = "hand", hub, root = ROOT, stateDir = path.j
     const name = why === "night" && (scheduled || !callKey) && !fs.existsSync(path.join(folder, date))
       ? date : `${stamp}-${why}-${suffix}`;
     const stage = fs.mkdtempSync(path.join(folder, ".new-"));
-    const live = hub && hub.store.file !== ":memory:";
+    const unlockStage = lockStage(stage);
     let snapshot;
     try {
       if (live) snapshot = await copy(hub, stage, { signal, holder: "backup/" + name });
@@ -358,6 +408,7 @@ export async function backup({ why = "hand", hub, root = ROOT, stateDir = path.j
     } finally {
       snapshot?.release();
       fs.rmSync(stage, { recursive: true, force: true });
+      unlockStage();
     }
   });
 }

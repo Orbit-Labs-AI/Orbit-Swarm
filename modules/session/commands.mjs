@@ -91,7 +91,7 @@ function start(hub, args, caller) {
   }
   if (s.end && hub.modules.dispatch?.sendAgent) {
     const terms = hub.modules.resource.agentTerms(s, { slot });
-    hub.modules.dispatch.sendAgent(hub, s, { ...terms, what: slot, zone: s.zone, task: work?.id, epoch: epoch ?? [1, 1] }, work ? [work.id] : []);
+    hub.modules.dispatch.sendAgent(hub, s, { ...terms, what: slot, zone: s.zone, task: epoch ? work.id : undefined, epoch: epoch ?? [1, 1] }, work ? [work.id] : []);
   }
   return started(s);
 }
@@ -322,10 +322,20 @@ export const controls = {
         if (!s.ended) fail("state", name + " is open");
         if (s.after || s.origin !== "hub") fail("state", "this conversation cannot be reopened");
         if ((s.boundary || null) !== boundaryOf(hub, s.zone)) fail("clash", "cannot reopen a conversation after an isolation change");
-        if (s.zone) hub.modules.post.checkZoneCapacity(hub, s.zone, { caller });
+        if (s.zone) {
+          const z = hub.tables.zone.get(s.zone);
+          if (z && (z.state !== "open" || z.kind === "vault")) fail("state", `${s.zone} is not an open zone`);
+          hub.modules.post.checkZoneCapacity(hub, s.zone, { caller });
+        }
+        const chiefRole = hub.modules.post.chiefRoleOf(hub, s.role);
+        const postZone = chiefRole === "lead" ? "" : s.zone ?? "";
+        if (chiefRole && hub.tables.post.first("WHERE zone=? AND chiefRole IN ('lead','coord') AND state='held' AND session!=?", postZone, name))
+          fail("clash", `${postZone || "the board"} already has an active ${chiefRole}`);
         reopen(hub, name);
         hub.tables.session.set(name, { ended: null });
-        return hub.modules.session.go(hub, name, text);
+        const shift = hub.modules.session.go(hub, name, text);
+        hub.modules.post.resumed(hub, { ref: "session/" + name, by: caller?.name ?? "hub" });
+        return shift;
       });
     } },
   "agent.allow": { at: atSession, eg: ["swarm agent allow ben --ask 7:1"], right: "own", say: "allow the exact operation displayed", about: { ask: "Permission request ID (for example 7:1)", for: "How long to allow: once, session, or zone" }, args: "<name:agent> --ask! --for=once",
@@ -366,7 +376,7 @@ export const controls = {
     run: (hub, { id }, who) => harness.drop(hub, id, who) },
   "harness.set": { at: "here", eg: ["swarm harness set pi --most 2"], right: "own", say: "set the use and limits of a harness", about: { use: "Enable or disable this harness (yes or no)", dir: "Configuration folder for this harness account (or 'default' to clear)", most: "Maximum concurrent sessions for this harness", home: "Allow reading the user's home configuration (yes or no)" }, args: "<id> --use --path --dir --most:int --trust --home",
     run: (hub, args, who) => harness.settings(hub, args.id, args, who) },
-  "harness.try": { at: "here", eg: ["swarm harness try pi"], about: { kit: "Include the session kit during the trial", spend: "Authorize the model calls of this trial" }, right: "own", waits: true, far: true, say: "check startup or authorize a model trial with --spend",
+  "harness.try": { at: "here", eg: ["swarm harness try pi", "swarm harness try codex --model gpt-5.6-luna --spend"], about: { kit: "Include the session kit during the trial", spend: "Authorize the model calls of this trial" }, right: "own", waits: true, far: true, say: "check startup or run the 7-step model trial with --model and --spend",
     args: "<id> --model --kit? --spend?",
     words(r, lang) {
       const zh = lang === "zh";

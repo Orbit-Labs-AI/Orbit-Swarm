@@ -128,7 +128,17 @@ export function revise(hub, t, sheet, by) {
   for (let id = t.parent; id;) {
     const parent = hub.tables.task.get(id);
     if (!parent || parent.state === "held" || parent.state === "dropped") break;
-    if (parent.state === "done") move(hub, id, "doing", by, { round: (parent.round ?? 1) + 1, tries: 0 });
+    if (["done", "landing", "verify"].includes(parent.state)) {
+      if (parent.spec?.proof) hub.modules.check.stopProof(hub, parent.spec.proof, "child task sheet changed");
+      const parentSpec = { ...parent.spec, proof: undefined, selected: undefined };
+      const freshParent = parent.state === "done" || parent.spec?.closed === parent.round;
+      move(hub, id, "doing", by, {
+        spec: parentSpec,
+        round: (parent.round ?? 1) + Number(freshParent),
+        tries: freshParent ? 0 : parent.tries,
+        met: null, score: null, verifier: null, given: {}
+      });
+    }
     id = parent.parent;
   }
   const fresh = t.state === "done" || t.spec.closed === t.round;

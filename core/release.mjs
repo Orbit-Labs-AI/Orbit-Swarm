@@ -7,6 +7,8 @@ import { sha256FileHex as sha256File, syncPath, writeAtomic } from "./snapshot.m
 import { releaseFiles } from "./tar.mjs";
 
 const cmpBytes = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const refusal = (message, exitCode = 4, error = "right", status = 403) =>
+  Object.assign(new Error(message), { error, status, exitCode, say: message, toJSON: () => ({ error, status, say: message }) });
 const ED25519_SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 const MAX_INDEX_AGE_MS = 180 * 24 * 3600_000;
 
@@ -211,31 +213,31 @@ export function verifyManifestTree(dir, {
 } = {}) {
   function read(name) {
     const file = path.join(dir, name);
-    if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) throw new Error("missing or invalid " + name);
+    if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) throw refusal("missing or invalid " + name);
     return fs.readFileSync(file);
   }
   const raw = read("MANIFEST"), sig = read("MANIFEST.sig");
   const parsed = parseManifest(raw.toString("utf8"));
   const { key_epoch: epoch, version, target, files } = parsed;
-  if (epoch < minKeyEpoch) throw new Error(`MANIFEST key_epoch ${epoch} is below trusted floor ${minKeyEpoch}`);
+  if (epoch < minKeyEpoch) throw refusal(`MANIFEST key_epoch ${epoch} is below trusted floor ${minKeyEpoch}`);
   const candidates = keysForEpoch(trustedKeys, epoch);
-  if (!candidates.length) throw new Error(`no trusted key for MANIFEST key_epoch ${epoch}; obtain a trusted intermediate release`);
-  if (!candidates.some(k => verifyBytes(raw, sig, k.pubkey_b64))) throw new Error("invalid MANIFEST.sig signature");
-  if (expectedVersion && version !== expectedVersion) throw new Error(`MANIFEST version ${version} does not match expected ${expectedVersion}`);
-  if (expectedTarget && target !== expectedTarget) throw new Error(`MANIFEST target ${target} does not match expected ${expectedTarget}`);
+  if (!candidates.length) throw refusal(`no trusted key for MANIFEST key_epoch ${epoch}; obtain a trusted intermediate release`);
+  if (!candidates.some(k => verifyBytes(raw, sig, k.pubkey_b64))) throw refusal("invalid MANIFEST.sig signature");
+  if (expectedVersion && version !== expectedVersion) throw refusal(`MANIFEST version ${version} does not match expected ${expectedVersion}`);
+  if (expectedTarget && target !== expectedTarget) throw refusal(`MANIFEST target ${target} does not match expected ${expectedTarget}`);
   const missing = new Map(files), parents = new Set();
   for (const name of files.keys()) {
     for (let i = name.indexOf("/"); i > 0; i = name.indexOf("/", i + 1)) parents.add(name.slice(0, i));
   }
   for (const { name, file, mode, size } of releaseFiles(dir, metadata, parents)) {
     const entry = missing.get(name);
-    if (!entry) throw new Error(`extra untracked file not in MANIFEST: ${name}`);
-    if (modeOf(mode) !== entry.mode) throw new Error(`mode mismatch for ${name}: got ${modeOf(mode)}, expected ${entry.mode}`);
-    if (size !== entry.size) throw new Error(`size mismatch for ${name}: got ${size}, expected ${entry.size}`);
-    if (sha256File(file) !== entry.sha256) throw new Error(`SHA-256 mismatch for ${name}`);
+    if (!entry) throw refusal(`extra untracked file not in MANIFEST: ${name}`);
+    if (modeOf(mode) !== entry.mode) throw refusal(`mode mismatch for ${name}: got ${modeOf(mode)}, expected ${entry.mode}`);
+    if (size !== entry.size) throw refusal(`size mismatch for ${name}: got ${size}, expected ${entry.size}`);
+    if (sha256File(file) !== entry.sha256) throw refusal(`SHA-256 mismatch for ${name}`);
     missing.delete(name);
   }
-  if (missing.size) throw new Error(`missing file listed in MANIFEST: ${missing.keys().next().value}`);
+  if (missing.size) throw refusal(`missing file listed in MANIFEST: ${missing.keys().next().value}`);
   return parsed;
 }
 
@@ -267,26 +269,26 @@ export function effectiveTrustedKeys(trust, embeddedKeys = DEFAULT_TRUSTED_KEYS,
 export function verifyIndex(raw, signature, trust = {}, { embeddedKeys, now = Date.now() } = {}) {
   let index;
   try { index = JSON.parse(raw.toString("utf8")); }
-  catch (error) { throw new Error(`invalid releases.json: ${error.message}`); }
+  catch (error) { throw refusal(`invalid releases.json: ${error.message}`); }
   const { key_epoch: epoch, published_at: published, min_version: floor } = index;
-  if (index.form !== 1) throw new Error(`unsupported releases.json form: ${index.form}`);
-  if (!Number.isInteger(epoch) || epoch < 1) throw new Error("invalid key_epoch in releases.json");
+  if (index.form !== 1) throw refusal(`unsupported releases.json form: ${index.form}`);
+  if (!Number.isInteger(epoch) || epoch < 1) throw refusal("invalid key_epoch in releases.json");
   const at = Date.parse(published), prior = Date.parse(trust.published_at);
-  if (!Number.isFinite(at)) throw new Error("invalid published_at in releases.json");
+  if (!Number.isFinite(at)) throw refusal("invalid published_at in releases.json");
   parseSemver(floor);
   const trustedKeys = effectiveTrustedKeys(trust, embeddedKeys, now);
   const candidates = keysForEpoch(trustedKeys, epoch);
-  if (!candidates.length) throw new Error(`release index uses untrusted key_epoch ${epoch}; obtain a trusted intermediate release separately`);
-  if (!candidates.some(k => verifyBytes(raw, signature, k.pubkey_b64))) throw new Error("releases.json.sig verification failed");
+  if (!candidates.length) throw refusal(`release index uses untrusted key_epoch ${epoch}; obtain a trusted intermediate release separately`);
+  if (!candidates.some(k => verifyBytes(raw, signature, k.pubkey_b64))) throw refusal("releases.json.sig verification failed");
 
   const digest = sha256(raw);
-  if (epoch < trust.key_epoch) throw new Error(`release index key_epoch ${epoch} decreased below trusted ${trust.key_epoch}`);
-  if (at < prior) throw new Error(`release index replay rejected: published_at ${published} precedes ${trust.published_at}`);
+  if (epoch < trust.key_epoch) throw refusal(`release index key_epoch ${epoch} decreased below trusted ${trust.key_epoch}`);
+  if (at < prior) throw refusal(`release index replay rejected: published_at ${published} precedes ${trust.published_at}`);
   if (at === prior && trust.index_sha256 && trust.index_sha256 !== digest) {
-    throw new Error("release index conflict: equal published_at with different digest");
+    throw refusal("release index conflict: equal published_at with different digest");
   }
   if (trust.min_version && compareSemver(floor, trust.min_version) < 0) {
-    throw new Error(`release index min_version ${floor} decreased below trusted ${trust.min_version}`);
+    throw refusal(`release index min_version ${floor} decreased below trusted ${trust.min_version}`);
   }
   const warnings = now - at > MAX_INDEX_AGE_MS ? [`release index is more than 180 days old (published ${published})`] : [];
   return { index, index_sha256: digest, trustedKeys, yanked: mergeYanked(trust.yanked, index.yanked), warnings };
@@ -311,30 +313,30 @@ export const yankedInfo = (list = [], version) => list.find(y => y.version === v
 
 export function selectRelease(index, trust = {}, { channel = "stable", to, currentVersion, target = currentTarget(), bad = [] } = {}) {
   const version = to ?? index.channels?.[channel];
-  if (!version) throw new Error(`no release available on channel ${channel}`);
+  if (!version) throw refusal(`no release available on channel ${channel}`, 3, "missing", 404);
   const release = index.releases?.[version];
-  if (!release) throw new Error(`version ${version} not found in release index`);
+  if (!release) throw refusal(`version ${version} not found in release index`, 3, "missing", 404);
   const y = yankedInfo(mergeYanked(trust.yanked, index.yanked), version);
-  if (y) throw new Error(`version ${version} is withdrawn${y.stop ? " (stopped)" : ""}: ${y.why}`);
+  if (y) throw refusal(`version ${version} is withdrawn${y.stop ? " (stopped)" : ""}: ${y.why}`);
   const floor = minimum(trust, index);
-  if (compareSemver(version, floor) < 0) throw new Error(`version ${version} is below minimum allowed version ${floor}`);
+  if (compareSemver(version, floor) < 0) throw refusal(`version ${version} is below minimum allowed version ${floor}`);
   const failed = bad.find(b => b.version === version);
-  if (failed) throw new Error(`version ${version} previously failed on this installation: ${failed.why}`);
+  if (failed) throw refusal(`version ${version} previously failed on this installation: ${failed.why}`);
   if (currentVersion && compareSemver(version, currentVersion) < 0) {
-    if (!to) throw new Error(`refusing implicit downgrade from ${currentVersion} to ${version}`);
-    throw new Error(`refusing downgrade from ${currentVersion} to ${version}; use swarm update --back to restore previous version`);
+    if (!to) throw refusal(`refusing implicit downgrade from ${currentVersion} to ${version}`);
+    throw refusal(`refusing downgrade from ${currentVersion} to ${version}; use swarm update --back to restore previous version`);
   }
   const build = release.targets?.[target];
-  if (!build) throw new Error(`version ${version} has no build for ${target}`);
+  if (!build) throw refusal(`version ${version} has no build for ${target}`, 3, "missing", 404);
   return { version, release, target: build, same: currentVersion === version };
 }
 
 export function verifyArchiveBytes(bytes, signature, spec, trustedKeys, keyEpoch) {
-  if (bytes.length !== spec.bytes) throw new Error(`archive size mismatch for ${spec.file}: got ${bytes.length}, expected ${spec.bytes}`);
+  if (bytes.length !== spec.bytes) throw refusal(`archive size mismatch for ${spec.file}: got ${bytes.length}, expected ${spec.bytes}`);
   const digest = sha256(bytes);
-  if (digest !== spec.sha256) throw new Error(`archive SHA-256 mismatch for ${spec.file}`);
+  if (digest !== spec.sha256) throw refusal(`archive SHA-256 mismatch for ${spec.file}`);
   if (!keysForEpoch(trustedKeys, keyEpoch).some(k => verifyBytes(bytes, signature, k.pubkey_b64))) {
-    throw new Error(`archive signature verification failed for ${spec.file}`);
+    throw refusal(`archive signature verification failed for ${spec.file}`);
   }
   return { bytes: bytes.length, sha256: digest };
 }

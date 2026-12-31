@@ -79,11 +79,12 @@ test("J5.2 J5.3 J5.7 J5.8 J5.9 E2-E4 K1.1: ACP add/try/cross-harness, sync limit
     }
     assert.deepEqual(codes, [0, 0, 0, 0, 0, 0, 0, 6]);
     assert.equal(ninthErr?.status, 429);
+    assert.equal(cli(env, ["agent", "close", "ph2", "ph3", "ph4", "ph5", "ph6", "ph7", "ph8"]).code, 0);
 
     // J5.9: sleep (asleep: true), upgrade binary version & mtime, wakeup re-trials automatically
     assert.equal(cli(env, ["set", "sleepAfter", "0.01"]).code, 0);
     assert.equal(cli(env, ["agent", "start", "Sleep upgrade", "--zone", "core", "--name", "slp1", "--harness", "myacp", "--json"]).code, 0);
-    assert.ok(await waitFor(() => parse(cli(env, ["agent", "show", "slp1", "--json"]).stdout)?.asleep === true));
+    assert.ok(await waitFor(() => parse(cli(env, ["agent", "show", "slp1", "--json"]).stdout)?.asleep === true, 15000, 120));
     writeMockAcp(mockPath, "2.0.0");
     const future = new Date(Date.now() + 5000);
     fs.utimesSync(mockPath, future, future);

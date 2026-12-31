@@ -37,6 +37,8 @@ const remaining = `SELECT b.first,b.size,coalesce(u.used,0) AS used FROM block b
 export class Numbers {
   #high = new Map();
   #started = new Map();
+  #granted = new Map();
+  #granting = new Map();
   #filling;
 
   constructor(ledger) {
@@ -66,24 +68,40 @@ export class Numbers {
     return Math.max(this.db.value(query) ?? 0, floors[kind] ?? 0, this.db.value("SELECT used FROM used_block WHERE kind=? AND first=0", kind) ?? 0);
   }
 
-  grant({ requests }, name) {
+  async grant({ requests, seed }, name) {
     const { hub } = this.ledger, helm = hub.live.helm;
     if (!helm?.copies().includes(name) || !Array.isArray(requests) || requests.length > this.#high.size)
       throw Error("Only a full copy may request numbers");
-    return helm.propose(() => {
-      for (const { kind, small, large } of requests) {
-        const sizes = [...small ? [near] : [], ...large ? [large] : []];
-        if (large && (!Number.isSafeInteger(large) || large < reserve)) throw Error("Invalid reserve size");
-        let first = Math.max(this.#maximum(kind) + 1,
-          this.db.value("SELECT first+size FROM block WHERE kind=? ORDER BY first DESC LIMIT 1", kind) ?? 1);
-        for (const size of sizes) {
-          if (!Number.isSafeInteger(first + size)) throw Error("Number range exhausted");
-          this.db.run("INSERT INTO block VALUES(?,?,?,?)", kind, first, size, name);
-          first += size;
+    const remote = name !== this.ledger.name && hub.peer?.links instanceof Map;
+    if (remote) {
+      const synced = this.ledger.acked(name, this.ledger.seed) > 0 || Number.isSafeInteger(seed) && seed > 0;
+      if (!synced)
+        throw Object.assign(Error("Waiting for " + name + " to finish initial sync before reserving numbers"), { code: "away", status: 503 });
+      const pending = this.#granted.get(name);
+      if (pending && this.ledger.acked(name, this.ledger.group) < pending) return pending;
+      if (this.#granting.has(name)) return this.#granting.get(name);
+    }
+    const run = (async () => {
+      const seq = await helm.propose(() => {
+        for (const { kind, small, large } of requests) {
+          const sizes = [...small ? [near] : [], ...large ? [large] : []];
+          if (large && (!Number.isSafeInteger(large) || large < reserve)) throw Error("Invalid reserve size");
+          let first = Math.max(this.#maximum(kind) + 1,
+            this.db.value("SELECT first+size FROM block WHERE kind=? ORDER BY first DESC LIMIT 1", kind) ?? 1);
+          for (const size of sizes) {
+            if (!Number.isSafeInteger(first + size)) throw Error("Number range exhausted");
+            this.db.run("INSERT INTO block VALUES(?,?,?,?)", kind, first, size, name);
+            first += size;
+          }
         }
-      }
-      return this.ledger.seq(this.ledger.group) + 1;
-    });
+        return this.ledger.seq(this.ledger.group) + 1;
+      });
+      if (remote && Number.isSafeInteger(seq)) this.#granted.set(name, seq);
+      return seq;
+    })();
+    if (remote) this.#granting.set(name, run);
+    try { return await run; }
+    finally { if (remote) this.#granting.delete(name); }
   }
 
   needsRefill() {
@@ -99,7 +117,7 @@ export class Numbers {
 
   async refill() {
     const { hub, name, group } = this.ledger, lead = hub.live.helm?.lead();
-    if (!lead) return false;
+    if (!lead || !this.ledger.seq(this.ledger.seed)) return false;
     if (this.#filling) return this.#filling;
     if (!this.#paired() && !(hub.live.helm?.copies?.().length > 1)) return false;
     const requests = [];
@@ -113,7 +131,7 @@ export class Numbers {
     }
     if (!requests.length) return true;
     this.#filling = (async () => {
-      const n = lead === name ? await this.grant({ requests }, name) : await hub.peer.request(lead, "numbers", { requests });
+      const n = lead === name ? await this.grant({ requests }, name) : await hub.peer.request(lead, "numbers", { requests, seed: this.ledger.seq(this.ledger.seed) });
       if (!Number.isSafeInteger(n) || n < 1) throw Error("Invalid number reservation");
       await this.ledger.reached({ [group]: n });
       return true;

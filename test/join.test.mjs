@@ -1557,3 +1557,129 @@ test("S6-04 swarm me reports waits/cut/offline with since & reason, member cut p
   assert.match(sseBody, /event: hello/);
   assert.match(sseBody, /event: (?:soon|again)/);
 });
+
+test("S6-01 (#36879) member cut and server leave purge session/spoken/shift/words/ledger rows and allow rejoin; fresh trial-only board can join", { timeout: 20000 }, async t => {
+  const { hub: server, invite } = await board(t);
+  const { existsSync, mkdirSync, readFileSync, writeFileSync } = await import("node:fs");
+  const { alone } = await import("../core/ledger.mjs");
+  const maraDir = mkdtempSync(join(root, "s601-purge-"));
+  const dbFile = join(maraDir, "state", "board.db");
+
+  const joined = await dispatchProgram(["join", await invite("mara", false), "--name", "mini", "--store", "file"], { root: maraDir });
+  assert.equal(joined.json.device, "mara.mini");
+  const mara = kernel(t, dbFile);
+  mara.localLedger = alone(mara);
+  await mara.modules.resource.report(mara, { cores: 4, cpu: 0, memory: 8, free: 6, disk: 40, totalDisk: 50 }, []);
+  await mara.modules.node.start(mara);
+  t.after(() => mara.modules.node.stop(mara));
+  for (let i = 0; i < 40 && !mara.live.memberClient.online; i++) await new Promise(r => setTimeout(r, 30));
+  assert.equal(mara.live.memberClient.online, true);
+
+  // Seed local harness trial + member agent rows (session, spoken, shift, words, ledger, post, agent dir)
+  const agentDir = join(maraDir, "agents", "mwork");
+  mkdirSync(agentDir, { recursive: true });
+  writeFileSync(join(agentDir, "brief.md"), "Check cardamom buoy\n");
+  mara.tx(() => {
+    mara.tables.harness.put({ id: "play", name: "Play", version: "1", state: "good", use: 1, accounts: ["play"], models: [{ id: "play", account: "play", family: "play" }] });
+    mara.tables.session.add({ name: "trial-abc", role: "research", state: "closed", since: 1, ended: 2, why: "trial finished", person: "user", harness: "play", model: "play" });
+    mara.tables.session.add({ name: "mwork", role: "research", zone: "map", state: "idle", since: 3, told: "Check cardamom buoy", dir: agentDir, person: "mara", harness: "play", model: "play" });
+    mara.store.run("INSERT INTO spoken(session,shift,zone,at,kind,text) VALUES('mwork',1,'map',4,'said','cardamom buoy checked')");
+    mara.store.run("INSERT INTO shift(session,n,kind,state,harness,writer,began) VALUES('mwork',1,'agent','closed','play','w1',3)");
+    mara.tables.post.add({ session: "mwork", zone: "map", role: "research", state: "held", since: 3 });
+    const fid = mara.store.run("INSERT INTO found(ref,kind,zone,at) VALUES('session/mwork','session','map',3)").lastInsertRowid;
+    mara.store.run("INSERT INTO words(rowid,title,body) VALUES(?,?,?)", fid, "mwork", "Check cardamom buoy");
+    mara.emit("session.opened", { ref: "session/mwork", zone: "map", data: { who: "mwork" } });
+  });
+  await mara.flushed();
+  assert.ok(mara.store.value("SELECT count(*) FROM ledger") > 0, "local ledger populated before cut");
+
+  // Member cut immediately purges old board sessions/spoken/shift/words/ledger/agent dir while preserving cut line & local harness
+  await server.do("member.cut", { args: { who: "mara", why: "The survey is over" } }, local);
+  for (let i = 0; i < 50 && mara.tables.node_line.get(1)?.state !== "cut"; i++) await new Promise(r => setTimeout(r, 30));
+  assert.equal(mara.tables.node_line.get(1)?.state, "cut");
+  assert.equal(mara.tables.session.count(), 0);
+  assert.equal(mara.store.value("SELECT count(*) FROM spoken"), 0);
+  assert.equal(mara.store.value("SELECT count(*) FROM shift"), 0);
+  assert.equal(mara.store.value("SELECT count(*) FROM post"), 0);
+  assert.equal(mara.store.value("SELECT count(*) FROM found"), 0);
+  assert.equal(mara.store.all("SELECT rowid FROM words WHERE words MATCH 'cardamom'").length, 0);
+  assert.equal(mara.store.value("SELECT count(*) FROM ledger"), 0);
+  assert.equal(existsSync(agentDir), false);
+  assert.equal(mara.tables.harness.get("play")?.state, "good");
+
+  // server leave clears node_line/node_identity/ledger_local, compacts DB with no old prompt bytes, and allows rejoin in same SWARM_ROOT
+  await mara.modules.node.stop(mara);
+  await stop(mara);
+  assert.equal((await leaveServer(dbFile)).device, "mara.mini");
+  assert.equal(readFileSync(dbFile).includes("cardamom"), false);
+  const rejoined = await dispatchProgram(["join", await invite("mara2", false), "--name", "mini2", "--store", "file"], { root: maraDir });
+  assert.equal(rejoined.json.device, "mara2.mini2");
+
+  // Fresh never-joined board that only ran a closed harness trial is also reusable, while a non-trial session is still refused
+  const trialDir = mkdtempSync(join(root, "s601-trial-"));
+  const trialDb = join(trialDir, "state", "board.db");
+  const trialHub = kernel(t, trialDb);
+  trialHub.tx(() => {
+    trialHub.tables.session.add({ name: "trial-123", role: "research", state: "closed", since: 1, ended: 2, why: "trial finished", person: "user" });
+    trialHub.emit("session.opened", { ref: "session/trial-123", data: { who: "trial-123" } });
+    trialHub.emit("session.closed", { ref: "session/trial-123", data: { who: "trial-123" } });
+  });
+  await trialHub.flushed();
+  await stop(trialHub);
+  const trialJoined = await dispatchProgram(["join", await invite("mara3", false), "--name", "desk", "--store", "file"], { root: trialDir });
+  assert.equal(trialJoined.json.device, "mara3.desk");
+
+  const busyDir = mkdtempSync(join(root, "s601-busy-"));
+  const busyDb = join(busyDir, "state", "board.db");
+  const busyHub = kernel(t, busyDb);
+  busyHub.tables.session.add({ name: "worker-1", role: "build", state: "idle", since: 1, person: "user" });
+  await busyHub.flushed();
+  await stop(busyHub);
+  await assert.rejects(
+    dispatchProgram(["join", await invite("mara4", false), "--name", "desk", "--store", "file"], { root: busyDir }),
+    err => err.status === 409 && /SWARM_ROOT/.test(err.message)
+  );
+});
+
+test("S6-01 (#36879 residual) member agent start --task on an already-owned task starts cleanly without stealing ownership or sticking in starting", { timeout: 20000 }, async t => {
+  const { hub: server, invite } = await board(t);
+  server.live.play = true;
+  const maraDir = mkdtempSync(join(root, "s601-mdup-"));
+  await dispatchProgram(["join", await invite("mara", false), "--name", "mini", "--store", "file"], { root: maraDir });
+  let mara;
+  t.after(async () => {
+    const shifts = mara?.live.shifts;
+    if (shifts) for (const row of mara.store.all("SELECT * FROM shift WHERE ended IS NULL")) {
+      shifts.unwatch(row);
+      if (row.pid) await stopShift(shifts.folder(row), row).catch(() => {});
+    }
+    await mara?.modules.node.stop(mara);
+  });
+  mara = kernel(t, join(maraDir, "state", "board.db"));
+  mara.live.play = true;
+  await mara.modules.resource.report(mara, { cores: 8, cpu: 0, memory: 16, free: 12, disk: 80, totalDisk: 100, has: ["clean"] }, []);
+  const offer = { harness: "play", model: "play", account: "play", family: "play" };
+  mara.tables.harness.put({ id: "play", version: "1", state: "good", good: { version: "1" }, use: 1, accounts: ["play"], models: [{ id: "play", ...offer }] });
+  mara.modules.dispatch.start(mara);
+  await mara.modules.node.start(mara);
+  for (let i = 0; i < 40 && !server.tables.resource.get("mara.mini/play"); i++) await new Promise(r => setTimeout(r, 30));
+  assert.equal(server.tables.resource.get("mara.mini/play")?.kind, "account");
+
+  // Create an already-owned doing task with non-default given.work epoch [1, 2]
+  const owned = server.modules.task.add(server, { title: "Existing work", zone: "docs", state: "doing", owner: "other-agent", person: "mara", epoch: [1, 2], given: { work: [1, 2] } }, "user");
+  const maraCaller = { name: "mara", person: "mara", role: "member", trust: "member", proof: "device", end: "mara.mini" };
+  await server.do("agent.start", {
+    args: { text: "Assist on existing work", zone: "docs", task: owned.id, harness: "play", model: "play", name: "mdup" }
+  }, maraCaller);
+
+  for (let i = 0; i < 80; i++) {
+    const s = server.tables.session.get("mdup");
+    if (s && s.shift >= 1 && s.state !== "starting") break;
+    await new Promise(r => setTimeout(r, 50));
+  }
+  const mdup = server.tables.session.get("mdup");
+  assert.ok(mdup, "mdup session created");
+  assert.ok(mdup.shift >= 1, "mdup must launch a real shift instead of sticking at shift 0");
+  assert.notEqual(mdup.state, "starting", "mdup must not stick in starting");
+  assert.equal(server.tables.task.get(owned.id).owner, "other-agent", "must not steal task ownership");
+});

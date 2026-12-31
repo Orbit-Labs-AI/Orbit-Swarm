@@ -45,21 +45,33 @@ export async function openDesks(client, signal, { desks: copy, proof }, zh) {
           const pick = live.length >= 2 ? live : [...live, ...zoneEditors.filter(s => s.ended)];
           return pick.slice(0, seats);
         });
-        const resumed = chosen.filter(s => s.ended);
-        if (resumed.length) {
-          await Promise.all(resumed.map(s => client.do("agent.resume", { name: s.name })));
-          const pending = new Set(resumed.map(s => s.name));
-          while (pending.size) {
-            signal.throwIfAborted();
-            for (const name of [...pending]) {
+        const ensureOpen = async names => {
+          for (const name of names) {
+            while (true) {
+              signal.throwIfAborted();
               const cur = await client.read("session", { id: name });
-              if (cur?.state === "idle") pending.delete(name);
+              if (cur && !cur.ended) break;
+              try { await client.do("agent.resume", { name }); break; }
+              catch (err) {
+                if (/is open/.test(err.message)) break;
+                if (!/previous shift has not finished/.test(err.message)) throw err;
+                await new Promise(r => setTimeout(r, 100));
+              }
             }
-            if (pending.size) await new Promise(r => setTimeout(r, 150));
+          }
+        };
+        const to = chosen.map(s => "@" + s.name);
+        await ensureOpen(chosen.filter(s => s.ended).map(s => s.name));
+        let id;
+        for (let attempt = 0; ; attempt++) {
+          try {
+            ({ id } = await client.do("ask", { to, text: page.text, need: "all" }));
+            break;
+          } catch (err) {
+            if (attempt >= 5) throw err;
+            await ensureOpen(chosen.map(s => s.name));
           }
         }
-        const to = chosen.map(s => "@" + s.name);
-        const { id } = await client.do("ask", { to, text: page.text, need: "all" });
         page.thread = "message/" + id;
       }
     }

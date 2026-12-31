@@ -161,3 +161,28 @@ test("P6 S117 each author is accountable for its own history, not files absent f
   assert.equal(pending.groups.length, 1);
   assert.match(pending.blocked[0].detail, /approval.*unexpected/);
 });
+
+test("P6 rebase and undo succeed through the Git <2.40 fallback when merge-tree --merge-base is unavailable", async t => {
+  const { store, bare, user, base } = await fixture(t);
+  const legacy = { ...store, replay: false };
+  const first = add(user, "a", "one\n");
+  const second = add(user, "b", "two\n");
+  git(bare, "fetch", "-q", user, second);
+  const built = await assemble(legacy, base, [[item(second, base, "rebase")]]);
+  assert.deepEqual(built.blocked, []);
+  assert.equal(git(bare, "rev-list", "--count", "--first-parent", base + ".." + built.made), "2");
+  assert.equal(git(bare, "show", built.made + ":a"), "one");
+  assert.equal(git(bare, "show", built.made + ":b"), "two");
+
+  const reverted = await undo(legacy, built.made, [{ landed_base: base, landed_commit: built.made }]);
+  assert.equal(git(bare, "rev-parse", reverted.commit + "^{tree}"), git(bare, "rev-parse", base + "^{tree}"));
+  const restored = await undo(legacy, reverted.commit, [{ landed_base: built.made, landed_commit: reverted.commit }]);
+  assert.equal(git(bare, "show", restored.commit + ":a"), "one");
+  assert.equal(git(bare, "show", restored.commit + ":b"), "two");
+
+  // Conflicting revert reports the conflicting file without throwing.
+  const later = add(user, "a", "overwritten\n");
+  git(bare, "fetch", "-q", user, later);
+  const clash = await undo(legacy, later, [{ landed_base: base, landed_commit: first }]);
+  assert.deepEqual(clash, { conflict: ["a"] });
+});

@@ -83,7 +83,10 @@ function lead(hub, zone, caller) {
 export function change(hub, args, caller) {
   const row = checkOf(hub, args.id);
   if (row.state === "off") fail("state", "Retired check");
-  if (["on", "aside"].includes(row.state) || row.by !== caller.name) lead(hub, row.zone, caller);
+  if (["on", "aside"].includes(row.state)) {
+    lead(hub, row.zone, caller);
+    if (row.by === caller.name && caller.name !== caller.person) fail("right", "Ask another lead to edit this check");
+  } else if (row.by !== caller.name) lead(hub, row.zone, caller);
   paths(args);
   const next = { ...definition(row), by: caller.name, version: row.version + 1 };
   for (const key of ["command", "code", "covers", "every", "awaits"]) if (args[key] != null) next[key] = args[key];

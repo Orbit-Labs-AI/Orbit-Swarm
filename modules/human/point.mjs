@@ -143,23 +143,28 @@ function assertNotAccepted(hub, req, cur, kind) {
   throw fail("state", `point ${cur.n} of ${ref} was already accepted; send it back for changes with swarm point reopen ${ref} ${cur.n} "…" --base ${cur.v}, or add a new point with swarm order "…" --request ${ref}`);
 }
 
+function liveOf(hub, row) {
+  let cur = row;
+  for (let i = 0; cur?.ended && cur.after && i < 16; i++) cur = hub.tables.session.get(cur.after);
+  return cur && !cur.ended ? cur : null;
+}
+
 function plannerFor(hub, req) {
-  const isLive = row => Boolean(row && (!row.ended || row.after));
   const spec = req.spec ?? {};
   const assigned = [...new Set([req.owner, spec.recipient, spec.planner, ...(spec.participants ?? [])].filter(Boolean))]
     .map(name => hub.tables.session.get(name)).filter(Boolean);
-  const liveAssigned = assigned.find(isLive);
-  const zoneChief = req.zone ? chiefOf(hub, req.zone) : null;
+  const liveAssigned = assigned.map(r => liveOf(hub, r)).find(Boolean) ?? null;
+  const zoneChief = req.zone ? liveOf(hub, chiefOf(hub, req.zone)) : null;
   const livePlanner = hub.tables.session.first(
     "WHERE task=? AND role='plan' AND ended IS NULL AND era IS NULL ORDER BY since DESC", req.id
   ) ?? (req.zone ? hub.tables.session.first(
     "WHERE zone=? AND role='plan' AND ended IS NULL AND era IS NULL ORDER BY since DESC", req.zone
   ) : null);
-  const boardLead = (!req.zone || !boundary(hub, req.zone)) ? leadOf(hub) : null;
+  const boardLead = (!req.zone || !boundary(hub, req.zone)) ? liveOf(hub, leadOf(hub)) : null;
   return liveAssigned
-    ?? (isLive(zoneChief) ? zoneChief : null)
-    ?? (isLive(livePlanner) ? livePlanner : null)
-    ?? (isLive(boardLead) ? boardLead : null)
+    ?? zoneChief
+    ?? livePlanner
+    ?? boardLead
     ?? null;
 }
 
@@ -194,12 +199,27 @@ function revise(hub, args, caller, drop) {
     }
     if (!drop) {
       clearStartFailures(hub, req.id);
-      if (req.state === "done") move(hub, req.id, "doing", caller.name, { text: `Point ${cur.n} updated to v${row.v}` });
-      if (done.length) {
-        const receiver = plannerFor(hub, req);
-        if (receiver) {
-          const refs = done.map(id => "T" + (hub.tables.task.get(id)?.number ?? id)).join(", ");
-          tell(hub, receiver.name, `T${req.number} point ${cur.n} updated to v${row.v}: ${text}. Finished tasks (${refs}) covered the earlier wording; review them against ${cur.n}@${row.v} or update the plan.`, { zone: req.zone, task: req.id, urgent: true });
+      const receiver = plannerFor(hub, req);
+      const refs = done.map(id => "T" + (hub.tables.task.get(id)?.number ?? id)).join(", ");
+      const note = done.length
+        ? `T${req.number} point ${cur.n} updated to v${row.v}: ${text}. Finished tasks (${refs}) covered the earlier wording; review them against ${cur.n}@${row.v} or update the plan.`
+        : null;
+      if (receiver) {
+        if (req.state === "done") move(hub, req.id, "doing", caller.name, { text: `Point ${cur.n} updated to v${row.v}` });
+        if (note) tell(hub, receiver.name, note, { zone: req.zone, task: req.id, urgent: true });
+      } else {
+        const curReq = hub.tables.task.get(req.id);
+        const { startFailures: _sf, ...cleanSpec } = curReq.spec ?? {};
+        const planNotes = note ? [...(cleanSpec.planNotes ?? []), note] : cleanSpec.planNotes;
+        const nextState = curReq.state === "done" ? "doing" : curReq.state;
+        const deadOwner = curReq.owner && hub.tables.session.get(curReq.owner)?.ended != null;
+        move(hub, req.id, nextState, caller.name, {
+          ...(deadOwner || curReq.state === "done" ? { owner: null } : {}),
+          text: `Point ${cur.n} updated to v${row.v}`,
+          spec: { ...cleanSpec, needsPlan: true, ...(planNotes?.length && { planNotes }) }
+        });
+        if (nextState === curReq.state) {
+          hub.emit("task.changed", { ref: "task/" + req.id, zone: req.zone, by: caller.name, data: { title: curReq.title, what: `point ${cur.n} updated to v${row.v}` } });
         }
       }
     }

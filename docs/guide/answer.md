@@ -1,27 +1,35 @@
 # Answer and decide
 
-English | [简体中文](answer.zh-CN.md) | [All tutorials](../README.md#tutorials)
+English | [简体中文](answer.zh-CN.md) | [All tutorials](../README.md)
 
-For whoever has agents at work. Afterwards you know where their questions wait, how to answer, hand back or put off one, and how to stop everything. You can try each step on the board of `swarm demo`; the examples come from there.
+This tutorial covers every human-in-the-loop control in Orbit Swarm: answering questions, approving or refusing elevated commands, deferring or delegating notices, messaging agents directly, halting work, and configuring quiet hours. Every step runs directly on `swarm demo`.
 
-## 1. See what waits
+| Item | Details |
+| --- | --- |
+| Time | ~10 minutes |
+| Prerequisites | A running board with active agents (such as `swarm demo`) |
+| Previous / Next | [Give a request and follow it](request.md) / [Invite a colleague](invite.md) |
 
-On the page, open **For you**. In the terminal:
+## 1. List pending notices
+
+Open **For you** in the web UI, or list open notices in the terminal:
 
 ```sh
 swarm notice list
 ```
+
+Expected output:
 
 ```text
 1  open  ada requests permission: Publish the step-free boarding guide  hub  14:12
 2  open  Where should the afternoon walk start, Bay or Cove?  pilot  14:12
 ```
 
-What holds up most stands first. Agents ask each other before they ask you, so this list stays short.
+Items blocking the most downstream work sort to the top. Because agents resolve routine questions among themselves first, only decisions requiring human authority surface here.
 
 ## 2. Answer a question
 
-Choose an answer or write one of your own, and send it.
+Select a proposed option or enter a custom reply, then submit:
 
 <p align="center">
   <picture>
@@ -30,7 +38,7 @@ Choose an answer or write one of your own, and send it.
   </picture>
 </p>
 
-The line below the buttons says what happens if you don't answer: some questions are then decided as recommended, others wait. In the terminal, `swarm inbox` shows a question with the number by which you answer it:
+The hint beneath the buttons specifies the timeout behavior (some questions fall back to the recommended option; others wait indefinitely). In the terminal, `swarm inbox` prints the message ID required to reply:
 
 ```text
 [#7] from pilot, question: "Where should the afternoon walk start, Bay or Cove?"
@@ -41,13 +49,13 @@ The line below the buttons says what happens if you don't answer: some questions
 swarm answer 7 "Start at Bay"
 ```
 
-Pilot gets the answer as a message and goes on.
+Pilot receives the reply immediately and continues execution.
 
-If a notice type requires a passkey (`proof: touch`), run `swarm open N12` locally with your notice number, or use the public HTTPS page where you are signed in. The browser registers a passkey for your account at that address on first use, then asks you to confirm this answer. A changed choice, another page or a new revision requires fresh confirmation. Cancelling sends no answer.
+> **Under the hood:** When a notice type requires passkey verification (`proof: touch`), run `swarm open N12` (substituting your notice ID) locally or open the signed-in HTTPS page. The browser registers a WebAuthn passkey for that origin on first use, then binds your assertion directly to the settlement request. Changing the choice, origin, or notice revision invalidates the assertion; cancelling submits nothing.
 
-## 3. Allow something, or not
+## 3. Approve or refuse an elevated action
 
-An agent that wants to run something beyond its rights stands still until you have seen the exact command. Yes and no have buttons of the same size, and neither is chosen beforehand.
+When an agent requests an action beyond its granted scope, execution pauses until you inspect the exact command string. Approve and refuse buttons have equal size and neither is pre-selected:
 
 <p align="center">
   <picture>
@@ -56,12 +64,14 @@ An agent that wants to run something beyond its rights stands still until you ha
   </picture>
 </p>
 
-In the terminal:
+From the terminal:
 
 ```sh
 swarm agent asks
 swarm agent allow ada --ask 1:1
 ```
+
+Expected output:
 
 ```text
 name: ada
@@ -69,28 +79,28 @@ ask: 1:1
 choice: once
 ```
 
-This holds once, for this command. `swarm agent refuse ada --ask 1:1` says no. Nobody answering counts as no.
+This grants a single-use approval bound to that exact command. Run `swarm agent refuse ada --ask 1:1` to deny it. Unanswered permission requests default to refusal.
 
-## 4. Not now, or not you
+## 4. Defer, delegate, or redirect a notice
 
-| Button | What it does |
+| Button | Behavior |
 | --- | --- |
-| You decide | The agent takes what it recommended, or something better, and says which |
-| Ask back | Your question goes to the asker, and his comes back with the answer |
-| Later | It comes back at the time you choose |
-| Pass on | Somebody else gets it |
-| Not for me | Whoever leads that zone settles it. After the second one in a week, he decides which of its questions still reach you |
+| You decide | Instructs the agent to adopt its recommended option (or a better one) and record the choice |
+| Ask back | Sends a follow-up question to the requester and returns the thread once answered |
+| Later | Snoozes the notice until the selected time |
+| Pass on | Reassigns the notice to another person |
+| Not for me | Routes the notice to the zone lead; after two in a week, the zone lead filters which similar questions escalate to you |
 
-In an interactive local terminal, reading a notice with `swarm notice show N2` counts as having read it, so you can settle it right away:
+In an interactive local terminal, running `swarm notice show N2` marks the notice read so you can settle it immediately:
 
 ```sh
 swarm notice show N2
 swarm settle N2 --yours
 ```
 
-## 5. Say something yourself
+## 5. Send messages to agents and zones
 
-Press M on the page, or write in the terminal. `ask` wakes the reader and stays open until he answers, `say` can wait.
+Press `M` in the web UI, or send from the terminal. `ask` wakes recipients and stays open until answered; `say` delivers without blocking:
 
 <p align="center">
   <picture>
@@ -104,24 +114,30 @@ swarm ask "@pilot When does the walk begin?"
 swarm say "@quay/* The walk is on Saturday."
 ```
 
+Expected output:
+
 ```text
 #14 to @pilot, 1 readers, open
 #16 to @quay/*, 7 readers, done
 ```
 
-## 6. Stop, and go on
+## 6. Halt and resume work
+
+Pause a single zone (or person, agent, or task), then lift the halt:
 
 ```sh
 swarm halt quay --why "The ferry office changes its times"
 swarm halt quay --off
 ```
 
+Expected output:
+
 ```text
 halt #1 on zone/quay
 lifted 1 halt(s)
 ```
 
-`quay` is a part of the project; a person, an agent or a task can stand there as well. `swarm halt` alone stops everything, as does the button on every page. Agents finish the step they are in, and nothing they have done is lost.
+> **Under the hood:** Running `swarm halt` with no target (or clicking the halt button on any page) stops the entire board immediately by writing a durable halt marker. Active agents finish or freeze their current step cleanly, no new work starts, and nothing lands while halted.
 
 <p align="center">
   <picture>
@@ -130,14 +146,16 @@ lifted 1 halt(s)
   </picture>
 </p>
 
-## 7. When you are away
+## 7. Configure quiet hours and delegation
+
+Restrict notifications to urgent items during quiet hours, and delegate decisions while away:
 
 ```sh
 swarm bell set --calls urgent --quiet 22:30-08:00
 swarm away on --ends 2027-01-04T09:00 --to mara --may decide
 ```
 
-The first line lets only urgent things call you, and at night, too, nothing else. On the page, under **For you**, **When it calls you** opens the same:
+In the web UI, under **For you**, open **When it calls you** to edit the same alert policy:
 
 <p align="center">
   <picture>
@@ -146,6 +164,18 @@ The first line lets only urgent things call you, and at night, too, nothing else
   </picture>
 </p>
 
-The second line lets somebody else answer until Monday; it needs a [colleague](invite.md) on the board. When you come back, a band above **For you** says what was decided without you.
+Delegation requires an invited [colleague](invite.md) on the board. When you return, a summary banner above **For you** lists every decision taken during your absence.
 
-[Chapter 4 of the wiki](../wiki/04-messages-and-questions.md) explains the kinds of messages and how one reaches its readers.
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| `settle` refused as unread | Terminal settlement requires reading the notice first | Run `swarm notice show <id>` before `swarm settle` |
+| Browser prompts for passkey on settle | Notice type specifies `proof: touch` | Complete WebAuthn verification via `swarm open <id>` or HTTPS |
+| Agent stays paused after approval | Board or zone halt is still active | Run `swarm halt <target> --off` to lift active halts |
+
+## Next steps
+
+- **Previous / Next:** [Give a request and follow it](request.md) / [Invite a colleague](invite.md).
+- **Architecture:** [Chapter 4: Messages and questions](../wiki/04-messages-and-questions.md) explains message kinds, delivery routing, and escalation.
+- **CLI reference:** [Commands](../commands.md).

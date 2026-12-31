@@ -4,7 +4,7 @@ import { BUILTIN_ROLES, activeRootPlan, baseRole, chiefRoleOf, roleLevel, roleRi
   leavingRight, posts, members, lineage, predecessors, sameMain } from "./post/roles.mjs";
 import { end, expire, leaveOne, boundTasks, drain, parsePost } from "./post/tenure.mjs";
 import { checkZoneCapacity, joinOrMove, leavePost, homeOfZone } from "./post/lifecycle.mjs";
-import { reserveSuccession, readySuccession, expireSuccession, opened } from "./post/succession.mjs";
+import { reserveSuccession, readySuccession, expireSuccession, opened, resumed } from "./post/succession.mjs";
 import { recordSQL } from "./post/facts.mjs";
 import { buildRecord, independent } from "./post/record.mjs";
 
@@ -62,7 +62,7 @@ function retireRootPlans(hub, why) {
 
 export const post = {
   name: "post", skill: "swarm-team", needs: ["type"],
-  opened, pendingSuccessor,
+  opened, resumed, pendingSuccessor,
   join(hub) {
     if (!hub.peer) return;
     hub.peer.handle("post.succession", async (msg, from) => {
@@ -183,6 +183,9 @@ export const post = {
   },
   on: {
     "session.opened": each(opened),
+    "session.starting": each((hub, e) => {
+      if (e.data?.from === "closed") resumed(hub, e);
+    }),
     "session.closed": each((hub, e) => {
       const name = e.ref.slice(8);
       if (!pendingSuccessor(hub, hub.tables.session.get(name))) retire(hub, "session", name);

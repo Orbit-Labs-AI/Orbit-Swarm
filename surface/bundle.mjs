@@ -127,7 +127,7 @@ export async function exportBundle({ destDir, channel = "stable", to, trust = {}
   const expected = parseSha256Sums(sums.toString("utf8"));
   const [script, sig] = await source.signed("install.sh");
   if (!trustedKeys.some(k => k.epoch === index.key_epoch && verifyBytes(script, sig, k.pubkey_b64))) {
-    throw failure("install.sh.sig verification failed");
+    throw failure("install.sh.sig verification failed", 4);
   }
   const written = [];
   const write = (file, data, mode = 0o644) => {

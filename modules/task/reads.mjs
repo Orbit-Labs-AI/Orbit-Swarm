@@ -192,6 +192,7 @@ export function describe(t, lang) {
     t.waits && sayReason({ for: t.lacks, say: t.waits }, lang),
     t.why && (zh ? "原因：" : "Why: ") + t.why, spec.words && (zh ? "用户原话：\n" : "The user's words:\n") + spec.words,
     list(zh ? "用户补充" : "More from the user", spec.updates?.map(u => u.text)),
+    list(zh ? "需要规划审核" : "Needs planner review", spec.planNotes),
     list(zh ? "要点" : "Points", t.points?.length
       ? t.points.map(p => `${p.n}${p.v > 1 ? "@" + p.v : ""}. ${String(p.words).replace(/\r?\n/g, "\n  ")} [${p.state}${p.all ? ` ${p.done}/${p.all}` : ""}]`)
       : spec.points?.map(p => `${p.n}. ${p.text}`)),

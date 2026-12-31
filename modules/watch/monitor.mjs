@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
+import { isDiskFull } from "../../core/answer.mjs";
 import { checkpoint } from "../../core/far.mjs";
 import { machineName, stateDirOf } from "../../core/move.mjs";
 import { DB, ROOT } from "../../core/paths.mjs";
@@ -31,23 +32,46 @@ export function emit(hub, kind, data, fields = {}) {
 export async function checkDisk(hub, options = {}) {
   const { now = hub.now(), stateDir = stateDirOf(hub), marks = hub.setting("diskMarks") } = options;
   let { freeBytes, stateBytes } = options;
-  if (freeBytes == null) {
+  const liveStat = freeBytes == null;
+  const readFree = () => {
     const stat = fs.statfsSync(fs.existsSync(stateDir) ? stateDir : ROOT);
-    freeBytes = stat.bavail * stat.bsize;
-  }
+    return stat.bavail * stat.bsize;
+  };
+  if (liveStat) freeBytes = readFree();
   const db = dbFileOf(hub);
   stateBytes ??= size(db) + size(db + "-wal") + size(db + "-shm");
-  const freeGb = round(freeBytes / GB, 2), stateGb = round(stateBytes / GB, 3);
+  const stateGb = round(stateBytes / GB, 3);
   const c = cacheOf(hub), samples = options.samples ?? c.samples;
   if (!options.samples && (!samples.length || now - samples.at(-1).at >= 12 * HOUR_MS)) {
     samples.push({ at: now, bytes: stateBytes });
     if (samples.length > 65) samples.shift();
   }
+  let status = classifyDiskLevel(freeBytes / GB, marks);
+  const blockBytes = Math.max(0, (marks?.[2] ?? 2) * GB);
+  const needsSpare = Boolean(hub.store.spareNeeded && !hub.store.hasSpare);
+  if (!status.blockWrites && (needsSpare || c.disk.blockWrites || hub.live.diskFull)) {
+    const minFree = Math.min(GB, Math.max(16 * MB, Math.ceil(blockBytes)));
+    if (freeBytes >= 64 * MB + minFree) {
+      try {
+        await hub.store.reserve({ minFree });
+        if (liveStat) {
+          freeBytes = readFree();
+          status = classifyDiskLevel(freeBytes / GB, marks);
+        }
+      } catch (error) {
+        if (!isDiskFull(error)) throw error;
+      }
+    }
+  }
+  const spareReady = !hub.store.spareNeeded || hub.store.hasSpare;
+  if (hub.live.diskFull && !status.blockWrites && spareReady) delete hub.live.diskFull;
+  const freeGb = round(freeBytes / GB, 2);
   const forecast = forecastDiskFull(samples, freeBytes, now);
-  const status = classifyDiskLevel(freeBytes / GB, marks);
   const full = forecast?.fullMonth ?? null, changed = status.mark !== c.disk.mark;
-  if (c.disk.blockWrites && !status.blockWrites) await hub.store.reserve();
-  c.disk = { freeGb, stateGb, full, ...status, uploadsPaused: status.stopUploadsRuns };
+  const diskPaused = Boolean(hub.live.diskFull?.releasedSpare || (hub.live.diskFull && !spareReady));
+  const blockWrites = status.blockWrites || diskPaused;
+  const effectiveStatus = { ...status, blockWrites };
+  c.disk = { freeGb, stateGb, full, ...effectiveStatus, uploadsPaused: status.stopUploadsRuns || blockWrites, synthetic: !liveStat };
   if (status.warn && (changed || options.forceEmit)) {
     emit(hub, "hub.disk", { freeGb, mark: status.mark, full, topDir: options.topDir ?? "state" }, {
       level: status.level, class: "machine", code: status.blockWrites ? "disk.full" : "disk.low",
@@ -56,7 +80,7 @@ export async function checkDisk(hub, options = {}) {
   }
   const cachesCleared = status.clearCaches && !hub.objects.held;
   if (cachesCleared) await (options.clearCaches ? options.clearCaches() : hub.objects.sweep());
-  return { freeGb, stateGb, forecast, status, cachesCleared };
+  return { freeGb, stateGb, forecast, status: effectiveStatus, cachesCleared };
 }
 
 export async function checkWal(hub, options = {}) {

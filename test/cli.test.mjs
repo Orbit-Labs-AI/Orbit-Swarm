@@ -329,6 +329,11 @@ describe("keeper", { concurrency: 3, timeout: 60000 }, () => {
     });
     await assert.rejects(agent(["set", "most", "3"]), /session/);
     await assert.rejects(agent(["settle", "T1", "yes"]), /session/);
+    await assert.rejects(agent(["state"]), /SWARM_DOOR/);
+    const piHelp = await agent(["--help"]);
+    assert.match(piHelp.stdout, /swarm COMMAND/);
+    const piTaskHelp = await agent(["help", "task"]);
+    assert.match(piTaskHelp.stdout, /task/i);
     await assert.rejects(cli("settle", "T1", "yes"), /board/);
     assert.equal(await cli("setting", "list", "most"), before);
   });

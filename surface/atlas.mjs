@@ -100,7 +100,10 @@ function converse(swarm, me, task, words, prompt, turn) {
   for (const [, n, kind] of notes) {
     if (kind === "question" && me.role === "plan") {
       swarm("answer", n, words.plan.prefix);
-      if (pendingVote && !invitedVote) inviteEditor(pendingVote);
+      if (!invitedVote) {
+        const voteId = pendingVote ?? (swarm("message", "list", "--type", "vote", "--state", "open")?.rows ?? [])[0]?.id;
+        if (voteId) inviteEditor(voteId);
+      }
     }
     if (kind === "vote" && me.role === "plan") {
       swarm("answer", n, "--choice", vote.square, vote.grid);
@@ -121,8 +124,19 @@ function converse(swarm, me, task, words, prompt, turn) {
     swarm("agent", "start", survey.ask, "--name", "sounder", "--harness", "play", "--model", "play-review");
     return survey.asked;
   }
-  if (task.id === "key" && prompt.includes(survey.found))
-    swarm("send", "vote", vote.ask, "--to", "@core/plan,@core/build", "--urgent", "--set", "options=" + vote.circle + "," + vote.square, "--set", "need=3");
+  if (task.id === "key" && prompt.includes(survey.found)) {
+    const args = ["send", "vote", vote.ask, "--to", "@core/plan,@core/build", "--urgent", "--set", "options=" + vote.circle + "," + vote.square, "--set", "need=3"];
+    for (let tries = 0; ; tries++) {
+      try {
+        swarm(...args);
+        break;
+      } catch (error) {
+        const text = String(error.stderr ?? "") + String(error.stdout ?? "") + String(error.message ?? "");
+        if (!/need exceeds the number of readers|More answers are asked for than there are readers|需要的答复数超过了收件人数/.test(text) || tries >= 40) throw error;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 150);
+      }
+    }
+  }
 }
 
 // Play runs inside the assigned checkout. It knows no hub API or owner credentials.

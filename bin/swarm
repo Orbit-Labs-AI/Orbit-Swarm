@@ -328,7 +328,7 @@ async function main([first, ...rest], { signal = abort.signal, key } = {}) {
     }
   }
   if (first === "settle" && !help && !process.stdin.isTTY && !session) fail("person", "answer at the local terminal or on the board");
-  if (help && input.length === 1 && !session && !fs.existsSync(SOCKET))
+  if (help && input.length === 1 && !assigned && (session || !fs.existsSync(SOCKET)))
     return zh ? renderHelp(await installed(), [], { lang }) : overview(fs.readFileSync(path.join(CODE, "docs/commands.md"), "utf8"));
   const { command, mcpClient } = await import("../surface/command.mjs");
   const words = argv.length ? [...input] : ["state", ...input];
@@ -347,6 +347,7 @@ async function main([first, ...rest], { signal = abort.signal, key } = {}) {
       }
     }
   }
+  if (help && session && !assigned) return command({ table: await installed() }, words, { env, lang });
   if (!session && !fs.existsSync(SOCKET)) {
     const table = await installed();
     if (help) return command({ table }, words, { env, lang });

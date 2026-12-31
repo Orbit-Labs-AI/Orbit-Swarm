@@ -61,11 +61,22 @@ async function* chunks(source) {
 
 export class Objects {
   #copies = new Set();
+  activeCopies = new Set();
   get held() { return this.#copies.size > 0; }
   hold() {
     const id = Symbol();
     this.#copies.add(id);
     return () => this.#copies.delete(id);
+  }
+  reclaimCopyPins() {
+    if (this.store.readOnly) return 0;
+    const rows = this.store.all("SELECT DISTINCT holder FROM pin WHERE holder LIKE 'backup/%' OR holder LIKE 'copy/%'");
+    let removed = 0;
+    for (const { holder } of rows) {
+      if (this.activeCopies.has(holder)) continue;
+      removed += this.store.run("DELETE FROM pin WHERE holder=?", holder).changes;
+    }
+    return removed;
   }
   writing = new Map();
   used = new Map();
@@ -89,7 +100,10 @@ export class Objects {
   pin(digest, holder, ms = holder.startsWith("upload/") ? 7 * day : holder.startsWith("call/") ? 3600000 : null) {
     this.store.run("INSERT OR REPLACE INTO pin VALUES (?,?,?)", check(digest), holder, ms == null ? null : this.hub.now() + ms);
   }
-  free(holder) { this.store.run("DELETE FROM pin WHERE holder=?", holder); }
+  free(holder) {
+    this.activeCopies.delete(holder);
+    this.store.run("DELETE FROM pin WHERE holder=?", holder);
+  }
 
   #save(digest, bytes, form, body, { holder, ms, kept = true }) {
     const at = this.hub.now();

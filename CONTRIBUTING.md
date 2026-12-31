@@ -1,12 +1,12 @@
-# Changing Orbit Swarm
+# Contributing to Orbit Swarm
 
 English | [简体中文](CONTRIBUTING.zh-CN.md) | [Orbit Swarm](README.md)
 
-Thank you for wanting to. This page says how to run it from the source, what a change should look like, and what is checked before it is merged.
+This guide covers running Orbit Swarm from source, navigating its architecture, verifying changes, and submitting contributions.
 
-## Run it from the source
+## Run from source
 
-You need Node 26 or later and Git. There is nothing to install.
+Requires Node 26 or later and Git. There is no install or build step.
 
 ```sh
 git clone https://github.com/Orbit-Labs-AI/Orbit-Swarm.git
@@ -17,9 +17,27 @@ export SWARM_PORT=4790
 swarm demo
 ```
 
-`SWARM_ROOT` and `SWARM_PORT` keep your trials away from a board that you use. `node test/trial.mjs lively` opens a made-up board with many agents on the same port; what you change in `web/` is served at once.
+Setting `SWARM_ROOT` and `SWARM_PORT` isolates trials from your live board. To inspect web UI changes live, run `node test/trial.mjs lively`; edits under `web/` are served immediately on refresh.
 
-## Tests
+## Repository layout
+
+| Directory | Responsibility |
+| --- | --- |
+| `core/` | Shared kernel: SQLite WAL store, hub transactions, ledger, rights, guard, rule engine, jobs, clock, backup/restore, and TLS peer sync |
+| `modules/` | 36 declared feature modules (such as tasks, messages, checks, repos, sessions, dispatch, context, members, stats, telemetry, trouble, and watch) |
+| `harness/` | Agent adapters (dedicated: `claude`, `codex`, `pi`; generic ACP: `acp.mjs` + `acp.json`) |
+| `host/` | OS process supervision, PTY helper, sandbox wrapper (`agent.sh`), and keychain/credential handling |
+| `surface/` | Entrances and offline tools: CLI grammar, HTTP/SSE server, MCP server, client SDK, installer/updater, help, and diagnostics |
+| `types/` | Built-in JSON schemas for message, task, role, check, notice, context, env, resource, and tag types |
+| `web/` | Zero-build browser UI (desktop and mobile) and bilingual string tables |
+| `guide/` | Role guides and [Writing a module](guide/module.md) |
+| `skills/` | Built-in agent skill definitions |
+| `test/` | Deterministic unit/integration tests (`test/*.test.mjs`) and longer suites (`test/slow/*.test.mjs`) |
+| `tools/` | Doc generator (`tools/docs.mjs`), diagram/plate renderers (`tools/pictures/`), and release signing tools |
+
+Dependencies flow strictly downward: `surface/` calls `modules/`, and `modules/` call `core/`. Modules declare tables, verbs, reads, and events once; CLI help, HTTP routes, and right checks are generated from that declaration. See [Writing a module](guide/module.md) and [Wiki Chapter 1](docs/wiki/01-structure.md) for details.
+
+## Verification
 
 ```sh
 node --test --test-force-exit test/task.test.mjs
@@ -27,17 +45,21 @@ npm test
 node --test --test-timeout=60000 --test-force-exit test/slow/*.test.mjs
 ```
 
-Run the files that belong to your change while you work, and all of them before you hand it in; on a small computer, `--test-concurrency=2` leaves room for other things. Tests use no network and no real model, and the clock belongs to the test. Whole boards and long journeys lie in `test/slow`. A repaired fault gets a case that fails without the repair.
+Run the test files matching your change during development, and run the relevant suites before opening a pull request. On constrained machines, pass `--test-concurrency=2`. Tests must run offline with no real model calls and a controlled clock. Every bug fix requires a regression test that fails without the fix.
 
-## The shape of the program
+When editing documentation or visual assets, also verify:
 
-`core/` is the record and what every part uses, `modules/` the parts such as tasks and messages, `harness/` the adapters for the agents, `surface/` the command, HTTP and MCP, `web/` the page. A module declares its tables, commands and reactions; the help, the rights and the HTTP address come from that. [Writing a module](guide/module.md) goes from the file to the running command, and [chapter 1 of the wiki](docs/wiki/01-structure.md) says why it is built this way.
+```sh
+node tools/docs.mjs --check
+node --test test/docs.test.mjs test/doc-labels.test.mjs test/pictures.test.mjs
+```
 
-## What a change should look like
+## Contribution standards
 
-- One subject for each change, with a sentence on what is different for the person who uses it.
-- No new dependency. No second way of doing something that is there already.
-- Whatever a person reads exists in English and in Chinese. [The glossary](docs/glossary.md) has the one Chinese word for each term.
-- If a command or module changes, run `node tools/docs.mjs --installed` (which refreshes `docs/commands.md`, `docs/http.md`, `docs/errors.md` and `docs/modules.md`). If a page changes that a picture shows, take the picture again; [One look for all pictures](docs/assets/STYLE.md) says how.
+- Keep each change focused on one subject, and include a sentence explaining what changes for users.
+- Add no npm dependencies, and do not introduce a second implementation for behavior that already exists.
+- Maintain bilingual parity (English and Simplified Chinese) for all user-facing text, following [the glossary](docs/glossary.md).
+- After changing commands, HTTP routes, errors, or modules, regenerate reference docs with `node tools/docs.mjs --installed`.
+- After changing a UI view captured in documentation screenshots, regenerate its plates per [the visual style guide](docs/assets/STYLE.md).
 
-Talk about larger things in an [issue](https://github.com/Orbit-Labs-AI/Orbit-Swarm/issues) first, so that your work isn't lost. For holes in the security, see [SECURITY](SECURITY.md).
+Open an [issue](https://github.com/Orbit-Labs-AI/Orbit-Swarm/issues) before starting large architectural changes. Report security vulnerabilities privately as described in [SECURITY.md](SECURITY.md).

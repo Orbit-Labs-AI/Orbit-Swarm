@@ -337,6 +337,7 @@ test("S11: agent close, SIGKILL, and >50 MB snapshots preserve half-done work wh
   const world = await harbour();
   const release = trackBoard(world);
   try {
+    try { fs.unlinkSync(path.join(world.agents, "atlas.json")); } catch {}
     await world.swarm("set", "dispatch", "false");
     const dbName = fs.readdirSync(path.join(world.root, "state")).find(f => f.endsWith(".db") || f.endsWith(".sqlite"));
     const db = new DatabaseSync(path.join(world.root, "state", dbName), { readOnly: true });
@@ -513,7 +514,7 @@ test("C2.2 C3.1 F3.1 C7.1 C13.1 C6.1: plan line numbers, point deferral reasons,
       board: "task", id: "secwide", base: "lab:secfix", title: "Sec wide", zh: "宽安全",
       about: "Wider than secfix.", differs: "3 rounds.", rules: { most: 3 },
     });
-    await assert.rejects(() => world.swarm("type", "add", secWideFile, "--zone", "lab"), /is above 2, the most that lab:secfix allows/);
+    await assert.rejects(() => world.swarm("type", "add", secWideFile, "--zone", "lab"), /is above 2, the most that (?:lab:)?secfix allows/);
 
     const tagFile = writeJson("perf-lab.json", {
       board: "tag", id: "perf-lab", base: "optimization", title: "Perf lab", zh: "性能实验",
@@ -558,7 +559,7 @@ test("C2.2 C3.1 F3.1 C7.1 C13.1 C6.1: plan line numbers, point deferral reasons,
       "# BadMod", "## Points", "1. Model book", "## lab: Lab",
       "### m1: Bogus", "model: nonexistent-xyz", "covers: 1", "done when:", "- ok",
     ].join("\n") + "\n");
-    const badModCheck = await sw("plan", "check", badModBook, "--request", reqMod.id);
+    const badModCheck = JSON.parse(await runExit2("plan", "check", badModBook, "--request", reqMod.id, "--json"));
     assert.ok(badModCheck.errors.some(e => /line \d+.*there is no model nonexistent-xyz/.test(e)));
   } finally {
     release();

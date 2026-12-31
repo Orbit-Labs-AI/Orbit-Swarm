@@ -324,10 +324,15 @@ export class Hub {
     if (this.rest) return;
     if (!checkFile(this)) return;
     this.starting = true;
-    await this.store.reserve();
+    const blockMark = this.settings?.has("diskMarks") ? this.setting("diskMarks")?.[2] : 2;
+    const minFree = Number.isFinite(blockMark) && blockMark < 1
+      ? Math.max(128 * 1024 ** 2, Math.ceil(blockMark * 1024 ** 3) + 64 * 1024 ** 2)
+      : undefined;
+    await this.store.reserve({ minFree });
     if (this.store.needsCheckpoint) await checkpoint(this);
     if (!this.ledger) this.localLedger ??= alone(this);
     this.events.number = () => this.#reserve();
+    this.objects.reclaimCopyPins();
     this.reactions.settle();
     await start(this);
     this.starting = false;
@@ -477,9 +482,11 @@ export class Hub {
       }
     } catch (cause) {
       if (!isDiskFull(cause)) throw cause;
-      this.store.releaseSpare();
+      const released = this.store.releaseSpare();
+      const machine = this.ledger?.id ?? "here";
       const text = "The disk is full: nothing was written. Free some space and retry the command.";
-      this.#disk ??= { at: this.now(), level: 3, class: "machine", by: "hub", ref: "machine/here", text, detail: cause.message };
+      this.#disk ??= { at: this.now(), level: 3, class: "machine", code: "disk.full", thing: "disk/" + machine, by: "hub", ref: "machine/" + machine, text, detail: cause.message };
+      this.live.diskFull = { at: this.now(), releasedSpare: Boolean(released || (this.store.spareNeeded && !this.store.hasSpare)) };
       throw Object.assign(Error(text, { cause }), { code: "full" });
     } finally { this.#news = null; }
     return scheduled(() => {
@@ -509,7 +516,7 @@ export class Hub {
     if (draft.detail != null) draft.detail = boundEvidence(draft.detail).text;
     if (draft.level >= 2 && !kind.startsWith("trouble.") && !this.#admitting) {
       this.#admitting = true;
-      try { this.modules.trouble?.take?.(this, draft); }
+      try { scheduled(() => this.modules.trouble?.take?.(this, draft)); }
       finally { this.#admitting = false; }
     }
     const { seq, at, ref, zone, by, level, machine, class: category, text, data, detail, code, thing, trouble, trace, hop } = draft;
@@ -615,15 +622,19 @@ export class Hub {
     const key = `${where}: ${error.message}`;
     this.log(new Date(this.now()).toISOString(), where, error.stack ?? error);
     try {
-      const story = /ENOSPC|no space left|disk (?:is )?full/i.test(key) ? "hub.disk" : "hub.fault";
-      const site = error.stack?.match(/^\s*at (.+?\.m?js:\d+):\d+/m)?.[1];
-      const machine = this.ledger?.id ?? "here";
-      this.emit("hub.fault", { level: 3, by: "hub", ref: "machine/" + machine, machine, story, detail: error.stack ?? key,
-        data: { step: where, site, code: error.code ?? error.name } });
-      this.count(story);
-      if (this.modules.telemetry?.recordError && !this.resting?.has("telemetry")) {
-        try { this.modules.telemetry.recordError(this, error, { site, at: this.now() }); } catch {}
-      }
+      scheduled(() => {
+        const diskFull = isDiskFull(error) || error.code === "full" || /ENOSPC|no space left|disk (?:is )?full/i.test(key);
+        const story = diskFull ? "hub.disk" : "hub.fault";
+        const site = error.stack?.match(/^\s*at (.+?\.m?js:\d+):\d+/m)?.[1];
+        const machine = this.ledger?.id ?? "here";
+        this.emit("hub.fault", { level: 3, by: "hub", ref: "machine/" + machine, machine, story, detail: error.stack ?? key,
+          ...(diskFull && { class: "machine", code: "disk.full", thing: "disk/" + machine }),
+          data: { step: where, site, code: diskFull ? "disk.full" : (error.code ?? error.name) } });
+        this.count(story);
+        if (this.modules.telemetry?.recordError && !this.resting?.has("telemetry")) {
+          try { this.modules.telemetry.recordError(this, error, { site, at: this.now() }); } catch {}
+        }
+      });
     } catch (second) {
       this.log("could not record it:", second.message);
     }

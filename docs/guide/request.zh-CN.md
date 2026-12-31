@@ -1,8 +1,14 @@
 # 提出需求并跟到底
 
-[English](request.md) | 简体中文 | [全部教程](../README.zh-CN.md#教程)
+[English](request.md) | 简体中文 | [全部教程](../README.zh-CN.md)
 
-写给已经[接入 Agent](connect.zh-CN.md)、项目放在 Git 里的人。照做以后，你的需求有了计划，做完了，检查过，也合并了；中途你改过一次主意，最后的成果在你自己的分支里。这里显示的答复来自 `swarm demo` 里的那份需求。
+本教程带你走完一条需求的完整生命周期：创建分区、绑定代码库、配置自动检查、提交编号需求、校验计划、查看验证证据、中途修改需求、合并分支并完成验收。示例输出取自 `swarm demo`。
+
+| 项目 | 说明 |
+| --- | --- |
+| 用时 | 约 15 分钟 |
+| 前置条件 | 已[接入 Agent](connect.zh-CN.md)的运行中看板，以及一个本地 Git 代码库 |
+| 上一篇 / 下一篇 | [接入你的 Agent](connect.zh-CN.md) / [回答与决定](answer.zh-CN.md) |
 
 <p align="center">
   <picture>
@@ -12,32 +18,38 @@
   <em>从粘贴的三条需求，到合入主线的代码。</em>
 </p>
 
-## 1. 给项目一个分区
+## 1. 创建分区并绑定代码库
+
+打开一个项目分区，并将其绑定到 Git 代码库：
 
 ```sh
 swarm zone open harbour "海港地图" --goal "从渡轮走到镇上的地图"
 swarm repo set harbour --path ~/code/harbour --base main
 ```
 
+预期输出：
+
 ```text
 harbour is open: 海港地图
 harbour/default tracks main
 ```
 
-分区是工作的一部分，有自己的 Agent。第二行写明它对应哪个仓库。服务器在副本上工作，你自己的工作目录保持原样。
+> **内部机制：** 分区把任务、资料、权限与 Agent 组织在同一边界内。Agent 从不直接改动你的工作目录：调度服务基于目标基准分支创建隔离的 Git worktree，并把通过检查的改动合入 `refs/swarm/main`。
 
-## 2. 写明项目怎样检查
+## 2. 添加并批准验证检查
+
+注册一条检查命令并显式批准：
 
 ```sh
 swarm check add 'unit: `npm test` → failed == 0 (read tests)' --zone harbour
 swarm check allow C1
 ```
 
-每次改动合并之前，都会在干净的副本上运行这条命令。它在你的电脑上执行，所以要由你允许。允许之后，服务器会在后台跑三次基线检查，通过后状态才会从 `new` 变为 `on`（可以用 `swarm check list` 查看）。没有测试的项目也可以不写，这时由别的 Agent 来判断。
+每次候选改动合入前，调度服务都会在干净的工作副本上运行该命令。由于命令会在你的机器上执行，必须由你显式批准。批准后，后台会先跑三次基线检查，通过后状态才从 `new` 变为 `on`（用 `swarm check list` 查看）。没有自动测试的项目可以跳过这一步，改由独立 Agent 评审。
 
-## 3. 写下你想要什么
+## 3. 提交带编号的需求
 
-在网页上按 N，把清单贴进去，每一行就成为一条带编号的要求：
+在网页上按 `N` 并粘贴编号清单，每一行都会成为一条独立跟踪的要求：
 
 <p align="center">
   <picture>
@@ -46,7 +58,7 @@ swarm check allow C1
   </picture>
 </p>
 
-在终端里：
+在终端提交：
 
 ```sh
 swarm order "1. 把地图比例尺放大一倍。
@@ -54,18 +66,24 @@ swarm order "1. 把地图比例尺放大一倍。
 3. 解释图例。" --zone harbour
 ```
 
+预期输出：
+
 ```text
 T2 goes to the planner
 ```
 
-写你想得到什么，不必写怎样做；打算分开验收的内容，各写一行。也可以省略 `--zone`，让规划 Agent 按任务书选择或新建分区；如果想在开工前先看计划和将要新建的分区，加上 `--look`。
+描述想要达成的结果，不要指定实现细节；需要分开验收的事项各自占一行。省略 `--zone` 时，规划员会按任务书选择或新建分区；加上 `--look` 可在开工前先审查计划和拟新建的分区。
 
-## 4. 读计划
+## 4. 查看并校验计划
+
+第 4 至第 6 步查看的是已完成的 `swarm demo` 看板（分区 `core` 与 `atlas`、需求 `T2`、任务 `T32`、任务链 `T36`）。在第 1 步创建的 `harbour` 看板上，你的第一条需求是 `T1`，任务书位于 `harbour:/plans/T1.md`，可用 `swarm task list --all` 查询编号。
 
 ```sh
 swarm read core:/plans/T2.md
 swarm task list --all --chain T36
 ```
+
+预期输出：
 
 ```text
 T2   done  core   把地图比例尺放大一倍。
@@ -74,7 +92,9 @@ T35  done  atlas  核对路线  atlas-t35-play
 T36  done  atlas  做一份袖珍索引  atlas-t36-play
 ```
 
-上面的命令读取的是 `swarm demo` 里的示例需求，规划 Agent 把任务书放在 `core`，并在 `atlas` 里添加了图例任务。在第 1 步建好的 `harbour` 看板上，你的第一条需求是 `T1`，任务书在 `harbour:/plans/T1.md`。演示里的第一稿没有任务负责第三条，服务器拒绝了它：“no task covers point 3”。你也可以自己写任务书，先用 `swarm plan check book.md --request T2` 检查（漏掉要求或有语法错误时会返回退出码 2），再用 `swarm plan load book.md --request T2` 载入。计划一被接受，工作就开始。你不必批准，但可以随时阅读和提出意见。在网页上，**任务**把一份需求画成一条条链，看得出哪些已经完成，谁在工作，什么在等什么：
+在 `swarm demo` 中，规划员把任务书保存在 `core`，并在 `atlas` 中创建图例任务。第一稿漏掉了第 3 条要求，调度服务直接拒绝并返回 `no task covers point 3`。你也可以手工编写任务书，用 `swarm plan check book.md --request T2` 校验（缺少覆盖或语法无效时返回退出码 `2`），再用 `swarm plan load book.md --request T2` 载入。
+
+计划通过校验后立即开工。网页上可在**任务**中按依赖链查看进度：
 
 <p align="center">
   <picture>
@@ -83,12 +103,16 @@ T36  done  atlas  做一份袖珍索引  atlas-t36-play
   </picture>
 </p>
 
-## 5. 看一个任务
+## 5. 查看任务验证证据
+
+查看任务详情与验证记录（在自己的看板上将 `T32` 替换为 `swarm task list --all` 中的编号；`R5` 等运行编号会随历史递增）：
 
 ```sh
 swarm task show T32
 swarm proof show T32
 ```
+
+预期输出：
 
 ```text
 P6  met  task/T32  round 2
@@ -98,7 +122,9 @@ clear: 读者看得出距离是怎样换算的。
   pass  core-t32-play-2  三个方格现在是六个地图单位，乘数就是比例，一看就懂。  map.mjs:2
 ```
 
-这是第二轮。第一轮测试没有通过，任务带着原因退回给作者。第二个条件没法用命令测试，所以由另一个 Agent 读过改动，并写明在哪一行看到的。在任务页上，这些写在**完成条件**里：
+> **内部机制：** 验证记录同时绑定确定性命令结果（由调度服务直接运行）和定性评审结论（选派评审员时排除作者本人及其模型家族）。每轮失败与行级证据都会保留，后续复核能看到完整的返工依据。
+
+网页上这些条件显示在任务页的**完成条件**下：
 
 <p align="center">
   <picture>
@@ -107,7 +133,9 @@ clear: 读者看得出距离是怎样换算的。
   </picture>
 </p>
 
-## 6. 改主意
+## 6. 中途修改需求
+
+修改现有要求、追加新要求或划掉一条要求（以 `swarm demo` 的 `T2` 为例；在 `harbour` 上替换为 `T1`）：
 
 ```sh
 swarm point set T2 3 "解释图例和两种符号。" --base 1
@@ -115,11 +143,17 @@ swarm order "注明售货亭几点开门" --request T2
 swarm point drop T2 2 "标注保持现在的样子" --base 1
 ```
 
+预期输出：
+
 ```text
 core-2 point 3@2 updated
 ```
 
-第一行修改一条要求，第二行增加一条，第三行划掉一条。计划载入前后都可以直接执行这三条命令，`swarm task show T2` 会立刻显示最新的要求和版本号。`--base` 是你读过的版本，这样就不会覆盖别人刚做的修改。相关的任务会收到通知，已经完成的任务会提醒负责人按新要求核对，已打开的验收通知也会自动撤回，等修订完成后再重新发给你。已经验收的要求不能被 `point set` 或 `point drop` 静默改动：请用 `swarm point reopen T2 3 "…" --base 2` 退回修改，或用 `swarm order "…" --request T2` 新增一条要求。在网页上，直接写在需求页那几条要求的下面：
+以上三条命令在计划载入前后都可执行，`swarm task show T2` 会立刻反映最新内容与版本号。
+
+> **内部机制：** `--base` 提供乐观并发控制，防止并发编辑静默覆盖彼此。受影响的进行中任务会收到变更通知，已完成任务会标记需重新核对，已发出的验收通知会自动撤回直到修订完成。已验收的要求不可用 `point set` 或 `point drop` 静默改动；请改用 `swarm point reopen T2 3 "…" --base 2` 重开，或用 `swarm order "…" --request T2` 追加新要求。
+
+网页上直接在需求页的要求列表下方编辑：
 
 <p align="center">
   <picture>
@@ -128,9 +162,9 @@ core-2 point 3@2 updated
   </picture>
 </p>
 
-## 7. 把成果拿过来
+## 7. 将完成的结果合并到你的分支
 
-通过的成果会合并在一起。**运行**的**代码库**里，看得到哪些还在各自的分支上，哪些已经合入主线：
+通过验证的任务会按顺序合入 Swarm 集成分支引用。在**运行**的**代码库**中可同时查看待合分支与已合提交：
 
 <p align="center">
   <picture>
@@ -139,13 +173,15 @@ core-2 point 3@2 updated
   </picture>
 </p>
 
-它们放在你的仓库里，和你自己的分支分开。像看同事的分支那样看一遍，满意了再合并：
+像审阅同事分支一样查看并合并 `refs/swarm/main`：
 
 ```sh
 git log --oneline --graph refs/swarm/main
 git diff main...refs/swarm/main
 git merge refs/swarm/main
 ```
+
+预期输出：
 
 ```text
 *   c3e9367 core-7: 标出地图北向
@@ -154,11 +190,11 @@ git merge refs/swarm/main
 * 4183e6b 开始画地图
 ```
 
-如果希望自己的分支在没有被任何工作目录检出且未分叉时自动快进，就用 `swarm repo set harbour --path ~/code/harbour --base main --into main` 说明。当 `main` 正被检出时，服务器仍只更新 `refs/swarm/main` 而不改动你的工作目录，并提醒你运行 `git merge --ff-only refs/swarm/main`。随时可以运行 `swarm repo show --zone harbour` 查看路径、目标引用和送达状态。项目在 GitHub 上时，`--remote owner/name --pulls open` 会把任务变成合并请求。
+如果希望目标分支在未被任何工作目录检出且未分叉时自动快进，执行 `swarm repo set harbour --path ~/code/harbour --base main --into main`。当 `main` 正被检出时，调度服务仍只更新 `refs/swarm/main`，并提示运行 `git merge --ff-only refs/swarm/main`。随时运行 `swarm repo show --zone harbour` 查看状态；需要生成 GitHub 合并请求时加上 `--remote owner/name --pulls open`。
 
-## 8. 验收
+## 8. 验收已完成的需求
 
-只要所有要求都已完成，这份需求就会立刻出现在**待你处理**里，不必等其他未关联要求的子任务结束。可以全部接受，也可以写一句话退回其中一条，之后只重做这一条。每条要求旁边的数字，是它的检查里有几项成立。
+所有要求完成后，需求会立刻出现在**待你处理**中，不必等待未关联要求的子任务结束。你可以整单接受，或附带说明退回某一条（每条旁边的数字表示已满足的检查数）：
 
 <p align="center">
   <picture>
@@ -167,13 +203,26 @@ git merge refs/swarm/main
   </picture>
 </p>
 
-也可以在交互式本地终端里直接查看并验收：
+也可以在交互式本地终端查看并验收：
 
 ```sh
 swarm notice show N1
 swarm settle N1 accept
 ```
 
-如果只退回其中一条，写上编号和原因：`swarm settle N1 back --point "1=说明两种符号"`。涉及支出、对外发送或权限等敏感批准项仍在已登录的浏览器中确认（`swarm open N1`），本地权限请求也可以用 `swarm agent allow` 处理。
+单独退回某条要求：`swarm settle N1 back --point "1=说明两种符号"`。涉及支出、对外发送或权限等敏感批准项需在已登录的浏览器确认（`swarm open N1`），本地权限请求也可用 `swarm agent allow` 处理。
 
-任务和计划见 [Wiki 第 2 章](../wiki/02-requests-and-tasks.zh-CN.md)，检查和合并见[第 3 章](../wiki/03-checks-and-landing.zh-CN.md)。
+## 常见问题排查
+
+| 现象 | 原因 | 处理方式 |
+| --- | --- | --- |
+| 检查添加后停留在 `new` | 尚未批准，或基线检查仍在运行 | 执行 `swarm check allow <编号>` 并用 `swarm check list` 查看状态 |
+| 计划被拒并报 `no task covers point N` | 有要求缺少对应任务 | 补全任务行后运行 `swarm plan check book.md --request <编号>` 复核 |
+| `point set` 报版本不匹配 | 其他编辑已递增该条版本号 | 运行 `swarm task show <编号>`，用当前版本号填入 `--base` |
+| 合入后 `main` 未前进 | 目标分支正被检出或已分叉 | 运行 `git merge --ff-only refs/swarm/main` 或手工处理分叉 |
+
+## 下一步
+
+- **上一篇 / 下一篇：** [接入你的 Agent](connect.zh-CN.md) / [回答与决定](answer.zh-CN.md)。
+- **架构原理：** [Wiki 第 2 章：需求与任务](../wiki/02-requests-and-tasks.zh-CN.md)与[第 3 章：检查与合入](../wiki/03-checks-and-landing.zh-CN.md)。
+- **接口参考：** [命令清单](../commands.md)与[HTTP 地址](../http.md)。

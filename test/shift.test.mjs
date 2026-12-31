@@ -1,8 +1,8 @@
+import { kernel, root, person, stop } from "./kernel.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { kernel, root, person, stop } from "./kernel.mjs";
 import { claim, relinquish } from "../host/writer.mjs";
 import { Shifts } from "../modules/session/shift.mjs";
 import { alive, stop as terminate } from "../host/process.mjs";
@@ -330,4 +330,61 @@ test("Day-2: closing a shift without output after a non-final report finalizes r
   const cursor = { ...updated, shift: 2, lease: "L2", slot: "work", task: "T1", epoch: [1, 1] };
   const got = receive(cursor, { v: 1, session: s.name, lease: "L2", slot: "work", task: "T1", epoch: [1, 1], shift: 2, lo: 1, n: 1, final: false }, "here", () => {});
   assert.deepEqual(got.ack, [2, 1]);
+});
+
+test("S31 (#36908) hub.start() restore closes stopped working/blocked shifts cleanly under frame needs scope and recovers active work", async t => {
+  const hub = kernel(t);
+  hub.live.play = true;
+  const now = hub.now();
+  hub.tables.zone.add({ id: "core", title: "Core", opened: now });
+  const tActive = hub.modules.task.add(hub, { id: "core-active", title: "Active work", zone: "core", owner: "w-active", state: "doing" }, "user");
+  const tBlocked = hub.modules.task.add(hub, { id: "core-blocked", title: "Blocked work", zone: "core", owner: "w-blocked", state: "doing" }, "user");
+  person(hub, "w-active", { harness: "play", origin: "hub", machine: "here", state: "working", task: tActive.id, shift: 1, told: "continue active" });
+  person(hub, "w-notask", { harness: "play", origin: "hub", machine: "here", state: "working", task: null, shift: 1, told: "standalone" });
+  person(hub, "w-blocked", { harness: "play", origin: "hub", machine: "here", state: "blocked", ask: "1:1", task: tBlocked.id, shift: 1, told: "blocked work" });
+  hub.tables.lease.add({
+    id: "here:1", node: "here", what: "agent", request: { byHand: true }, digest: "d1", takes: {},
+    person: "user", zone: "core", session: "w-active", epoch: [1, 1], state: "held", ahead: now, asked: now, began: now
+  });
+  for (const [name, lease, req] of [
+    ["w-active", "here:1", JSON.stringify({ key: "k1", byHand: true })],
+    ["w-notask", null, JSON.stringify({ key: "k2" })],
+    ["w-blocked", null, JSON.stringify({ key: "k3" })]
+  ]) {
+    hub.store.run(`INSERT INTO shift(session,n,kind,state,request,harness,writer,lease,pid,born,boot,"group",wire,outbox,began,opened)
+      VALUES(?,1,'program','running',?,'play',?,?,99997,1,'00000000-0000-0000-0000-000000000001',99997,?,'[]',?,?)`,
+      name, req, "w-" + name, lease, JSON.stringify({ v: 1, phase: "ready" }), now, now);
+  }
+  const retryTimers = new Map();
+  const origLater = hub.later.bind(hub);
+  hub.later = (key, ms, fn) => {
+    if (key.startsWith("retry/") && fn) { retryTimers.set(key, fn); return; }
+    return origLater(key, ms, fn);
+  };
+  hub.work.kick = () => {};
+
+  // Real hub.start() runs session.start() inside core/frame.mjs needs-scoped AsyncLocalStorage.
+  await hub.start();
+
+  assert.equal(hub.events.count("kind='hub.fault'"), 0, "restore must not throw session must declare needs: repo");
+  for (const name of ["w-active", "w-notask", "w-blocked"]) {
+    const row = hub.store.get("SELECT state, ended, released, why FROM shift WHERE session=? AND n=1", name);
+    assert.equal(row.state, "closed", name + " shift closed");
+    assert.ok(row.ended != null && row.released != null, name + " shift ended and released");
+    assert.equal(row.why, "program ended");
+  }
+  assert.equal(hub.tables.lease.get("here:1").state, "ended", "previous shift lease released");
+  assert.equal(hub.tables.session.get("w-active").state, "lost");
+  assert.equal(hub.tables.session.get("w-notask").state, "idle");
+  assert.equal(hub.tables.session.get("w-blocked").state, "lost");
+  assert.equal(hub.tables.session.get("w-blocked").ask, null);
+  assert.ok(retryTimers.has("retry/w-active"), "active working session scheduled for immediate recovery");
+  assert.ok(retryTimers.has("retry/w-blocked"), "blocked active session scheduled for immediate recovery");
+
+  // Recovery opens shift 2 and preserves byHand from the prior shift.
+  retryTimers.get("retry/w-active")();
+  assert.equal(hub.tables.session.get("w-active").shift, 2);
+  assert.equal(hub.tables.session.get("w-active").state, "starting");
+  const shift2Req = JSON.parse(hub.store.value("SELECT request FROM shift WHERE session='w-active' AND n=2"));
+  assert.equal(shift2Req.byHand, true);
 });

@@ -8,7 +8,7 @@ import { clock, span } from "../core/text.mjs";
 import { duration } from "../core/value.mjs";
 import { diskAdvice, fail } from "../core/answer.mjs";
 import pkg from "../package.json" with { type: "json" };
-import { listBackups, propagateErasure, readRemoteBackup, recordWipe } from "../core/backup.mjs";
+import { cleanupBackupStaging, listBackups, propagateErasure, readRemoteBackup, recordWipe } from "../core/backup.mjs";
 import { importItem } from "./watch/import.mjs";
 import { decommission, exchange, exportBoard } from "../core/export.mjs";
 import { atTerminal } from "../core/rights.mjs";
@@ -16,7 +16,7 @@ import { acknowledgeKeyPin, advertiseMove, assertNotFenced, getKeyRotationState,
   machineName, MOVE_SQL, moveServer, rotateServerKey, serveMove,
   stateDirOf } from "../core/move.mjs";
 import { accessReviewAdvice, advanceGeneration, BOARD_SQL, fetchItem, generation, isAccessReviewPending } from "../core/restore.mjs";
-import { blockedAdvice, DEFAULT_DISK_MARKS, DEFAULT_WAL_MARKS, HOUR_MS, validateDeadManUrl } from "../core/watch-policy.mjs";
+import { blockedAdvice, classifyDiskLevel, DEFAULT_DISK_MARKS, DEFAULT_WAL_MARKS, HOUR_MS, validateDeadManUrl } from "../core/watch-policy.mjs";
 import { cacheOf, checkDisk, checkWal, emit } from "./watch/monitor.mjs";
 import { checkDatabase, due, isUpkeepPaused, makeBackup, runProbe, runUpkeep, seedHousekeeping } from "./watch/maintenance.mjs";
 
@@ -35,9 +35,33 @@ CREATE TABLE IF NOT EXISTS housekeeping (
 CREATE INDEX IF NOT EXISTS housekeeping_next ON housekeeping(next_due);
 `;
 
+function diskPausedByReserve(hub) {
+  return Boolean(hub.live.diskFull?.releasedSpare || (hub.live.diskFull && hub.store.spareNeeded && !hub.store.hasSpare));
+}
+
+function liveDisk(hub) {
+  const c = cacheOf(hub);
+  if (c.disk.synthetic || !hub.store.file || hub.store.file === ":memory:") return c.disk;
+  try {
+    const dir = stateDirOf(hub);
+    const stat = fs.statfsSync(dir);
+    const freeBytes = stat.bavail * stat.bsize;
+    const freeGb = Number((freeBytes / (2 ** 30)).toFixed(2));
+    const db = hub.store.file;
+    const stateBytes = ["", "-wal", "-shm"].reduce((n, ext) => n + (fs.statSync(db + ext, { throwIfNoEntry: false })?.size ?? 0), 0);
+    const stateGb = Number((stateBytes / (2 ** 30)).toFixed(3));
+    const status = classifyDiskLevel(freeBytes / (2 ** 30), hub.setting("diskMarks"));
+    const blockWrites = status.blockWrites || diskPausedByReserve(hub);
+    return { ...c.disk, freeGb, stateGb, ...status, blockWrites, uploadsPaused: status.stopUploadsRuns || blockWrites };
+  } catch {
+    return c.disk;
+  }
+}
+
 function operationStatus(hub) {
   const pause = hub.live.reviewHistory ? "history" : "rest";
-  const blockedBy = hub.live.copied ? null : hub.readOnly ? "read" : hub.rest ? pause : cacheOf(hub).disk.blockWrites ? "full" : null;
+  const disk = liveDisk(hub);
+  const blockedBy = hub.live.copied ? null : hub.readOnly ? "read" : hub.rest ? pause : (disk.blockWrites || diskPausedByReserve(hub)) ? "full" : null;
   return { ...(blockedBy && { blockedBy }),
     ...(isAccessReviewPending(stateDirOf(hub)) && { accessReviewPending: true }) };
 }
@@ -45,7 +69,7 @@ function operationStatus(hub) {
 function health(hub) {
   if (hub.access) return hub.health();
   const now = hub.now(), c = cacheOf(hub);
-  const { freeGb, stateGb, full } = c.disk, { lastAt, tried, second, encrypted, secondLastAt, secondError } = c.backup;
+  const { freeGb, stateGb, full } = liveDisk(hub), { lastAt, tried, second, encrypted, secondLastAt, secondError } = c.backup;
   let { mb: dbMb, walMb, checkedAt, check } = c.database;
   if (hub.store.file && hub.store.file !== ":memory:") {
     const dbBytes = fs.statSync(hub.store.file, { throwIfNoEntry: false })?.size;
@@ -205,14 +229,15 @@ export const watch = {
     if (name === "set" && args.name === "deadManUrl") {
       validateDeadManUrl(args.value ?? "", caller);
     }
-    if (name.startsWith("server.")) return;
-    const disk = cacheOf(hub).disk;
+    if ((name === "demo.clock" || (name === "set" && args.name === "diskMarks")) && atTerminal(caller)) return;
+    if (name.startsWith("server.") && name !== "server.backup") return;
+    const disk = name === "server.backup" ? liveDisk(hub) : cacheOf(hub).disk;
     const bulk = ["run", "write", "vault.import"].includes(name);
     if (bulk && hub.ledger?.pinnedBytes?.()) {
       fail("full", caller?.lang === "zh" ? "服务器正在保留尚未同步的记录，请等副本追上后重试。" :
         "The server is retaining unsynced history. Retry when the copy catches up.");
     }
-    if (disk.blockWrites || disk.uploadsPaused && bulk) {
+    if (disk.blockWrites || diskPausedByReserve(hub) || (disk.uploadsPaused && bulk)) {
       fail("full", diskAdvice(caller?.lang), { next: "swarm server show" });
     }
     assertNotFenced(hub, args.zone);
@@ -255,6 +280,8 @@ export const watch = {
     hub.store.exec("CREATE INDEX IF NOT EXISTS backup_begun ON answer(body) WHERE state='begun'");
     hub.store.exec("CREATE INDEX IF NOT EXISTS backup_pending ON job(ref) WHERE ref IS NOT NULL");
     hub.store.exec("CREATE INDEX IF NOT EXISTS active_nodes ON device(id) WHERE kind='node' AND state='open'");
+    cleanupBackupStaging(path.join(stateDirOf(hub), "backups"));
+    hub.objects?.reclaimCopyPins?.();
     seedHousekeeping(hub);
     hub.modules.trouble?.audit(hub);
     const [latest] = backups(hub, { limit: 1 });
@@ -266,8 +293,18 @@ export const watch = {
       secondLastAt: remote?.lastOkAt ?? null,
       secondError: remote?.ok === false ? (remote.error ?? null) : null
     };
+    c.offSetting?.();
+    c.offSetting = hub.listen(({ events }) => {
+      if (!hub.closing && events.some(e => e.kind === "setting.changed" && e.data?.name === "diskMarks")) {
+        hub.after(() => checkDisk(hub));
+      }
+    });
     hub.after(() => checkDisk(hub));
     hub.after(() => checkWal(hub));
+  },
+  stop(hub) {
+    const c = hub.live.watch;
+    if (c?.offSetting) { c.offSetting(); delete c.offSetting; }
   },
   reads: {
     health: {

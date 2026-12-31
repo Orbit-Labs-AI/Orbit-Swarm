@@ -134,8 +134,8 @@ async function show(world, request, { check, pace, clock, signal, words, zh }) {
     if (schedule && (e.kind === "task.done" || e.kind === "message.closed") && await copyReady(e, done) && done.has("task/" + schedule.id)) {
       await client.do("set", { name: "restFor", value: "0.2" });
       const { rows: open } = await client.read("sessions", { open: true, limit: 200 });
-      const idleDone = open.filter(s => s.state === "idle" && s.task && done.has("task/" + s.task)).map(s => s.name);
-      if (idleDone.length) await client.do("agent.close", { names: idleDone, why: "its work is done" });
+      const doneSessions = open.filter(s => s.state !== "visited" && s.task && done.has("task/" + s.task)).map(s => s.name);
+      if (doneSessions.length) await client.do("agent.close", { names: doneSessions, why: "its work is done" });
       await swarm("say", "@ben " + words.quay.again, "--urgent", "--at", "15s", "--every", "2m", "--most", "60");
       return { id: request.id, schedule: schedule.id, landing };
     }

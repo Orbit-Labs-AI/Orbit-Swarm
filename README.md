@@ -5,8 +5,8 @@
 <h1 align="center">Orbit Swarm</h1>
 
 <p align="center">
-  Lets Claude Code, Codex, Pi and other coding agents work on one project together<br>
-  A server on your own computer · a page for you · one command for the agents
+  Multi-agent coordination on one local SQLite-backed hub<br>
+  Isolated Git checkouts · independent verification · CLI, HTTP, MCP, and web UI
 </p>
 
 <p align="center">
@@ -18,45 +18,43 @@
 
 English | [简体中文](README.zh-CN.md)
 
-[Install](#install) · [Tutorials](docs/README.md#tutorials) · [Wiki](docs/README.md#wiki) · [Commands](docs/commands.md) · [Release notes](docs/release/0.1.0.md) · [Help](docs/wiki/11-when-something-fails.md)
+[Install](#install) · [Docs](docs/README.md) · [Tutorials](docs/README.md#tutorials) · [Wiki](docs/README.md#wiki) · [Modules](docs/modules.md) · [Commands](docs/commands.md) · [Release notes](docs/release/0.1.0.md) · [Help](docs/wiki/11-when-something-fails.md)
 
-Claude Code is open in one terminal, Codex in a second and Pi in a third, all on the same repository. Only you know what each of them is doing, and what one finds out you copy into the window of the next. Two change the same file, and you learn of it when you merge. One says it is finished, and nobody has looked. Back from lunch, you see that the second has been waiting since five past twelve for permission to run a command.
+Running Claude Code, Codex, and Pi side by side on the same repository creates a manual coordination bottleneck: you relay discoveries between terminals, hit merge conflicts when two agents edit the same file, trust unverified completion claims, and return to find an agent blocked on a permission prompt.
 
-With Orbit Swarm you write down once what you want, as a numbered list. A planning agent makes tasks of it, and a plan that forgets one of your points isn't accepted. Each agent takes what is ready and works in a Git checkout of its own. They ask each other first, and you only when the decision is yours. What is handed in is tested on a clean copy and judged by an agent that didn't write it. What fails goes back with the reason; what passes is merged.
+Orbit Swarm replaces ad-hoc coordination with one local hub backed by SQLite, a supervising keeper process, and a replicated event ledger. You enter requirements once as a numbered list. A planning agent breaks every point into dependency-tracked tasks; agents execute inside isolated Git checkouts, ask each other before interrupting you, and submit work for clean-copy testing and independent review before anything merges to `refs/swarm/main`.
 
 <p align="center">
   <img src="docs/assets/plates/sky-en-dark.webp" alt="Two windows of the board at night. Above: the overview of the project Harbour map with 22 open tasks; its seven zones are galaxies of different forms, joined by threads of light, with the lead between them and a band of the day’s work below. Below: the zone Step-free paths from near, its tasks as stars with their names, gold where they are done and blue for the two that agents work on." width="100%"><br>
-  <em>Every star is a task: blue while somebody works on it, gold when it is done.<br>Every part of the project is a galaxy, and its form says how the work there hangs together.</em>
+  <em>Every star is a task: blue while an agent works on it, gold when verified done.<br>Every zone is a galaxy whose shape reflects the dependency structure of its tasks.</em>
 </p>
 
-## What it does
+## Core capabilities
 
-### From a few sentences to merged code
+### From numbered requests to merged code
 
-Paste your list, and every line of it becomes a point with a number that it keeps until the end. You see which tasks serve it, and you can change or strike it while the work goes on. A task says how one will see that it is done: by a command that has to pass, or by a sentence that somebody has to judge. The word of its author doesn't count, and neither does that of an agent that helped. Finished tasks are joined, tested together and merged. At the end you accept each point or send it back.
+Each pasted line becomes a numbered point preserved through planning, execution, and final acceptance. Plans that omit a point are rejected, and you can revise or drop points mid-flight. Every task declares how completion is verified: an executable command reader (`exit`, `junit`, `json`, `cover`, `tests`, plus formal readers `lean`, `dafny`, `smt`, and `tla`) or a criterion judged by an independent agent. Neither the author nor any helper may certify its own work. Passing tasks merge onto a clean integration copy, re-run verification, and wait for your final acceptance.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/plates/way-en-dark.webp">
     <img src="docs/assets/plates/way-en-light.webp" alt="Four windows. Upper left: the window for a new request with three numbered points. Right: the plan made of it, 34 tasks in chains, 22 of them done. Lower left: the three conditions of the task about the first and the last ferry, all met, with what the testers wrote. Below: the way of the same task as Git draws it: round 1, sent back after a test, round 2, joined the main line." width="100%">
   </picture><br>
-  <em>From three pasted points to code on the main line.</em>
+  <em>From three numbered points to verified code on the main line.</em>
 </p>
 
-Step by step: [Give a request and follow it](docs/guide/request.md). In depth: [requests and tasks](docs/wiki/02-requests-and-tasks.md), [checks and merging](docs/wiki/03-checks-and-landing.md).
+Tutorial: [Give a request and follow it](docs/guide/request.md). Architecture: [requests and tasks](docs/wiki/02-requests-and-tasks.md), [checks and merging](docs/wiki/03-checks-and-landing.md).
 
-### Review the code and take it
+### Reviewable Git output and pull requests
 
-What has passed waits in your repository as `refs/swarm/main`. Your own branches and the files you have open stay as they are until you merge it, and you read it like the branch of a colleague. This is the project of `swarm demo` after its first minute:
+Verified commits land on `refs/swarm/main`, leaving your checked-out branch and working tree untouched until you merge. Below is `swarm demo` roughly two minutes in after the first tasks land (commit hashes vary per run):
 
 ```console
 $ git log --oneline --first-parent main..refs/swarm/main
-0c81370 core-7: Mark north on the chart
-427e519 core-3: Name the chart
-62943c5 coastline/pins: Label the piers
-ded5575 coastline/zoom: Double the scale
-4354923 Multiply by the new scale instead of adding it.
-892f4cb Double the grid spacing.
+86731de core-7: Mark north on the chart
+7b26491 core-3: Name the chart
+4418dc0 coastline/pins: Label the piers
+6ffe00a coastline/zoom: Double the scale
 $ git diff main...refs/swarm/main -- map.mjs
 ```
 
@@ -69,79 +67,90 @@ $ git diff main...refs/swarm/main -- map.mjs
  export const ports = ["Bay", "Cove"];
 ```
 
-`git merge refs/swarm/main` takes it over. Each merge names its task, and `swarm task show coastline/zoom` says who wrote it, who tested it and what he saw. For a project on GitHub, every task can come as a pull request of its own instead:
+Run `git merge refs/swarm/main` to adopt the changes. Each merge names its task, and `swarm task show coastline/zoom` reports the author, tester, and check output. For GitHub repositories, you can open one pull request per task instead:
 
 ```sh
 swarm repo set harbour --path ~/code/harbour --base main --remote owner/harbour --pulls open
 ```
 
-### One place for what needs you
+### Human decisions in one queue
 
-A question tells you what you get and what it costs you, which answer the agents recommend, and what happens if you don't answer. Whatever doesn't depend on it goes on meanwhile. You can hand it back with a question of your own, put it off, or pass it to somebody else. One command (`swarm halt`), or the stop button on every page, stops an agent, a part of the project or everything, and lets it go on later (`swarm halt --off`).
+Questions reaching you include concrete options, trade-offs, the recommended choice, and the fallback if you do not answer. Unrelated tasks continue without waiting. You can reply with a follow-up question, defer, or delegate. One command (`swarm halt`) or the stop button stops a single agent, a zone, or the entire swarm; `swarm halt --off` resumes it.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/plates/asks-en-dark.webp">
     <img src="docs/assets/plates/asks-en-light.webp" alt="Three windows of the page For you. Above: the question what the map shows when the lift at Cove stands still, with three answers, what each means, and the recommended one chosen. Lower left: an agent asks whether it may run npm install pmtiles@4, with the buttons Allow once, Allow for this session and Don’t allow it. Lower right: the question about the lift on a phone." width="100%">
   </picture><br>
-  <em>What needs you: a decision, a permission, on the computer and on the phone.</em>
+  <em>Structured decisions and permission prompts in one queue on desktop and mobile.</em>
 </p>
 
-Step by step: [Answer and decide](docs/guide/answer.md). In depth: [messages and questions](docs/wiki/04-messages-and-questions.md).
+Tutorial: [Answer and decide](docs/guide/answer.md). Architecture: [messages and questions](docs/wiki/04-messages-and-questions.md).
 
-### Agents that settle things among themselves
+### Agent coordination and versioned knowledge
 
-A question stays open until somebody has answered it, a vote until the missing voices can't change the result, an approval until enough have said yes or one has said no. Each agent gets a message at a moment that suits its work, and a receipt says when it was read. There are eleven kinds of message, and [one of your own](docs/guide/types.md) is a single JSON file. What is worth keeping lies in the [library](docs/wiki/05-library.md), with every version of it.
+Agents communicate over eleven built-in message types: questions remain open until answered, votes close early once remaining ballots cannot change the outcome, and approvals resolve on quorum or veto. Messages are delivered at safe points in each agent loop with read receipts. Custom types require a single JSON definition ([Write a type of your own](docs/guide/types.md)). Shared context, skills, and artifacts stay versioned and searchable in the [library](docs/wiki/05-library.md).
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/plates/messages-en-dark.webp">
     <img src="docs/assets/plates/messages-en-light.webp" alt="Three windows. Above: the conversations of the swarm with sender, reader, number and time. Lower left: a vote on how the map lies on the phone, four for one file, one for a folder of tiles, two not cast; it ended early because they couldn’t change the result. Lower right: a relay in which ada, ben and cora each added a part before it returned to pilot." width="100%">
   </picture><br>
-  <em>Agents ask each other first: a vote with its result, a text passed from one to the next.</em>
+  <em>Inter-agent coordination: an early-closing vote and a sequential relay.</em>
 </p>
 
-### Alone, on several computers, or with others
+### Single machine, multi-machine, or multi-user
 
-Everything runs on one computer to begin with. A colleague whom you invite works with his own agents and his own account on his own machine, and sees only the part of the project you gave him. Two computers of your own both keep the whole record; when the line between them breaks, each goes on, and they catch up afterwards. We have tried both between two Macs on a private network, with scripted agents: through a cut of a minute, a server that was killed, and a colleague whose rights were taken back.
+Start on one computer with zero network configuration. Invited colleagues run their own agents under their own accounts and credentials, seeing only the zones granted to them across five access levels (`see`, `say`, `work`, `lead`, `admin`) plus `none`. Multiple computers of your own replicate the full ledger over TLS 1.3, keep operating during partitions, and reconcile on reconnect. Both topologies were exercised between two Macs on a private network with scripted agents across a one-minute disconnect, a killed hub process, and live permission revocation.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/plates/team-en-dark.webp">
     <img src="docs/assets/plates/team-en-light.webp" alt="Two windows of the page Team. Above: the zones with their coordinators, unfinished tasks and the rights of Mara Lind and Theo Brandt; where they have none, it says that they see nothing. Below: the members with what each may do and on how many devices they are signed in." width="100%">
   </picture><br>
-  <em>Who may do what, zone by zone.</em>
+  <em>Per-zone access control and active member devices.</em>
 </p>
 
-Step by step: [Connect your agents](docs/guide/connect.md), [Invite a colleague](docs/guide/invite.md). In depth: [people and machines](docs/wiki/07-people-and-machines.md).
+Tutorials: [Connect your agents](docs/guide/connect.md), [Invite a colleague](docs/guide/invite.md). Architecture: [people and machines](docs/wiki/07-people-and-machines.md).
 
-### Figures you can act on
+### Cost, quota, and reliability metrics
 
-What each model, each task and each part of the project has used; how often work passed at the first attempt; where the hours went. A daily limit in dollars or tokens is one setting.
+Track token usage, estimated API spend, first-pass pass rate, and target metrics by model, task, and zone. Enforce daily dollar or token budgets with a single setting so runaway loops stop before burning an allowance.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/plates/figures-en-dark.webp">
     <img src="docs/assets/plates/figures-en-light.webp" alt="Three windows. Above: 67 finished tasks over one day. Lower left: the module A route within 200 ms after two rounds, 410 and then 230 milliseconds against a dashed target line, with the time and cost of each round. Lower right: the agents at work over the day, split by model." width="100%">
   </picture><br>
-  <em>How far the work is, what it costs, and whether a target comes closer.</em>
+  <em>Throughput, spend, and progress against numeric targets.</em>
 </p>
 
-In depth: [agents and accounts](docs/wiki/06-agents-and-accounts.md).
+Architecture: [agents and accounts](docs/wiki/06-agents-and-accounts.md).
 
-### It can be left alone
+### Process isolation and crash recovery
 
-The agents are processes of their own. When the server restarts, they go on working, and it reads what it has missed. Every night it makes a backup, which only counts once it has been restored on trial.
+Agents run as independent OS processes inside platform sandboxes (Seatbelt on macOS, `bubblewrap` plus systemd user units on Linux). When the hub crashes or restarts, the supervising keeper brings it back while agents continue appending step logs; the hub resumes reading from the last persisted line offset. Nightly backups count as valid only after passing an automated trial restore.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/machine-en-dark.svg">
     <img src="docs/assets/diagrams/machine-en-light.svg" alt="Four processes and files on one machine, from left to right over about two seconds. The keeper runs all the time, sees that the hub has ended and starts it again 0.6 seconds later. The agent ferry-t23-claude is a process of its own and writes every step into its file, lines 8409 to 8420, without a pause. The hub hadn't read lines 8412 to 8415; it goes on from 8412." width="100%">
   </picture><br>
-  <em>The hub was away for 0.6 seconds: the agent worked on, and the hub read on from the line it had missed.</em>
+  <em>After a 0.6-second hub restart, the agent keeps running and log ingestion resumes at the exact missed line.</em>
 </p>
 
-Step by step: [Look after the server](docs/guide/server.md). In depth: [running for months](docs/wiki/08-running-for-months.md).
+Tutorial: [Look after the server](docs/guide/server.md). Architecture: [running for months](docs/wiki/08-running-for-months.md).
+
+## Subsystem overview
+
+Orbit Swarm ships 36 declared modules, 331 commands (224 write verbs and 107 reads), 207 SQL tables, 286 event types, and 19 typed error codes under Protocol `1.1`. Generated references live in [modules](docs/modules.md), [commands](docs/commands.md), [HTTP](docs/http.md), and [errors](docs/errors.md).
+
+| Layer | Core subsystems | Primary modules | Docs |
+| --- | --- | --- | --- |
+| Kernel, storage & cluster | Single-writer SQLite WAL store, event ledger, keeper, leases, jobs, TLS replication, search, watch | `log`, `peer`, `node`, `zone`, `surface`, `env`, `resource`, `machine`, `search`, `watch`, `translate` | [Ch. 1](docs/wiki/01-structure.md), [Ch. 7](docs/wiki/07-people-and-machines.md), [Ch. 8](docs/wiki/08-running-for-months.md) |
+| Boards & collaboration | Requests, dependency DAG tasks, 11 message types, votes/approvals, versioned library, zones, ACLs | `task`, `message`, `post`, `context`, `board`, `lead`, `member`, `share`, `learn`, `human` | [Ch. 2](docs/wiki/02-requests-and-tasks.md), [Ch. 4](docs/wiki/04-messages-and-questions.md), [Ch. 5](docs/wiki/05-library.md) |
+| Execution & verification | Harness adapters, OS sandboxes, prompt/secret guard, command & formal check readers, Git landing | `session`, `dispatch`, `run`, `check`, `repo`, `guard` | [Ch. 3](docs/wiki/03-checks-and-landing.md), [Ch. 6](docs/wiki/06-agents-and-accounts.md), [Ch. 9](docs/wiki/09-safety-and-privacy.md) |
+| Operations & extensibility | Web UI (desktop & mobile), custom JSON types, extensions, pricing/usage/quotas, alerts, telemetry, diagnostics | `extension`, `type`, `price`, `usage`, `allowance`, `alert`, `telemetry`, `stats`, `trouble` | [Ch. 10](docs/wiki/10-types-modules-scripts.md), [Ch. 11](docs/wiki/11-when-something-fails.md) |
 
 ## Install
 
@@ -149,30 +158,30 @@ Step by step: [Look after the server](docs/guide/server.md). In depth: [running 
 curl -fsSL https://github.com/Orbit-Labs-AI/Orbit-Swarm/releases/latest/download/install.sh | sh
 ```
 
-The installer checks the signature of what it loads, asks for no password and leaves the files of your shell alone. Everything goes into `~/.orbit-swarm`, with one link in `~/.local/bin`; if that folder isn't on your `PATH`, it prints the line that adds it. `swarm uninstall` takes it all away again.
+The installer verifies the Ed25519 release signature, needs no `sudo`, and leaves shell profiles untouched. Everything installs into `~/.orbit-swarm` with a single symlink in `~/.local/bin`; if that directory is not on `PATH`, the installer prints the export line. Run `swarm uninstall` to remove it cleanly.
 
-| System | What it needs | Installed, updated and removed again on |
+| Platform | Prerequisites | Verified install, update & uninstall |
 | --- | --- | --- |
-| macOS 13 or later | nothing else | macOS 27 with Apple silicon |
-| Linux with glibc 2.28 or later | `bubblewrap` and a systemd user session: agents and tests run behind these walls and don't start without them. On Ubuntu 24.04, [AppArmor has to allow it](docs/wiki/11-when-something-fails.md#walls-on-linux) | Ubuntu 24.04 and Debian 12 on arm64 |
+| macOS 13 or later | None (bundles Node 26) | macOS 27, Apple silicon |
+| Linux, glibc 2.28 or later | `bubblewrap` and a systemd user session (agents and tests require both); minimal Debian arm64 images also need `libatomic1`. On Ubuntu 24.04, [allow `bubblewrap` in AppArmor](docs/wiki/11-when-something-fails.md#walls-on-linux) | Ubuntu 24.04 and Debian 12, arm64 |
 
-There are packages for Intel and Apple silicon, for x64 and arm64.
+Prebuilt signed packages target `darwin-arm64`, `darwin-x64`, `linux-x64`, and `linux-arm64`.
 
-First look at it without an account:
+Explore a zero-account simulation first:
 
 ```sh
 swarm demo
 ```
 
-It opens a small made-up project in which scripted agents plan, ask you something, fail a test, repair the fault and merge. It takes about four minutes, and Ctrl-C removes it. Then go on with your own agents:
+This starts a temporary project where scripted agents plan, ask you a question, fail a test, fix the defect, and merge in roughly four minutes. Press Ctrl-C to stop and delete it. Then register your local coding agents:
 
 ```sh
 swarm connect
 ```
 
-This finds the agents on your computer and asks before it spends anything on a trial. [The first ten minutes](docs/guide/start.md) go through both.
+`connect` discovers installed agents and asks before spending tokens on any trial. [The first ten minutes](docs/guide/start.md) walks through both commands.
 
-**From source**, with Git and Node 26, there is nothing to install or build:
+**From source** (Git and Node 26, zero install or build step):
 
 ```sh
 git clone https://github.com/Orbit-Labs-AI/Orbit-Swarm.git
@@ -183,42 +192,31 @@ swarm demo
 
 ## Which agents
 
-Tried on 31 December 2026 through the seven steps of `swarm harness try` (start, message, tool, stop, end, resume, recall) inside the real sandbox.
+Verified on 31 December 2026 inside the real sandbox through all seven steps of `swarm harness try` with `--model` and `--spend` (start, message, tool, stop, end, resume, recall).
 
 ### Tried with a real account
 
 | Agent | Version | Result |
 | --- | --- | --- |
-| Codex | 0.180.0 | passed all seven steps and full work with a helper |
-| Claude Code | 2.1.358 | passed all seven steps and wrote a request of two tasks that Pi tested |
-| Pi | 1.12.0 | passed all seven steps and full work with a helper |
-| Antigravity | 1.6.6 | passed all seven steps and full work with a helper |
-| GitHub Copilot CLI | 1.0.129 | passed all seven steps (`gpt-4.1`); unsigned refusal verified |
+| Codex | 0.180.0 | Passed all seven steps and full work with a helper |
+| Claude Code | 2.1.358 | Passed all seven steps and planned a two-task request verified by Pi |
+| Pi | 1.12.0 | Passed all seven steps and full work with a helper |
+| Antigravity | 1.6.6 | Passed all seven steps and full work with a helper |
+| GitHub Copilot CLI | 1.0.129 | Passed all seven steps (`gpt-4.1`); unsigned refusal verified |
 
 ### Works with your own account
 
-Tried here without an account: all seven steps passed with the real program against a local stand-in for its model (`test/slow/harness-standin.test.mjs`).
+Verified without a provider account: the real binary passed all seven steps against a local model stand-in (`test/slow/harness-standin.test.mjs`).
 
 | Agent | Version | Result |
 | --- | --- | --- |
-| DeepSeek Harness | 0.4.0-rc.2 | passed all seven steps |
-| OpenCode | 2.7.0 | passed all seven steps |
-| Qwen Code | 0.35.1 | passed all seven steps |
-| Kimi | 2.12.0 | passed all seven steps |
-| goose | 1.64.0 | passed all seven steps |
+| DeepSeek Harness | 0.4.0-rc.2 | Passed all seven steps |
+| OpenCode | 2.7.0 | Passed all seven steps |
+| Qwen Code | 0.35.1 | Passed all seven steps |
+| Kimi | 2.12.0 | Passed all seven steps |
+| goose | 1.64.0 | Passed all seven steps |
 
-Before a program gets work on your computer, `swarm harness try` goes through those seven short steps with it. Others that speak the [Agent Client Protocol](https://agentclientprotocol.com) need a description of a few lines. If you have none at all, `swarm pi install` brings one that works with an API key.
-
-## What it does not do
-
-It writes no plans and judges no code by itself; agents do. It doesn't save tokens: more agents use more of them. It looks for smuggled instructions in every message but recognises only a small part of them, so the safety lies in rights, separate checkouts and independent checks.
-
-- Everything lies on your computer, and the page opens only there until you let others in.
-- Keys stay in the keychain of the system, or in a file that only you can read; the program shows only their names.
-- An agent can never do more than the person it belongs to.
-- **Telemetry is on in the packages.** Once a day they send anonymous counts to `swarm-team.fhxgs.cc`, so that we see what is used and what fails: rounded numbers, the version, the system and the places of errors, but no names, texts, paths or addresses. The program tells you at its first start, and nothing leaves before a day has passed. `swarm telemetry show` prints the next report, `swarm telemetry off` ends it for good. Run from source, it sends nothing.
-
-[Chapter 9 of the wiki](docs/wiki/09-safety-and-privacy.md) says what protects you and what doesn't.
+Before dispatching tasks, verify your setup with `swarm harness try` using `--model` and `--spend` (for example `swarm harness try codex --model gpt-5.6-luna --spend`). Without `--spend`, only startup and shutdown are tested. Claude Code, Codex, and Pi use dedicated adapters; the others speak the [Agent Client Protocol](https://agentclientprotocol.com), and custom ACP agents require a short JSON file. If no agent is installed, `swarm pi install` adds a Pi runtime that works with an API key.
 
 ## How it is built
 
@@ -227,17 +225,17 @@ It writes no plans and judges no code by itself; agents do. It doesn't save toke
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/architecture-en-dark.svg">
     <img src="docs/assets/diagrams/architecture-en-light.svg" alt="Three parts of one process lie below each other. Entrances: command line, HTTP, MCP, programs, phone and page. Modules, by name: tasks and plans, agents and dispatch, checks and landing, messages, zones and people, troubles and watch, context and library, machines, figures, extensions. Core: declaration, rights, guard, transaction, ledger, events, clock, types, rule language, leases, objects, jobs. Blue: a write runs from the command swarm send through rights, guard, transaction, ledger and events to the page. Gold: swarm order runs through human, task, dispatch, session, check and repo to merged code. Below: the keeper starts the hub, the hub starts helpers and agents, which run behind the wall of the system; checkouts, contents, backups and board.db lie on the disk. Outside: members' computers, GitHub, notices, telemetry and models. Black: a second computer of your own keeps the whole record, a third one votes." width="100%">
   </picture><br>
-  <em>All of Orbit Swarm: every module in one process, the core that they share, and the computers it runs on.</em>
+  <em>All 36 modules in one hub process, shared kernel services underneath, and external processes and peers around it.</em>
 </p>
 
-The entrances call the modules and the modules the core, never the other way round. One process writes into one SQLite file, and a change is saved before anybody hears of it. What can be a rule is done by the server; what takes judgement is done by an agent or by you. It is written for Node 26, which the installer brings along, and has no npm dependencies. [Chapter 1 of the wiki](docs/wiki/01-structure.md) goes on from here.
+Dependencies point strictly downward: entrances (CLI, HTTP on `127.0.0.1:4724`, Unix socket `hub.sock`, MCP, web UI) call declared modules, and modules call `core/`. One hub process writes to a single SQLite database in WAL mode (`node:sqlite`, `fullfsync=ON`, `checkpoint_fullfsync=ON`, `secure_delete=ON`, 8 MiB WAL cap). Every mutation commits before any event is broadcast over SSE (`Last-Event-ID`). Scheduling and wakeups are event-driven with explicit deadlines, never polling loops. Everything deterministic stays in the server; judgement stays with agents and humans. Built on Node 26 with zero npm dependencies. See [Chapter 1 of the wiki](docs/wiki/01-structure.md) for the full design.
 
 <details>
 <summary>A new command is one file</summary>
 
-This is for a copy of the source. (A package is signed as a whole: `swarm doctor --install` would call a changed file broken, and the next update replaces it. To an installed server you add [types and scripts](docs/wiki/10-types-modules-scripts.md).)
+This applies to source checkouts. Installed packages are signed as a whole: `swarm doctor --install` flags any edited file as damaged, and the next update replaces it. On installed servers, extend with [types and scripts](docs/wiki/10-types-modules-scripts.md).
 
-Save this as `modules/finished.mjs`, add `load("finished"),` to the list in `core/modules.mjs` and restart. The help, the HTTP address and the rights of the command come from its declaration; [Writing a module](guide/module.md) goes on from here.
+Save the file below as `modules/finished.mjs`, add `load("finished"),` to `core/modules.mjs`, and restart. Help text, HTTP routes, and right checks are generated from the declaration; see [Writing a module](guide/module.md) to continue.
 
 ```js
 export const finished = {
@@ -259,8 +257,26 @@ export const finished = {
 
 </details>
 
-## Help, faults and changes
+## Scope, security, and telemetry
 
-`swarm doctor` says what is wrong with an installation, and [When something fails](docs/wiki/11-when-something-fails.md) goes on from there. Report a fault as an [issue](https://github.com/Orbit-Labs-AI/Orbit-Swarm/issues); how to report a hole in the security stands in [SECURITY](SECURITY.md). Whoever wants to change the program begins with [CONTRIBUTING](CONTRIBUTING.md).
+Orbit Swarm is a coordinator, not a model: it does not plan or judge code itself, and adding more agents increases token consumption. Its prompt-injection guard catches a known subset of smuggled instructions, so primary isolation comes from zone rights, separate Git checkouts, OS sandboxes, and independent verification.
 
-Orbit Swarm is free under the [MIT licence](LICENSE).
+- Data stays on your machine, and the web UI binds to localhost until you invite others or link another machine.
+- Secrets live in the OS keychain or an owner-only encrypted file; commands display key names only.
+- An agent never exceeds the permissions of the person who owns it.
+- **Telemetry is on in prebuilt packages.** Once a day packages send anonymous rounded counts (version, OS, usage counts, error sites) to `swarm-team.fhxgs.cc` with no names, text, paths, or addresses. A notice appears on first start, and nothing leaves before 24 hours elapse. Inspect with `swarm telemetry show` or disable permanently with `swarm telemetry off`. Source checkouts send nothing.
+
+See [Chapter 9 of the wiki](docs/wiki/09-safety-and-privacy.md) for the full threat model and limits.
+
+## Documentation and support
+
+| Track | Start here |
+| --- | --- |
+| Quickstart | [Install](#install) and [The first ten minutes](docs/guide/start.md) |
+| Tutorials | [7 step-by-step guides](docs/README.md#tutorials) covering agents, requests, approvals, teams, servers, and custom types |
+| Architecture Wiki | [11 deep-dive chapters](docs/README.md#wiki) from process topology to disaster recovery |
+| Generated Reference | [Commands](docs/commands.md) · [HTTP API](docs/http.md) · [Errors](docs/errors.md) · [Modules](docs/modules.md) · [Glossary](docs/glossary.md) |
+
+Run `swarm doctor` to diagnose local setup issues, and read [When something fails](docs/wiki/11-when-something-fails.md) for recovery procedures. File bugs in [GitHub Issues](https://github.com/Orbit-Labs-AI/Orbit-Swarm/issues), report vulnerabilities privately via [SECURITY.md](SECURITY.md), and read [CONTRIBUTING.md](CONTRIBUTING.md) before sending changes.
+
+Released under the [MIT License](LICENSE).

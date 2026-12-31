@@ -305,7 +305,7 @@ export function describe(hub, { id }, view) {
   const owner = !hub.access && (view?.owner || view?.person === hub.modules.resource.owner(hub));
   if (!owner && !hub.access) fail("missing", "no such task");
   if (!id) {
-    const rows = hub.tables.task.all("WHERE era IS NULL AND state IN ('ready','waiting','verify') ORDER BY priority,number LIMIT 100");
+    const rows = hub.tables.task.all("WHERE era IS NULL AND (state IN ('ready','waiting','verify') OR (kind='request' AND state='doing' AND owner IS NULL AND json_extract(spec,'$.needsPlan')=1)) ORDER BY priority,number LIMIT 100");
     return { rows: rows.map(t => ({ id: t.id, number: t.number, title: t.title, state: t.state, person: t.person || "user", waits: t.waits, lacks: t.lacks })) };
   }
   const task = hub.modules.task.resolve(hub, id);
@@ -362,7 +362,7 @@ export function workClaim(hub, task) {
 
 export function blockedBy(hub, id, caller) {
   const blocked = [];
-  for (const task of hub.tables.task.all("WHERE era IS NULL AND state='ready' AND owner IS NULL")) {
+  for (const task of hub.tables.task.all("WHERE era IS NULL AND owner IS NULL AND (state='ready' OR (kind='request' AND state='doing' AND json_extract(spec,'$.needsPlan')=1))")) {
     if (!allowed(hub, caller, "see", task.zone) || task.private && personOf(hub, task) !== caller.person) continue;
     const request = workClaim(hub, task), options = choices(hub, task, request);
     if (!options.some(o => o.forbidden && o.by === id) || !reason(request, options)?.lasting) continue;

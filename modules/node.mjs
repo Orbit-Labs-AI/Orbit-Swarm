@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import { format, problemOf } from "../core/answer.mjs";
 import { Calls, callSQL, digest } from "../core/call.mjs";
 import { mask } from "../core/scrub.mjs";
@@ -10,6 +12,86 @@ import { MemberClient } from "./member/client.mjs";
 const day = 86400000;
 const away = message => Object.assign(Error(message), { code: "away" });
 const scope = ({ who, revision, window, filter }) => digest([who, revision, window, filter]);
+
+const MEMBER_BOARD_TABLES = [
+  "shelf", "outbox", "node_offer", "node_window", "attached",
+  "session", "spoken", "shift", "session_body", "session_call", "session_budget",
+  "external", "talk_boundary", "ask", "permit", "post", "run", "run_file",
+  "found",
+  "ledger", "head", "stray", "aside", "bookmark", "closed_at",
+  "lease", "lease_send", "lease_turn", "lease_renew", "lease_fence", "lease_counter", "dispatch_pause",
+  "usage", "usage_scope", "usage_label", "usage_seen",
+  "share", "share_revoked", "prefer",
+  "object", "part", "pin", "answer", "stuck", "event",
+  "zone", "zone_health", "zone_watch", "zone_total", "isolation_preview", "zone_inventory",
+  "task", "edge", "edge_need", "edge_ok", "tagged", "point",
+  "message", "receipt", "seen", "unread",
+  "artifact", "version", "room_hold", "capture_path", "used", "skill_proposal", "skill_result",
+  "covered", "named", "file_action", "file_notice", "moved", "reading", "follow",
+  "kit_use", "kit", "consent", "brought", "upload", "uploaded",
+  "notice", "notice_seen", "human_echo", "human_refusal", "human_hint", "human_asking", "standing", "standing_use",
+  "proof", "verdict", "checks",
+  "program", "program_extension",
+  "board_count", "fold", "stale", "fold_skip", "line", "hour", "hour_space", "miss",
+  "task_point", "task_sum", "figure", "fleet", "fleet_seal", "stats_close", "stats_adjustment", "stats_report",
+  "person", "granted", "device", "invite", "front",
+  "repo", "repo_local", "branch", "place", "landing", "landing_item", "pull", "issue", "repo_copy",
+  "wipe", "wipe_done", "wipe_need",
+  "trouble", "intake_receipt", "intake_group", "intake_sample", "gate", "silence", "audit_history",
+  "report_preview", "report_delivery"
+];
+
+function boardRootOf(file) {
+  if (!file || file === ":memory:") return null;
+  const dir = path.dirname(path.resolve(file));
+  return path.basename(dir) === "state" ? path.dirname(dir) : null;
+}
+
+function inside(parent, target) {
+  if (!parent || !target) return false;
+  const rel = path.relative(path.resolve(parent), path.resolve(target));
+  return Boolean(rel && !rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+export function purgeMemberBoard(store, { root = boardRootOf(store.file), dropLocalLedger = false } = {}) {
+  const tables = new Set(store.all("SELECT name FROM sqlite_schema WHERE type='table'").map(r => r.name));
+  const dirs = new Set();
+  if (root) {
+    const agentsDir = path.join(root, "agents");
+    const tmpDir = path.join(root, "tmp");
+    const placesDir = path.join(root, "places");
+    if (tables.has("session")) {
+      for (const row of store.all("SELECT name, dir, cwd FROM session")) {
+        if (row.dir && inside(agentsDir, row.dir)) dirs.add(path.resolve(row.dir));
+        else if (row.name && !/[\/]/.test(row.name)) dirs.add(path.join(agentsDir, row.name));
+        if (row.cwd && (inside(tmpDir, row.cwd) || inside(placesDir, row.cwd))) dirs.add(path.resolve(row.cwd));
+      }
+    }
+    dirs.add(path.join(root, "state", "objects"));
+  }
+  if (tables.has("words")) {
+    try { store.exec("INSERT INTO words(words) VALUES('delete-all');"); } catch {}
+  }
+  for (const name of MEMBER_BOARD_TABLES) {
+    if (tables.has(name)) store.run("DELETE FROM " + name);
+  }
+  if (tables.has("job")) {
+    store.run(dropLocalLedger ? "DELETE FROM job" : "DELETE FROM job WHERE state != 'running'");
+  }
+  if (tables.has("ledger_size")) store.run("UPDATE ledger_size SET bytes=0");
+  if (dropLocalLedger) {
+    if (tables.has("ledger_local")) store.run("DELETE FROM ledger_local");
+    if (tables.has("reader")) store.run("DELETE FROM reader");
+    if (tables.has("setting")) store.run("DELETE FROM setting WHERE name='hub.highWater'");
+  }
+  return [...dirs];
+}
+
+export function removeMemberDirs(dirs = []) {
+  for (const dir of dirs) {
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+  }
+}
 
 class MemberNode {
   #streams = [];
@@ -209,11 +291,25 @@ class MemberNode {
     if (!this.hub.closing) this.hub.later("node wipe checkpoint", 250, () => this.scrub());
   }
 
+  #purgeDirs = [];
+
+  async stopAgents() {
+    await this.hub.live.memberClient?.syncPrograms?.([]).catch?.(() => {});
+    const shifts = this.hub.live.shifts;
+    if (!shifts) return;
+    let open = [];
+    try { open = this.store.all("SELECT session, n FROM shift WHERE ended IS NULL"); } catch {}
+    for (const ref of open) {
+      await shifts.close(ref, "closed").catch(() => {});
+    }
+  }
+
   #reconcile(auth, reconnect = true) {
     const { store, board, device } = this;
     if (auth.device !== device || board !== auth.board) throw Error("Wrong board or device");
     if (auth.state === "cut") {
-      store.exec("DELETE FROM shelf; DELETE FROM outbox; DELETE FROM node_offer; DELETE FROM node_window; UPDATE node_identity SET cut=1;");
+      this.#purgeDirs.push(...purgeMemberBoard(store));
+      store.run("UPDATE node_identity SET cut=1");
       return;
     }
     const saved = store.get("SELECT turn,cut FROM node_identity WHERE id=1");
@@ -243,6 +339,7 @@ class MemberNode {
   cut() {
     this.disconnect();
     this.store.tx(() => this.#reconcile({ device: this.device, board: this.board, state: "cut" }));
+    if (this.#purgeDirs.length) removeMemberDirs(this.#purgeDirs.splice(0));
     this.scrub(true);
   }
 
@@ -321,7 +418,9 @@ class MemberNode {
       if (stop.signal.aborted) return;
       if (batch.cut || changed(batch)) {
         this.disconnect(link);
+        if (batch.cut) await this.stopAgents();
         this.store.tx(() => batch.cut ? this.#reconcile({ device: this.device, board: this.board, state: "cut" }) : this.#clear(who));
+        if (this.#purgeDirs.length) removeMemberDirs(this.#purgeDirs.splice(0));
         await this.hub.flushed();
         if (batch.cut) this.scrub(true);
         return;

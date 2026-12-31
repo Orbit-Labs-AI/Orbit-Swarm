@@ -123,7 +123,11 @@ export function releaseAfterFailure(hub, id, { role = "work", cause, why, by = "
     return;
   }
   if (role === "work") {
-    move(hub, t.id, "ready", by, { owner: null, verifier: null, spec: { ...t.spec, startFailures } });
+    const keepDoing = t.kind === "request" && hub.tables.task.count("parent = ? AND era IS NULL", t.id) > 0;
+    move(hub, t.id, keepDoing ? "doing" : "ready", by, {
+      owner: null, verifier: null,
+      spec: { ...t.spec, ...(keepDoing && { needsPlan: true }), startFailures }
+    });
   } else {
     move(hub, t.id, t.state, by, { verifier: null, spec: { ...t.spec, startFailures } });
   }
@@ -145,12 +149,15 @@ export function move(hub, id, state, by, { text, story, pause, how, level = 0, .
   if (change.owner && change.owner !== task.owner)
     change.spec = { ...(change.spec ?? task.spec), participants: [...new Set([...participants(hub, id), change.owner])] };
   if (["done", "dropped", "held", "waiting", "ready"].includes(state) && state !== task.state) change.given = {};
-  if (["landing", "done", "dropped"].includes(state) && (change.spec?.startFailures ?? task.spec?.startFailures)) {
-    const { startFailures: _sf, ...cleanSpec } = change.spec ?? task.spec;
-    change.spec = cleanSpec;
+  if (["landing", "done", "dropped"].includes(state)) {
+    const base = change.spec ?? task.spec;
+    if (base?.startFailures || base?.needsPlan || base?.planNotes) {
+      const { startFailures: _sf, needsPlan: _np, planNotes: _pn, ...cleanSpec } = base;
+      change.spec = cleanSpec;
+    }
   }
   if (state === "held" && task.state !== state) change.back ??= task.state;
-  if (state !== task.state && ["doing", "landing", "done", "dropped"].includes(state)) {
+  if ((state !== task.state || change.owner && change.owner !== task.owner) && ["doing", "landing", "done", "dropped"].includes(state)) {
     if (change.waits === undefined) change.waits = null;
     if (change.lacks === undefined) change.lacks = null;
   }
@@ -361,7 +368,7 @@ export function load(hub, text, caller, parent, version) {
   if (planning && (parent.era || parent.state === "dropped")) fail("usage", "this request is closed");
   if (planning) {
     const active = parent.state === "held" ? "held" : "doing";
-    const { startFailures: _sf, ...parentSpec } = parent.spec ?? {};
+    const { startFailures: _sf, needsPlan: _np, planNotes: _pn, ...parentSpec } = parent.spec ?? {};
     move(hub, parent.id, active, by, {
       owner: null, zh: parent.zh ?? (/\p{Script=Han}/u.test(parent.title) ? null : plan.zh), // whoever has asked in Chinese goes on reading his own words
       spec: { ...parentSpec, plan: version, planner: by, points: plan.points, note: plan.note.trim() || undefined,
@@ -665,11 +672,18 @@ function approvePlan(hub, id, by) {
   return released;
 }
 
-function updateRequest(hub, id, updates, by) {
+function updateRequest(hub, id, updates, by, { needsPlan } = {}) {
   const t = editable(hub, id);
   if (t.kind !== "request" || t.state === "dropped") fail("state", "choose a request that has not been dropped");
   const { startFailures: _sf, ...cleanSpec } = t.spec ?? {};
-  return move(hub, t.id, t.state === "done" ? "doing" : t.state, by, { spec: { ...cleanSpec, updates } });
+  const nextState = t.state === "done" ? "doing" : t.state;
+  const deadOwner = t.owner && hub.tables.session.get(t.owner)?.ended != null;
+  const spec = { ...cleanSpec, updates, ...(needsPlan ? { needsPlan: true } : {}) };
+  const row = move(hub, t.id, nextState, by, { ...(needsPlan && (deadOwner || t.state === "done") ? { owner: null } : {}), spec });
+  if (needsPlan && nextState === t.state) {
+    hub.emit("task.changed", { ref: "task/" + t.id, zone: t.zone, by, data: { title: t.title, what: "order updated" } });
+  }
+  return row;
 }
 
 function pauseForPoint(hub, id, change, by) {
@@ -951,9 +965,22 @@ function reopen(hub, id, by, why) {
   const cleared = reset(t);
   if (cleared.spec?.startFailures) cleared.spec = { ...cleared.spec, startFailures: undefined };
   move(hub, t.id, "waiting", by, { ...cleared, owner: null, text: why });
+  for (let p = t.parent && hub.tables.task.get(t.parent); p; p = p.parent && hub.tables.task.get(p.parent)) {
+    if (OVER.includes(p.state)) {
+      move(hub, p.id, p.kind === "request" ? "doing" : "waiting", by, { owner: null });
+    } else if (["verify", "landing"].includes(p.state)) {
+      if (p.spec?.proof) hub.modules.check.stopProof(hub, p.spec.proof, "child task reopened");
+      const pSpec = { ...p.spec, proof: undefined, selected: undefined };
+      const freshParent = p.spec?.closed === p.round;
+      move(hub, p.id, "doing", by, {
+        spec: pSpec,
+        round: (p.round ?? 1) + Number(freshParent),
+        tries: freshParent ? 0 : p.tries,
+        met: null, score: null, verifier: null, given: {}
+      });
+    } else break;
+  }
   weigh(hub, t.id);
-  for (let p = t.parent && hub.tables.task.get(t.parent); p && OVER.includes(p.state); p = p.parent && hub.tables.task.get(p.parent))
-    move(hub, p.id, p.kind === "request" ? "doing" : "waiting", by, { owner: null });
 }
 
 function wake(hub, id, onlyTask) {

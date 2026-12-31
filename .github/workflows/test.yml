@@ -33,6 +33,7 @@ jobs:
           fi
       - run: ls test/*.test.mjs | awk 'NR % 4 == ${{ matrix.part }}' | xargs node --test --test-timeout=20000 --test-force-exit
   slow:
+    needs: test
     strategy:
       fail-fast: false
       matrix:

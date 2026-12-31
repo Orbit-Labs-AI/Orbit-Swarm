@@ -1036,3 +1036,103 @@ test("S108: failed nightly backup past backupMaxAge emits hub.overdue and data/b
   assert.ok(hub.events.count("kind='hub.overdue'") >= 1, "overdue event emitted immediately on failed overdue backup");
   assert.ok(hub.tables.trouble.count("class='data' AND code='backup.old' AND solved IS NULL") >= 1, "data/backup.old trouble opened");
 });
+
+test("18 Full disk: ENOSPC releases spare, records disk.full without unknown trouble, blocks writes/backup until spare replenishes, and allows local owner diskMarks/demo.clock", async t => {
+  const { checkDisk, cacheOf } = await import("../modules/watch/monitor.mjs");
+  const prevDemo = process.env.SWARM_DEMO;
+  process.env.SWARM_DEMO = "1";
+  t.after(() => { if (prevDemo === undefined) delete process.env.SWARM_DEMO; else process.env.SWARM_DEMO = prevDemo; });
+
+  const dir = fs.mkdtempSync(path.join(root, "watch-full-disk-"));
+  trackFolder(dir, t);
+  const stateDir = path.join(dir, "state");
+  fs.mkdirSync(stateDir, { recursive: true });
+  const sparePath = path.join(stateDir, "spare");
+  const hub = kernel(t, path.join(stateDir, DB_NAME));
+  await hub.start();
+  assert.equal(hub.store.hasSpare, true, "startup must reserve 64 MiB state/spare");
+  assert.equal(fs.statSync(sparePath).size, 64 * 1024 * 1024);
+
+  // Under default tier-3 (<2 GiB), writes fail with 507 full, while local terminal owner can still adjust diskMarks and demo.clock.
+  await checkDisk(hub, { stateDir, freeBytes: 1.5 * 2 ** 30 });
+  assert.equal(cacheOf(hub).disk.blockWrites, true);
+  await assert.rejects(
+    hub.do("zone.open", { args: { id: "blocked", title: "Blocked" } }, local),
+    err => err.code === "full"
+  );
+  await hub.do("set", { args: { name: "diskMarks", value: "[0.10, 0.06, 0.02]" } }, { ...local, proof: "terminal" });
+  // setting.changed listener triggers immediate checkDisk, lifting tier-3 block on the live volume.
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(cacheOf(hub).disk.blockWrites, false);
+  await hub.do("demo.clock", { words: ["+1m"] }, { ...local, proof: "terminal" });
+
+  // Simulate ENOSPC inside hub.tx: must release state/spare and record disk.full (not unknown).
+  assert.throws(() => hub.tx(() => {
+    throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" });
+  }), err => err.code === "full");
+  assert.equal(fs.existsSync(sparePath), false, "ENOSPC must release state/spare");
+  assert.equal(hub.store.hasSpare, false);
+  assert.equal(hub.live.diskFull?.releasedSpare, true);
+
+  // While spare is absent, both server.backup and normal writes stay refused (cannot consume released spare).
+  await assert.rejects(
+    hub.do("server.backup", { args: {} }, { ...local, proof: "terminal" }),
+    err => err.code === "full"
+  );
+  await assert.rejects(
+    hub.do("say", { words: ["@user blocked-while-no-spare"] }, local),
+    err => err.code === "full"
+  );
+
+  // Free space too small for 64 MiB spare + floor keeps writes paused and does not clear diskFull.
+  await checkDisk(hub, { stateDir, freeBytes: 50 * 2 ** 20 });
+  assert.equal(hub.store.hasSpare, false);
+  assert.equal(cacheOf(hub).disk.blockWrites, true);
+  await assert.rejects(
+    hub.do("say", { words: ["@user still-blocked"] }, local),
+    err => err.code === "full"
+  );
+
+  // Live checkDisk sees real free space, replenishes 64 MiB spare BEFORE lifting write pause, and reports live freeGb.
+  const recovered = await checkDisk(hub, { stateDir });
+  assert.equal(hub.store.hasSpare, true, "checkDisk must replenish state/spare before resuming writes");
+  assert.equal(fs.statSync(sparePath).size, 64 * 1024 * 1024);
+  assert.equal(hub.live.diskFull, undefined);
+  assert.equal(recovered.status.blockWrites, false);
+  const h = hub.read("health");
+  assert.equal(h.disk.blockedBy ?? null, null);
+  assert.ok(h.disk.freeGb > 0);
+  const msg = await hub.do("say", { words: ["@user resumed-after-spare"] }, { ...local, json: true });
+  assert.ok(msg.id);
+  const troubles = hub.tables.trouble.all();
+  assert.ok(troubles.some(r => r.code === "disk.full"), "flushed ENOSPC hub.disk event must record disk.full trouble");
+  assert.equal(troubles.some(r => r.code === "unknown"), false, "ENOSPC must not open an unknown trouble");
+});
+
+test("18 Full disk: partial 10 MiB state/spare resumes to 64 MiB under scaled minFree < 1 GiB", async t => {
+  const { Store } = await import("../core/store.mjs");
+  const dir = fs.mkdtempSync(path.join(root, "watch-partial-spare-"));
+  trackFolder(dir, t);
+  const stateDir = path.join(dir, "state");
+  fs.mkdirSync(stateDir, { recursive: true });
+  const dbPath = path.join(stateDir, DB_NAME);
+  const sparePath = path.join(stateDir, "spare");
+
+  // Create a genuine 64 MiB reserve, then truncate to 10 MiB while stopped.
+  const initial = new Store(dbPath);
+  await initial.reserve();
+  initial.close();
+  fs.truncateSync(sparePath, 10 * 1024 * 1024);
+  assert.equal(fs.statSync(sparePath).size, 10 * 1024 * 1024);
+
+  const store = new Store(dbPath);
+  t.after(() => store.close());
+  const origStatfs = fs.promises.statfs;
+  fs.promises.statfs = async () => ({ bsize: 4096, bavail: Math.floor((120 * 1024 * 1024) / 4096) });
+  t.after(() => { fs.promises.statfs = origStatfs; });
+
+  assert.equal(store.hasSpare, false);
+  await store.reserve({ minFree: 16 * 1024 * 1024 });
+  assert.equal(store.hasSpare, true);
+  assert.equal(fs.statSync(sparePath).size, 64 * 1024 * 1024);
+});

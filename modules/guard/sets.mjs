@@ -99,9 +99,10 @@ export function activeSet(hub) {
   const current = use(hub);
   if (!current && !hub.tables.ruleset.count()) return builtIn;
   require(current, "The guard has no active rules.");
-  if (active.get(hub)?.n !== current.n) {
-    const set = compiled(hub.tables.ruleset.get(current.ruleset));
-    active.set(hub, { n: current.n, set });
+  const row = hub.tables.ruleset.get(current.ruleset);
+  if (active.get(hub)?.n !== current.n || active.get(hub)?.digest !== row?.digest) {
+    const set = compiled(row);
+    active.set(hub, { n: current.n, digest: row.digest, set });
   }
   const { set } = active.get(hub);
   const stopped = hub.store.all("SELECT rule FROM guard_pause WHERE ruleset=? AND until>?", set.id, hub.now());

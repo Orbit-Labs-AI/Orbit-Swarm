@@ -19,9 +19,15 @@
       "type": "text",
       "must": true
     },
-    "exact": { "type": "flag" },
-    "work": { "type": "text" },
-    "work_zh": { "type": "text" },
+    "exact": {
+      "type": "flag"
+    },
+    "work": {
+      "type": "text"
+    },
+    "work_zh": {
+      "type": "text"
+    },
     "tool": {
       "type": "text"
     },
@@ -66,5 +72,65 @@
         "why": "运行中的会话正在等待您批准这项操作。"
       }
     }
-  }
+  },
+  "cases": [
+    {
+      "say": "Permission request with 30m due and device proof is accepted",
+      "set": {
+        "agent": "ada",
+        "ask": "exec",
+        "digest": "sha256:1234",
+        "exact": true,
+        "argv": [
+          "ls"
+        ]
+      },
+      "take": {
+        "due": "30m",
+        "proof": "device",
+        "silence": "no",
+        "agent": false
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Missing required digest is refused",
+      "set": {
+        "agent": "ada",
+        "ask": "exec"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Invalid exact flag is refused",
+      "set": {
+        "agent": "ada",
+        "ask": "exec",
+        "digest": "sha256:1234",
+        "exact": "maybe"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "29m due below 30m floor is refused",
+      "take": {
+        "due": "29m"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Terminal proof below device is refused",
+      "take": {
+        "proof": "terminal"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Allowing agents to raise permission notice is refused",
+      "take": {
+        "agent": true
+      },
+      "then": "refused"
+    }
+  ]
 }

@@ -30,7 +30,7 @@ async function probe(run) {
   return {
     version: data?.claude_code_version ?? null,
     signed,
-    accounts: signed === "yes" ? [{ id: "claude", same, plan: data?.account?.subscriptionType ?? null }] : [],
+    accounts: signed === "yes" ? [{ id: "claude", same, plan: data?.account?.subscriptionType ?? auth?.subscriptionType ?? null }] : [],
     models: (data?.models ?? []).map(m => ({
       id: m.resolvedModel || m.value,
       name: m.displayName,
@@ -92,6 +92,7 @@ function start(s, kit = {}) {
       until: null,
       error: null,
       busy: false,
+      stopping: false,
       hadStep: false,
       n: 0
     }
@@ -102,9 +103,11 @@ function write(act, state) {
   const wire = { ...state, n: state.n + 1 };
   let message;
   if (act.do === "say") {
+    wire.stopping = false;
     wire.sent = [...wire.sent, ...(act.ids ?? [])];
     message = { type: "user", message: { role: "user", content: act.text }, ...(act.cut && { priority: "next" }) };
   } else if (act.do === "stop") {
+    wire.stopping = true;
     message = control("interrupt", String(wire.n));
   } else if (act.do === "answer" && Object.hasOwn(wire.requests, act.id)) {
     const req = wire.requests[act.id];
@@ -261,7 +264,7 @@ function read(line, prev) {
       if (m.session_id) wire.talk = m.session_id;
       if (m.model) wire.model = m.model;
       if (m.claude_code_version) wire.version = m.claude_code_version;
-    } else if (m.subtype !== "status") {
+    } else if (!["status", "hook_started", "hook_progress", "hook_response", "task_started", "task_progress", "task_notification", "files_persisted", "api_retry", "thinking_tokens", "elicitation_complete", "local_command_output"].includes(m.subtype)) {
       return { facts, lines: lines(...out), wire, odd: 1 };
     }
   } else if (m.type === "user" && a) {
@@ -269,6 +272,7 @@ function read(line, prev) {
     if (text && !wire.busy) {
       emit("began");
       wire.busy = true;
+      wire.stopping = false;
       wire.hadStep = false;
     }
     receipt(wire, text, facts);
@@ -320,6 +324,10 @@ function read(line, prev) {
         }
       }
     }
+  } else if (["tool_progress", "tool_use_summary", "auth_status", "prompt_suggestion", "stream_event"].includes(m.type)) {
+    // Heartbeat, summary, and auxiliary status events emitted by Claude Code 2.1+
+  } else if (["tool_progress", "tool_use_summary", "auth_status", "prompt_suggestion", "stream_event"].includes(m.type)) {
+    // Heartbeat, summary, and auxiliary status events emitted by Claude Code 2.1+
   } else if (m.type === "rate_limit_event") {
     const info = m.rate_limit_info ?? {};
     const windows = Object.entries(info.unifiedWindows ?? {});
@@ -337,7 +345,15 @@ function read(line, prev) {
   } else if (m.type === "result") {
     bookResult(wire, m, emit);
     if (m.subagent_stats?.spawned != null) wire.inner = m.subagent_stats.spawned;
-    if (m.is_error || wire.error) {
+    const interrupted = Boolean(
+      wire.stopping && !wire.error &&
+      !isLengthError({ code: m.subtype, message: m.result ?? m.errors?.[0] }) ||
+      m.stop_reason === "interrupted" || m.subtype === "interrupted" || m.subtype === "error_interrupted" ||
+      (m.is_error && /interrupt/i.test(String(m.result ?? m.errors?.[0] ?? "")))
+    );
+    if (interrupted) {
+      emit("ended", { how: "stopped", text: m.result ?? null });
+    } else if (m.is_error || wire.error) {
       const errObj = wire.error ?? { code: m.subtype, message: m.result ?? m.errors?.[0] ?? m.subtype };
       if (isLengthError(errObj)) {
         emit("ended", { how: "length", text: errObj.message ?? m.result ?? null });
@@ -354,6 +370,7 @@ function read(line, prev) {
     }
     wire.error = null;
     wire.busy = false;
+    wire.stopping = false;
     wire.hadStep = false;
     out.push(control("get_context_usage", "context"));
   } else {
@@ -371,7 +388,7 @@ function end(_code, prev) {
   return { facts, wire };
 }
 
-function question({ model, system, input = "" } = {}) {
+function question({ model, system, input = "", configDir } = {}) {
   const argv = [
     "claude", "-p",
     "--tools", "",
@@ -382,9 +399,10 @@ function question({ model, system, input = "" } = {}) {
   ];
   if (model) argv.push("--model", model);
   if (system) argv.push("--system-prompt", system);
+  const dir = configDir || process.env.CLAUDE_CONFIG_DIR;
   return {
     argv,
-    env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" },
+    env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", ...(dir && { CLAUDE_CONFIG_DIR: dir }) },
     input,
     read(out, err, code) {
       if (code !== 0) throw new Error(err?.trim() || out?.trim() || `claude exited with code ${code}`);
@@ -408,7 +426,7 @@ function question({ model, system, input = "" } = {}) {
   };
 }
 
-function claudeSessionFiles(dir = path.join(os.homedir(), ".claude", "projects")) {
+function claudeSessionFiles(dir = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "projects")) {
   const out = [];
   if (!fs.existsSync(dir)) return out;
   for (const proj of fs.readdirSync(dir, { withFileTypes: true })) {

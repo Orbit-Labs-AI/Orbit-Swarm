@@ -7,6 +7,7 @@ import { STATE } from "../../core/paths.mjs";
 import { stopGroup } from "../../core/keep-control.mjs";
 import { bootID, detachedGroups, identity as processIdentity, leaseGroups } from "../../host/identity.mjs";
 import { sweep } from "../../host/process.mjs";
+import { wallEnv } from "../env/walls.mjs";
 
 export const places = path.join(STATE, "places");
 const call = promisify(execFile);
@@ -253,10 +254,7 @@ export function startAttempt(hub, grant, { root = places, signal, chunk = () => 
       valid?.();
       const env = { ...place.vars, SWARM_LEASE: lease, SWARM_ATTEMPT: key };
       const wrapped = place.wrap(argv, env);
-      if (wrapped[0] === "systemd-run") {
-        for (const k of ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"]) if (process.env[k]) env[k] = process.env[k];
-      }
-      child.send({ argv: wrapped, env, cwd: place.cwd });
+      child.send({ argv: wrapped, env: wallEnv(wrapped, env), cwd: place.cwd });
       await exited;
       abort.throwIfAborted();
       if (failure) throw failure;

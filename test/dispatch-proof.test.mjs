@@ -449,6 +449,108 @@ test("S5-01 unpriced cross-zone Play usage, unpriced offers, and dayBudget $0 ra
   assert.deepEqual(privNotices[0].to, ["alice"]);
 });
 
+test("Obs3 missing verifier keeps task proof waiting without failing check or opening repair, then invites manual verify session", async t => {
+  const h = kernel(t);
+  openZone(h, "core", {}, "user");
+  const author = person(h, "ka", { origin: "own", role: "build", model: null, family: null });
+  h.tx(() => load(h, "# Work\n## core: Core\n### docs: Export and document\nwhy: scope\ndone: docs: README names both functions", local));
+  move(h, "docs", "doing", "hub", { owner: author.name });
+  h.setTo("dispatch", true);
+  h.after = () => {};
+  h.tx(() => handIn(h, "docs", author.name, { note: "Updated README" }));
+
+  // No verifier available: task stays in verify, proof stays asking, no trouble/repair/stuck notice
+  const task1 = h.tables.task.get("docs");
+  const proof1 = h.tables.proof.get(task1.spec.proof);
+  assert.equal(task1.state, "verify");
+  assert.equal(proof1.state, "asking");
+  assert.equal(proof1.ended, null);
+  assert.ok(h.live.waitingProofs.has(proof1.id));
+  assert.match(task1.waits ?? "", /Waiting for a verifier/);
+  assert.equal(h.tables.trouble.count(), 0);
+  assert.equal(h.tables.task.count("priority = 0 AND kind = 'fix'"), 0);
+  assert.equal(h.tables.notice.count("type = 'stuck'"), 0);
+
+  // proof show prints waiting guidance with real task ID (EN & ZH)
+  const proofRow = h.read("proof", { what: "T" + task1.number });
+  assert.match(h.reads.get("proof").words(proofRow, "en"), new RegExp(`Waiting for a verifier.*swarm task take T${task1.number}`));
+  assert.match(h.reads.get("proof").words(proofRow, "zh"), new RegExp(`正在等待验证者.*swarm task take T${task1.number}`));
+
+  // Standalone check run --again with no verifier names the real task target in hint
+  const lookRes = await h.do("check.run", { words: ["T" + task1.number], options: { again: true } });
+  const lookId = lookRes.ids[0];
+  const lookProof = h.read("proof", { what: "P" + lookId });
+  assert.equal(lookProof.state, "undecided");
+  assert.match(h.reads.get("proof").words(lookProof, "en"), new RegExp(`swarm check run T${task1.number} --again`));
+  assert.match(h.reads.get("proof").words(lookProof, "zh"), new RegExp(`swarm check run T${task1.number} --again`));
+
+  // A colleague's manual verifier in another person must not be invited to a private task
+  h.tables.person.add({ id: "bob", at: 1, salt: "b" });
+  h.tables.granted.add({ person: "bob", zone: "core", level: 3, at: 1, by: "user" });
+  h.tables.session.add({ name: "bob-v", hub: "here", role: "verify", origin: "own", person: "bob", state: "idle", zone: "core", since: h.now() });
+  h.tables.post.add({ session: "bob-v", zone: "core", role: "verify", state: "held", since: h.now() });
+  dispatch(h);
+  assert.equal(h.tables.proof.get(proof1.id).asked.length, 0);
+
+  // Owner's hand-joined verify session enters -> automatically invited to waiting proof
+  h.tables.session.add({ name: "verifier", hub: "here", role: "verify", origin: "own", person: "user", state: "idle", zone: "core", since: h.now() });
+  h.tables.post.add({ session: "verifier", zone: "core", role: "verify", state: "held", since: h.now() });
+  h.emit("session.opened", { ref: "session/verifier", zone: "core", by: "verifier", data: { who: "verifier", role: "verify", origin: "own" } });
+  dispatch(h);
+
+  const proof2 = h.tables.proof.get(proof1.id);
+  assert.equal(proof2.asked.length, 1);
+  assert.equal(proof2.asked[0].agent, "verifier");
+  assert.equal(h.tables.task.get("docs").verifier, "verifier");
+  assert.equal(h.tables.task.get("docs").waits, null);
+  const inbox = h.read("inbox", {}, { name: "verifier", role: "verify", person: "user", trust: "swarm" });
+  assert.ok(inbox.some(m => m.text.includes("P" + proof1.id) && m.text.includes("swarm proof show")));
+
+  // Verifier can judge and complete the proof; afterward verifier returns to idle
+  const vCaller = { name: "verifier", role: "verify", zone: "core", person: "user", trust: "swarm" };
+  await h.do("check.judge", { words: ["P" + proof1.id, "docs", "pass", "README names both functions"], options: { saw: ["result:1"] } }, vCaller);
+  assert.equal(h.tables.proof.get(proof1.id).state, "met");
+  assert.equal(h.tables.task.get("docs").state, "done");
+  assert.equal(h.tables.session.get("verifier").state, "idle");
+
+  // Verifier running check run --again is not excluded as author and gets invited
+  const againRes = await h.do("check.run", { words: ["T" + task1.number], options: { again: true } }, vCaller);
+  const againProof = h.tables.proof.get(againRes.ids[0]);
+  assert.equal(againProof.state, "asking");
+  assert.equal(againProof.asked.length, 1);
+  assert.equal(againProof.asked[0].agent, "verifier");
+});
+
+test("Obs3 verify sessions only receive and take verification work in swarm next and task take", async t => {
+  const h = kernel(t);
+  openZone(h, "core", {}, "user");
+  const author = person(h, "ka", { origin: "own", role: "build", model: null, family: null });
+  const ready = addTask(h, { id: "ready1", title: "Build feature", zone: "core", state: "ready" }, "user");
+  h.tx(() => load(h, "# Work\n## core: Core\n### docv: Doc verify\nwhy: scope\ndone: docs: README complete", local));
+  move(h, "docv", "doing", "hub", { owner: author.name });
+  h.tx(() => handIn(h, "docv", author.name, { note: "Done" }));
+
+  h.tables.session.add({ name: "verifier", hub: "here", role: "verify", origin: "own", person: "user", state: "idle", zone: "core", since: h.now() });
+  h.tables.post.add({ session: "verifier", zone: "core", role: "verify", state: "held", since: h.now() });
+  const vCaller = { name: "verifier", role: "verify", zone: "core", person: "user", trust: "swarm" };
+
+  // verify session cannot take a ready build task
+  await assert.rejects(() => h.do("task.take", { words: ["T" + ready.number] }, vCaller), { status: 403, error: "right" });
+
+  // swarm next offers only the verification task, not ready1
+  const offered = await h.do("next", { options: { timeout: 1 } }, vCaller);
+  const docv = h.tables.task.get("docv");
+  assert.match(offered, new RegExp(`T${docv.number}.*waiting for verification.*swarm task take T${docv.number}`));
+  assert.doesNotMatch(offered, new RegExp(`T${ready.number}`));
+
+  // swarm task take on verify task succeeds for own verifier without model and creates invitation
+  const taken = await h.do("task.take", { words: ["T" + docv.number] }, vCaller);
+  assert.match(taken.say, new RegExp(`verifier took verification of T${docv.number}`));
+  const proof = h.tables.proof.get(docv.spec.proof);
+  assert.equal(proof.asked.length, 1);
+  assert.equal(proof.asked[0].agent, "verifier");
+});
+
 test("Safety-8: dispatch show, task list and signin notices attribute colleague tasks to their owner person", async t => {
   const { format } = await import("../core/answer.mjs");
   const h = kernel(t);

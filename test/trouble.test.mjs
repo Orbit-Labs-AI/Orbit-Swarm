@@ -337,7 +337,7 @@ test("a recurring hub fault across panes needs quiet proof, reopens with its evi
   const [escalated] = hub.read("troubles").rows;
   assert.equal(escalated.id, original.id);
   assert.equal(escalated.count, logged.length);
-  assert.match(escalated.next, /lead/);
+  assert.match(escalated.next, /主管|lead/);
   assert.equal(hub.dueAt(key), undefined);
   assert.equal(hub.tables.task.count("kind='fix'"), 2);
   assert.equal(hub.tables.message.count("text LIKE '%automatic repairs%'"), 1);
@@ -412,7 +412,7 @@ test("a verified refusal repair wakes the original agent once and tells the lead
   assert.equal(hub.tables.message.count(), before + 1);
   assert.match(hub.tables.message.all("ORDER BY id DESC LIMIT 1")[0].text, /^The model declined the work\. No progress followed the repair\./, "two sentences, so that the page can say each in Chinese");
   const waiting = hub.read("trouble", { id: issue.id });
-  assert.match(waiting.next, /lead|coordinator/);
+  assert.match(waiting.next, /协调员|主管|lead|coordinator/);
   assert.equal(waiting.state, "helped");
   assert.equal(hub.dueAt(key), undefined);
   assert.equal(hub.tables.task.count("kind='fix'"), 1);
@@ -577,7 +577,7 @@ test("S107 a retry consumes its trace budget only on admission and sends attempt
   assert.equal(used(), 30);
   assert.equal(recover.mock.callCount(), 1);
   assert.equal(hub.dueAt(key), undefined);
-  assert.match(hub.tables.trouble.get(trouble).next, /coordinator/);
+  assert.match(hub.tables.trouble.get(trouble).next, /协调员|coordinator/);
   assert.ok(hub.tables.message.count("text LIKE '%retry budget%'") > 0);
 });
 
@@ -590,7 +590,7 @@ test("P11 an external effect with an unknown result is not replayed on the clock
   assert.equal(hub.dueAt("trouble " + trouble), undefined);
   await hub.do("trouble.retry", { words: [String(trouble)] });
   assert.equal(recover.mock.callCount(), 0);
-  assert.match(hub.tables.trouble.get(trouble).next, /original job/);
+  assert.match(hub.tables.trouble.get(trouble).next, /原操作|original job/);
 });
 
 test("S107 an abandoned probe backs off on the kernel clock and rejects the late result", t => {
@@ -672,10 +672,164 @@ test("clock jump opens a machine/clock.jump trouble without spawning a rogue rep
   assert.equal(rows.length, 1);
   assert.equal(rows[0].class, "machine");
   assert.equal(rows[0].code, "clock.jump");
-  assert.equal(rows[0].title, "The system clock jumped");
+  assert.equal(rows[0].title, "系统时钟跳变");
   assert.equal(rows[0].zh, "系统时钟跳变");
   assert.equal(rows[0].state, "open");
   assert.equal(rows[0].helper, null);
   assert.equal(hub.tables.task.count("zone = 'swarm'"), 0);
   assert.equal(hub.tables.task.count("kind = 'fix'"), 0);
+
+  // English board writes English title while still providing zh read field.
+  const enHub = kernel(t);
+  enHub.setTo("userLanguage", "en");
+  let enWall = 1_750_000_000_000, enSteady = 0;
+  enHub.now = () => enWall;
+  enHub.clock.steady = () => enSteady;
+  enHub.clock.start();
+  t.after(() => enHub.clock.close());
+  enWall += 10 * 3_600_000;
+  enSteady += 10_000;
+  enHub.clock.pulse();
+  const enRows = enHub.read("troubles").rows;
+  assert.equal(enRows[0].title, "The system clock jumped");
+  assert.equal(enRows[0].zh, "系统时钟跳变");
+});
+
+test("#36647 no signed-in agent skips repair tasks with a localized one-sentence notice, and healing closes repair tasks and notices", async t => {
+  // 1. Live board with no signed-in agent program (zh): zero repair tasks, one Chinese notice, auto-closes on heal.
+  const hubZh = kernel(t);
+  hubZh.setTo("userLanguage", "zh");
+  hubZh.setTo("dispatch", true);
+  hubZh.after = () => {};
+  await hubZh.modules.resource.report(hubZh, { cores: 4, cpu: 0, memory: 16, free: 12, disk: 80, totalDisk: 100, has: ["git"] });
+  hubZh.emit("hub.fault", { level: 3, by: "hub", text: "Cannot reach upstream", data: { step: "sync" } });
+  const [trZh] = hubZh.read("troubles").rows;
+  assert.equal(trZh.state, "human");
+  assert.equal(trZh.helper, null);
+  assert.match(trZh.title, /^调度服务内部故障：sync$/);
+  assert.equal(hubZh.tables.task.count("kind = 'fix'"), 0);
+  const [nZh] = hubZh.read("notices").rows;
+  assert.equal(nZh.type, "repair");
+  assert.equal(nZh.source, "trouble/" + trZh.id);
+  assert.equal(nZh.title, "调度服务内部故障：sync");
+  assert.match(nZh.why, /未登录.*swarm connect/);
+  // Also verify dispatch impossible/stranded notices follow userLanguage on zh and en boards.
+  hubZh.tables.zone.add({ id: "core", title: "Core", opened: hubZh.now() });
+  const tZh = addTask(hubZh, { zone: "core", title: "Check docs", state: "ready" }, "user");
+  dispatch(hubZh);
+  const impZh = hubZh.tables.notice.first("WHERE source = 'dispatch:signin:user'");
+  assert.ok(impZh);
+  assert.match(impZh.title, /尚未登录/);
+  assert.match(impZh.why, /swarm connect/);
+  // Stranded notice when a required machine goes away is also localized in zh.
+  hubZh.tables.resource.put({ id: "spare", kind: "machine", node: "spare", person: "user", state: "away", have: { cores: 4, memory: 16, disk: 80, jobs: 4 }, free: { cores: 4, memory: 16, disk: 80, jobs: 4 }, seen: hubZh.now(), n: 1 });
+  const tAwayZh = addTask(hubZh, { zone: "core", title: "Run on spare", state: "ready", spec: { limits: { on: "spare" } } }, "user");
+  dispatch(hubZh);
+  const awayZh = hubZh.tables.notice.first("WHERE source = 'dispatch:away:spare'");
+  assert.ok(awayZh);
+  assert.match(awayZh.title, /spare 已离线/);
+
+  // Healing closes the trouble's repair notice without opening a cancelled-repair notice.
+  hubZh.tx(() => hubZh.modules.trouble.solved(hubZh, hubZh.tables.trouble.get(trZh.id)));
+  assert.equal(hubZh.tables.trouble.get(trZh.id).state, "solved");
+  assert.equal(hubZh.tables.notice.get(nZh.id).state, "gone");
+  assert.equal(hubZh.tables.notice.count("source = ? AND state = 'open'", "trouble/" + trZh.id), 0);
+
+  // 2. English board with no signed-in agent: English title, one English sentence telling what is wrong and what to do.
+  const hubEn = kernel(t);
+  hubEn.setTo("userLanguage", "en");
+  hubEn.setTo("dispatch", true);
+  hubEn.after = () => {};
+  await hubEn.modules.resource.report(hubEn, { cores: 4, cpu: 0, memory: 16, free: 12, disk: 80, totalDisk: 100, has: ["git"] });
+  hubEn.emit("hub.fault", { level: 3, by: "hub", text: "Cannot reach upstream", data: { step: "sync" } });
+  const [trEn] = hubEn.read("troubles").rows;
+  assert.equal(trEn.state, "human");
+  assert.equal(hubEn.tables.task.count("kind = 'fix'"), 0);
+  const [nEn] = hubEn.read("notices").rows;
+  assert.equal(nEn.title, "The hub could not finish an operation: sync");
+  assert.match(nEn.why, /no agent program is signed in.*swarm connect/i);
+  hubEn.tables.zone.add({ id: "core", title: "Core", opened: hubEn.now() });
+  const tEn = addTask(hubEn, { zone: "core", title: "Check docs", state: "ready" }, "user");
+  dispatch(hubEn);
+  const impEn = hubEn.tables.notice.first("WHERE source = 'dispatch:signin:user'");
+  assert.ok(impEn);
+  assert.match(impEn.title, /no agent program is signed in/i);
+
+  // 3. When an agent IS signed in, repair task is created in owner's language; when trouble heals (even while helper is held/doing with impossible notice), helper is dropped and notices are closed with NO "Review the cancelled repair" notice.
+  const { hub } = terminal(t);
+  hub.setTo("userLanguage", "zh");
+  await testOffers(hub);
+  hub.tables.zone.add({ id: "core", title: "Core", opened: hub.now() });
+  hub.emit("hub.fault", { zone: "core", level: 3, by: "hub", text: "Queue stalled", data: { step: "drain" } });
+  const [issue] = hub.read("troubles").rows;
+  assert.equal(issue.state, "helped");
+  const helper = hub.tables.task.get(issue.helper);
+  assert.ok(helper);
+  assert.match(helper.title, /^修复：调度服务内部故障：drain$/);
+  // Move helper to doing + attach an impossible notice and a trouble notice to test full cleanup on heal.
+  move(hub, helper.id, "doing", "Lee", { owner: "Sam" });
+  const extraImp = hub.modules.human.raise(hub, {
+    type: "news", source: "impossible/" + helper.id, cause: "impossible:" + helper.id,
+    zone: "core", title: "T" + helper.number + " 无法运行：测试", why: "测试"
+  });
+  const extraTr = hub.modules.human.raise(hub, {
+    type: "news", source: "trouble/" + issue.id, cause: "repair:" + issue.id,
+    zone: "core", title: "故障提醒", why: "等待恢复"
+  });
+  const sharedSole = hub.modules.human.raise(hub, {
+    type: "news", source: "dispatch:signin:user", cause: "dispatch:signin:user",
+    zone: "core", about: ["task/" + helper.id], title: "工作已暂停：尚未登录任何 Agent 程序", why: "测试"
+  });
+  const otherTask = addTask(hub, { zone: "core", title: "Other task", state: "ready" }, "user");
+  const sharedMulti = hub.modules.human.raise(hub, {
+    type: "news", source: "dispatch:away:spare", cause: "dispatch:away:spare",
+    zone: "core", about: ["task/" + helper.id, "task/" + otherTask.id], title: "工作已暂停：spare 已离线", why: "测试"
+  });
+  hub.tx(() => hub.modules.trouble.solved(hub, hub.tables.trouble.get(issue.id)));
+  assert.equal(hub.tables.trouble.get(issue.id).state, "solved");
+  assert.equal(hub.tables.task.get(helper.id).state, "dropped");
+  assert.equal(hub.tables.notice.get(extraImp.id).state, "gone");
+  assert.equal(hub.tables.notice.get(extraTr.id).state, "gone");
+  assert.equal(hub.tables.notice.get(sharedSole.id).state, "gone");
+  assert.equal(hub.tables.notice.get(sharedMulti.id).state, "open");
+  assert.deepEqual(hub.tables.notice.get(sharedMulti.id).about, ["task/" + otherTask.id]);
+  assert.equal(hub.tables.notice.count("source = ? AND state = 'open'", "trouble/" + issue.id), 0);
+});
+
+test("trouble.audit re-raises notice for state='human' even when future due is set, without audit.repeated", async t => {
+  const hub = kernel(t);
+  await hub.do("zone.open", { words: ["core"] });
+  const now = hub.now();
+  const ev = hub.emit("session.blocked", { ref: "session/ada", zone: "core", by: "hub", text: "needs permission" });
+  const notice = hub.modules.human.raise(hub, {
+    type: "repair", source: "trouble/1", data: { id: "1" }, zone: "core", title: "Old ask", why: "closed earlier", steps: ["act"]
+  });
+  hub.tables.notice.set(notice.id, { state: "settled" });
+  const id = hub.tables.trouble.add({
+    class: "access", code: "blocked", thing: "session/ada", hub: "here", zone: "core",
+    title: "Blocked session", what: "Waiting for permission", state: "human",
+    notice: "N" + notice.id, due: now + 600_000, log: ev.seq, first: now, last: now, seen: 1, fixes: 0
+  });
+
+  hub.modules.trouble.audit(hub);
+  const after1 = hub.tables.trouble.get(id);
+  assert.notEqual(after1.notice, "N" + notice.id, "audit must raise a fresh open notice");
+  assert.equal(after1.due, null, "ask() must clear stale future due");
+  assert.equal(hub.tables.notice.get(Number(after1.notice.slice(1)))?.state, "open");
+  assert.equal(hub.events.count("kind='audit.repeated'"), 0);
+
+  // Second audit finds nothing broken and emits no audit.repeated
+  hub.modules.trouble.audit(hub);
+  assert.equal(hub.events.count("kind='audit.repeated'"), 0);
+});
+
+test("non-exhausted limit.low warning with until does not shut the account gate", t => {
+  const hub = kernel(t);
+  const until = hub.now() + 5 * 24 * 3_600_000;
+  hub.emit("limit.low", {
+    ref: "account/claude", by: "hub", level: 1,
+    data: { used: 0.96, window: "week", until }
+  });
+  const gate = hub.tables.gate.get("account/claude");
+  assert.ok(!gate || gate.mode !== "shut", "limit.low warning must not shut account gate");
 });

@@ -33,7 +33,7 @@ export function wordsOf(m) {
   const known = spoken.get(id);
   if (known?.text === text) return known.words;
   let isWhole = true;
-  const words = plain(text.replace(/^(?:@[\w-]+[\s,:]+)+/, ""), (key) => { const task = find(key); isWhole &&= Boolean(task) || typeof key !== "number"; return task; });
+  const words = plain(text.replace(/^(?:@(?:(?:zone|task|item):)?[\w.*:-]+(?:\/[\w.*-]+)?[\s,:，：]+)+/, ""), (key) => { const task = find(key); isWhole &&= Boolean(task) || typeof key !== "number"; return task; });
   if (spoken.size > 2000) spoken.clear();
   if (isWhole) spoken.set(id, { text, words }); // the name of a task that it speaks of may still be on its way
   return words;

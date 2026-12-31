@@ -49,5 +49,53 @@
         "why": "有{tasks}个任务在等这个账户。"
       }
     }
-  }
+  },
+  "cases": [
+    {
+      "say": "Sign-in notice with required fields and device proof is accepted",
+      "set": {
+        "account": "github",
+        "machine": "mini",
+        "command": "gh auth login",
+        "tasks": 3
+      },
+      "take": {
+        "proof": "device",
+        "agent": false
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Missing required command is refused",
+      "set": {
+        "account": "github",
+        "machine": "mini"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Non-numeric tasks count is refused",
+      "set": {
+        "account": "github",
+        "machine": "mini",
+        "command": "gh auth login",
+        "tasks": "many"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Terminal proof below device is refused",
+      "take": {
+        "proof": "terminal"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Allowing agents to raise signin notice is refused",
+      "take": {
+        "agent": true
+      },
+      "then": "refused"
+    }
+  ]
 }

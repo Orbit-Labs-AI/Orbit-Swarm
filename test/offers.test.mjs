@@ -127,3 +127,33 @@ test("J5 ACP probe reads the actual model list, and thought_level applies to the
   const set = a.read(JSON.stringify(reply), next.wire);
   assert.deepEqual(JSON.parse(set.lines[0]).params, { sessionId: "s", configId: "effort", value: "high" });
 });
+
+test("S5-07(1) model.list shows discovered untried models as not tried without making them dispatchable", async t => {
+  const { format } = await import("../core/answer.mjs");
+  const hub = kernel(t);
+  add(hub, sample, owner);
+  await check(hub, "test", { probe });
+  // Dispatch offers() stays empty until trial passes
+  assert.deepEqual(offers(hub, { harness: "test" }), []);
+  // model.list (offers read) for owner lists discovered models with ready: false
+  const pre = hub.read("offers", { harness: "test" }, { owner: true });
+  assert.equal(pre.length, 1);
+  assert.equal(pre[0].model, "gpt-6.3-astra");
+  assert.equal(pre[0].ready, false);
+  // Non-owner still sees nothing
+  assert.deepEqual(hub.read("offers", { harness: "test" }, { owner: false }), []);
+  // Text formatting marks untried models clearly in EN and ZH
+  const desc = hub.reads.get("offers");
+  assert.match(format({ ...desc, name: "model.list", kind: "read" }, pre, { lang: "en" }).text, /gpt-6.3-astra.*not tried/);
+  assert.match(format({ ...desc, name: "model.list", kind: "read" }, pre, { lang: "zh" }).text, /gpt-6.3-astra.*未试用/);
+  // After passing trial, ready flips to true and not tried disappears
+  hub.tables.harness.set("test", { state: "good", good: { version: "1" } });
+  const post = hub.read("offers", { harness: "test" }, { owner: true });
+  assert.equal(post.length, 1);
+  assert.equal(post[0].ready, true);
+  assert.doesNotMatch(format({ ...desc, name: "model.list", kind: "read" }, post, { lang: "en" }).text, /not tried/);
+  // Version drift revokes dispatch eligibility and marks not tried again
+  hub.tables.harness.set("test", { version: "2", state: "new" });
+  assert.deepEqual(offers(hub, { harness: "test" }), []);
+  assert.equal(hub.read("offers", { harness: "test" }, { owner: true })[0].ready, false);
+});

@@ -51,7 +51,7 @@ function terms(node, raw) {
   const queue = r.queue ?? (jobs.has(what) || what === "helper" ? true : what === "ask" ? 30_000 : false);
   if (typeof queue !== "boolean") positive(queue, "queue");
   const request = { ...machine, what, person: r.person, priority: r.priority, jobs: r.jobs ?? 1, queue, limit, alone: !!r.alone, on: r.on, has: r.has, walls: r.walls,
-    things: r.things, account: r.account, sandbox: r.sandbox, localModel: r.localModel, remote: !!r.remote,
+    things: r.things, account: r.account, sandbox: r.sandbox, localModel: r.localModel, remote: !!r.remote, byHand: !!r.byHand || undefined,
     agent: r.agent, preference: r.preference, profile: r.profile, noPredict: r.noPredict || undefined,
     check: r.check, env: r.env, envd: r.envd, digest: r.digest, paid: !!r.paid, expected: r.expected, turn: r.turn, peers: r.peers };
   return { node, what, takes, request, person: r.person, zone: r.zone, task: r.task, run: r.run,
@@ -76,6 +76,13 @@ function supply(hub) {
   return { rows: new Map(rows.map(r => [r.id, r])), capacity: vector(available), maximum: vector(maximum) };
 }
 
+export function personUsingUntil(hub, row, now = hub.now(), excludeId = "") {
+  if (row?.kind !== "machine" || !row.load?.there) return null;
+  const recent = hub.store.value(`SELECT max(began) FROM lease WHERE node=? AND began>? AND id!=?
+    AND what NOT IN ('run','check','land','ask')`, row.node, now - minute, excludeId);
+  return recent != null ? recent + minute : null;
+}
+
 function invalid(hub, lease, { rows, maximum }, now) {
   const { request, node, person } = lease;
   if (request.on && ![request.on].flat().includes(node)) return "no such machine";
@@ -97,8 +104,7 @@ function invalid(hub, lease, { rows, maximum }, now) {
       const agent = !jobs.has(request.what) && request.what !== "ask";
       if (!agent && row.load?.battery != null && request.cores > 1) return "only one core on battery";
       if (agent && row.load?.battery < .4) return "battery is low";
-      if (agent && row.load?.there && hub.store.value(`SELECT 1 FROM lease WHERE node=? AND began>? AND id!=?
-        AND what NOT IN ('run','check','land','ask') LIMIT 1`, row.node, now - minute, lease.id))
+      if (agent && !request.byHand && personUsingUntil(hub, row, now, lease.id) != null)
         return "a person is using the machine";
     }
     if (row.off?.at != null && (row.off.draining || now + (request.limit ?? (request.expected?.hours ?? Infinity) * 7_200_000) > row.off.at))
@@ -187,6 +193,17 @@ export function reconsider(hub) {
           hub.at("lease.reset/" + id, until, () => hub.tx(() => reconsider(hub)));
       }
       continue;
+    }
+    if (refusal === "a person is using the machine") {
+      const until = personUsingUntil(hub, room.rows.get(row.node), now, row.id);
+      if (until != null && until > now) {
+        if (row.request.queue) {
+          hub.tables.lease.set(row.id, { why: refusal });
+          hub.at("lease.there/" + row.node, until, () => hub.tx(() => reconsider(hub)));
+          continue;
+        }
+        hub.at("lease.there/" + row.node, until, () => hub.modules.dispatch?.soon?.(hub));
+      }
     }
     if (refusal) { finish(hub, row, refusal); continue; }
     if (row.allot == null && !book(hub, row)) {

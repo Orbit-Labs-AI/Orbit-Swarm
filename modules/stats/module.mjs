@@ -110,7 +110,6 @@ export const statsModule = {
     hourRoom: { value: 256 * 1024 * 1024, say: "soft byte budget for hourly summaries" },
     unusual: { value: 1e-5, say: "upper-tail threshold for unusual fleet faults" },
     collect: { value: false, say: "enable telemetry collection receiver" },
-    collectDisk: { value: 512, say: "maximum database megabytes before pausing telemetry and report intake" },
     collectDisk: { value: 512, say: "maximum database megabytes before pausing telemetry and report intake" }
   },
   counters: [

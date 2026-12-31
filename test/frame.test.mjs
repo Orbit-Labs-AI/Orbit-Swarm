@@ -342,3 +342,50 @@ test("S82 a module that fails startup for a passing reason retries with its depe
   assert.equal(tries, 3, "must stop retrying after the three-failure brake");
   assert.equal(h2.resting.get("flaky"), "database is locked");
 });
+
+test("S82 a slow start over 10s never overlaps concurrent start() calls and recovers cleanly once settled", async t => {
+  const flush = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); };
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = fresh(t);
+  h.log = () => {};
+  const begun = Promise.withResolvers(), firstDone = Promise.withResolvers();
+  let starts = 0, active = 0, maxConcurrent = 0, stops = 0;
+  h.use({
+    name: "slowload",
+    async start() {
+      starts++;
+      active++;
+      maxConcurrent = Math.max(maxConcurrent, active);
+      if (starts === 1) begun.resolve();
+      try {
+        if (starts === 1) await firstDone.promise;
+      } finally {
+        active--;
+      }
+    },
+    stop() { stops++; }
+  });
+  const ready = h.start();
+  await begun.promise;
+  t.mock.timers.tick(10000);
+  await ready;
+  assert.equal(starts, 1);
+  assert.equal(maxConcurrent, 1);
+  assert.ok(h.resting.has("slowload"));
+
+  // Advancing past retry delays while the first start() is still running must never start a second concurrent copy
+  t.mock.timers.tick(15000);
+  await flush();
+  assert.equal(starts, 1);
+  assert.equal(maxConcurrent, 1);
+
+  // Once the slow start finishes, frame cleans up and retries sequentially, recovering cleanly
+  firstDone.resolve();
+  await flush();
+  t.mock.timers.tick(1000);
+  await flush();
+  assert.equal(starts, 2);
+  assert.equal(maxConcurrent, 1);
+  assert.equal(h.resting.has("slowload"), false);
+  assert.ok(stops >= 1);
+});

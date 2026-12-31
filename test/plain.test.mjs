@@ -67,3 +67,10 @@ test("a document keeps its names in code, without the folders before them; the n
   assert.equal(readable("The version in `orbit/manifest.json` is `1.15.0`, joined as `7c86159`."), "The version in `manifest.json` is `1.15.0`, joined as.");
   assert.equal(readable("| File | Holds |\n| --- | --- |\n| `web/plain.js` | words |"), "| File | Holds |\n| --- | --- |\n| `plain.js` | words |");
 });
+
+test("S5-08 plain keeps PascalCase names like RangeError, distinguishes test files, and strips wildcard zone mentions", () => {
+  assert.equal(plain("Use RangeError for non-finite inputs."), "Use RangeError for non-finite inputs.");
+  assert.equal(plain("Avoid roundCurrency in prose but keep TypeError."), "Avoid in prose but keep TypeError.");
+  assert.equal(plain("Areas: src/percent.mjs, test/percent.test.mjs"), "Areas: percent, percent test");
+  assert.equal(gist("@ledger/* Check the percent formatter.")[0], "Check the percent formatter.");
+});

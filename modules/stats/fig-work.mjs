@@ -350,7 +350,7 @@ export function figureModels(hub, ctx) {
       { key: "first", title: "first pass", zh: "一次通过率", unit: "share" },
       { key: "standardized", title: "common mix", zh: "同口径", unit: "share" },
       { key: "hours", title: "hours", zh: "小时", unit: "count" },
-      ...(canAnyCost ? [{ key: "costPerTask", title: "cost/task", zh: "单任务花费", unit: "dollar" }] : [])
+      ...(canAnyCost ? [{ key: "costPerTask", title: "API value/task", zh: "每任务等效金额", unit: "dollar" }] : [])
     ],
     rows: rows.slice(0, MAX_ROWS)
   });

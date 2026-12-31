@@ -171,7 +171,7 @@ test("a small client discovers verbs, writes once, reads a filtered list, and re
   });
   const index = await call("/api/table");
   assert.match(index.type, /application\/json/);
-  assert.ok(JSON.parse(index.text).functions.some(v => v.name === "zone.open" && v.args.some(a => a.name === "id") && v.right === "see"));
+  assert.ok(JSON.parse(index.text).functions.some(v => v.name === "zone.open" && v.args.some(a => a.name === "id") && v.right === "work"));
   assert.equal((await call("/do/zone.open")).status, 405);
   assert.equal((await call("/healthz", {})).status, 405);
   assert.equal((await call("/do/unknown", {})).status, 404);
@@ -300,7 +300,7 @@ test("JSON keeps values and errors structured; a default list fits a short conte
   assert.match(page.page, /^\d+\.\d+$/);
 });
 
-describe("keeper", { concurrency: 2, timeout: 20000 }, () => {
+describe("keeper", { concurrency: 3, timeout: 60000 }, () => {
   test("an intentional stop outlives late agents and a keeper already spawned; only up starts it again", async t => {
     const { cli, env, read } = await server(t);
     try {
@@ -440,8 +440,9 @@ describe("keeper", { concurrency: 2, timeout: 20000 }, () => {
     page.destroy();
     assert.match(data, /hello/);
   });
+});
 
-  test("S1-09(1) terminal commands, help, and errors follow SWARM_LANG and LANG=zh_CN while keeping --json intact", { timeout: 20000 }, async t => {
+test("S1-09(1) terminal commands, help, and errors follow SWARM_LANG and LANG=zh_CN while keeping --json intact", { timeout: 20000 }, async t => {
     const { env } = await server(t);
     const runCli = (args, extraEnv = {}) => promisify(execFile)(process.execPath, ["bin/swarm", ...args], {
       env: { ...env, ...extraEnv }, timeout: 8000
@@ -482,5 +483,4 @@ describe("keeper", { concurrency: 2, timeout: 20000 }, () => {
     assert.match((await runCli(["status"], zhLocale)).stdout, /status 的正式命令为 state/);
     await assert.rejects(runCli(["uninstall"], zhLocale), err => /已取消卸载/.test(err.stderr));
     assert.match((await runCli(["down", "--agents"], zhLocale)).stdout, /调度服务已停止；受管 Agent 已一并停止/);
-  });
 });

@@ -240,7 +240,7 @@ export function composeLine() {
 }
 /** The window for something new, from every page. */
 export function composeWindow() {
-  const place = shown.window, draft = place && draftOf(place), title = !place ? "" : place.startsWith("request/") ? taskName(place.slice(8)) : listing([t("New"), zoneOf(draft) && zoneName(zoneOf(draft)), draft.data.task && taskName(draft.data.task)]);
+  const place = shown.window, draft = place && draftOf(place), head = draft?.type === "order" ? t("New request") : t("New"), title = !place ? "" : place.startsWith("request/") ? taskName(place.slice(8)) : listing([head, zoneOf(draft) && zoneName(zoneOf(draft)), draft.data.task && taskName(draft.data.task)]);
   return h("dialog", { key: "compose", class: "window wide", "aria-label": title, onclose: () => shown.window && shut(), onclick: (event) => { if (event.target.localName === "dialog") shut(); }, drawn: (node) => { if (place && !node.open) node.showModal(); else if (!place && node.open) node.close(); } },
     place && [h("header", { key: "head" }, h("h2", null, title), deeds(deed("close", "Close", shut))), composer(place, { isWindow: true })]);
 }

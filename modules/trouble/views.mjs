@@ -21,14 +21,7 @@ export function titleZh(row, subject) {
   if (row.code === "manual") return row.title;
   const info = row.code && row.code !== "unknown" ? codeInfo(row.class, row.code) : null;
   if (info) return info.zh + (subject ? "：" + short(subject, 130) : "");
-  const base = CLASS_TITLES[row.class]?.zh ?? titleOf(row.class, row.code, "zh");
-  const labels = {
-    machine: "机器资源不足", refusal: "模型拒绝执行", allowance: "额度即将或已经用尽",
-    network: "网络连接中断", hang: "智能体停滞", crash: "工作意外中断",
-    provider: "模型服务没有响应", test: "检查未通过", repository: "更改未能合入",
-    hub: "调度服务发生故障", data: "存储数据异常", access: "访问安全异常"
-  };
-  const label = labels[row.class] ?? base ?? "需要关注";
+  const label = CLASS_TITLES[row.class]?.zh ?? titleOf(row.class, null, "zh") ?? "需要关注";
   return label + (subject ? "：" + short(subject, 130) : "");
 }
 
@@ -93,6 +86,7 @@ export function authorizedRows(hub, args = {}, view = { owner: hub.owner }, page
   const fields = view.owner ? `, json_extract(e.data,'$.checkName') AS "check", json_extract(e.data,'$.passed') AS passed,
     json_extract(e.data,'$.failed') AS failed, json_extract(e.data,'$.skipped') AS skipped` : "";
   const subject = view.owner ? "coalesce(w.zh,json_extract(w.spec,'$.zh'),w.title)" : "CASE WHEN NOT coalesce(w.held,0) THEN coalesce(w.zh,w.title) END";
+  const helperOwner = view.owner ? "h.owner" : "CASE WHEN NOT coalesce(h.held,0) THEN h.owner END";
   const source = hub.ledger ? "e.origin=t.hub AND coalesce(e.sourceSeq,e.seq)=t.log" : "e.seq=t.log";
   const params = [...values];
   let after = "";
@@ -107,9 +101,10 @@ export function authorizedRows(hub, args = {}, view = { owner: hub.owner }, page
     params.push(pageSize(args.limit, 100, 500) + Number(paged));
   }
   const rank = paged ? ",p.human AS rankHuman,p.agents AS rankAgents" : "";
-  return hub.store.all(`SELECT t.*, coalesce(e.seq,t.log) AS resolvedLog, ${subject} AS subject${fields}${rank}
+  return hub.store.all(`SELECT t.*, coalesce(e.seq,t.log) AS resolvedLog, ${subject} AS subject, ${helperOwner} AS helperOwner${fields}${rank}
     FROM ${single ? "" : "trouble_priority p CROSS JOIN"} (SELECT * FROM trouble WHERE ${where.join(" AND ")}) t
     LEFT JOIN task w ON w.id=t.task AND w.era IS t.era
+    LEFT JOIN task h ON h.id=t.helper AND h.era IS t.era
     LEFT JOIN event e ON ${source}
     ${single ? "LIMIT 1" : `WHERE t.id=p.id AND p.era IS ? ${open ? "AND p.active=1" : ""}
       ${after} ORDER BY p.human DESC,p.agents DESC,p.id DESC LIMIT ?`}`, ...params);
@@ -153,10 +148,10 @@ function suspected(hub, row, view) {
 }
 
 function formatRow(hub, raw, view) {
-  const { cause, due, notice, held, era, subject, resolvedLog, ...rest } = raw;
+  const { cause, due, notice, held, era, subject, helperOwner, resolvedLog, ...rest } = raw;
   const position = n => view.owner ? n : n == null ? undefined : encodePosition(hub, n, view);
   const gate = raw.thing && gateView(hub.store.get("SELECT mode,places,due FROM gate WHERE target=?", raw.thing));
-  return { ...rest, log: position(resolvedLog), opened: position(rest.opened ?? resolvedLog), gate,
+  return { ...rest, ...(helperOwner && { helperOwner }), log: position(resolvedLog), opened: position(rest.opened ?? resolvedLog), gate,
     apart: Boolean(rest.apart), zh: titleZh(rest, subject ?? rest.session) };
 }
 

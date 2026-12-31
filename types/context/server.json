@@ -1,7 +1,68 @@
 {
-  "board": "context", "id": "server", "base": "kit", "format": 1, "title": "Server", "zh": "MCP服务",
+  "board": "context",
+  "id": "server",
+  "base": "kit",
+  "format": 1,
+  "title": "Server",
+  "zh": "MCP服务",
   "about": "An MCP server shared across harnesses.",
   "differs": "Not a permission to call its tools.",
-  "fields": {"command":{"type":"text"},"args":{"type":"list"},"url":{"type":"text"},"tools":{"type":"list"}},
-  "rules": {"place":"/kit/server/{name}.json","change":"admin","runs":"command"}
+  "fields": {
+    "command": {
+      "type": "text"
+    },
+    "args": {
+      "type": "list"
+    },
+    "url": {
+      "type": "text"
+    },
+    "tools": {
+      "type": "list"
+    }
+  },
+  "rules": {
+    "place": "/kit/server/{name}.json",
+    "change": "admin",
+    "runs": "command"
+  },
+  "cases": [
+    {
+      "say": "List args and tools with admin change and command runs are accepted",
+      "set": {
+        "args": [
+          "--stdio"
+        ],
+        "tools": [
+          "read"
+        ]
+      },
+      "take": {
+        "change": "admin",
+        "runs": "command"
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Non-list args is refused",
+      "set": {
+        "args": 123
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Lead change right below admin is refused",
+      "take": {
+        "change": "lead"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Downgrading runs below command is refused",
+      "take": {
+        "runs": "files"
+      },
+      "then": "refused"
+    }
+  ]
 }

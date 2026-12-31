@@ -10,8 +10,8 @@ import { present, scope, state, use } from "./store.js";
 import { ago, clock, count, listing, machineName, percent, some, span, when } from "./words.js";
 
 learn({
-  "{used} of {all} cores": "{used} / {all} 核", "# core": "{n} 核", "{used} of {all} GB": "{used} / {all} GB", Processor: "处理器", Memory: "内存", Disk: "磁盘", "{n} GB free": "还剩 {n} GB", "Nobody works here now": "现在没有会话", "Away for {span}": "失去联系 {span}", "Takes no new work": "不接新任务", "somebody is using it, so the swarm takes half": "有人在用，Swarm 只用一半", "it is hot and works more slowly": "温度过高，已放慢",
-  Lent: "已借出", "A part of this machine works for somebody else, too": "这台机器的一部分也供他人使用", "lent to {whom}": "借给{whom}", "Lent to {whom}": "借给{whom}", "lent until {when}": "借到 {when}", "at most {what} for the swarm": "Swarm 最多用 {what}", "for {person}": "为{person}", "No machine has reported yet": "还没有机器报到",
+  "CPU {used} of {all} cores": "处理器 {used} / {all} 核", "# core": "{n} 核", "Memory {used} of {all} GB": "内存 {used} / {all} GB", Processor: "处理器", Memory: "内存", Disk: "磁盘", "Disk {n} GB free": "磁盘剩 {n} GB", "Nobody works here now (whole machine shown)": "当前无 Swarm 会话（下图为整机占用）", "Away for {span}": "失去联系 {span}", "Takes no new work": "不接新任务", "somebody is using it, so the swarm takes half": "有人在用，Swarm 只用一半", "it is hot and works more slowly": "温度过高，已放慢",
+  Lent: "已借出", "A part of this machine works for somebody else, too": "这台机器的一部分也供他人使用", "lent to {whom}": "已借给{whom}", "Lent to {whom}": "已借给{whom}", "lent until {when}": "借到 {when}", "at most {what} for the swarm": "Swarm 最多用 {what}", "for {person}": "为{person}", "No machine has reported yet": "还没有机器报到",
   "the {n}-hour window": "{n} 小时窗口", "this week": "本周", "this month": "本月", "new at {when}": "{when} 重置", "At this pace it is used up {when}": "按现在的速度，{when}用完", "used up {when}": "{when} 用完", "It lasts until then": "够用到重置", "Used up": "已用完", "Not used by the swarm": "Swarm 不使用它",
   "{n} more accounts have not said how much is left": "另有 {n} 个账户还没有读数", "1 more account has not said how much is left": "另有 1 个账户还没有读数", Account: "账户", Window: "窗口", Usage: "用量", Resets: "重置", "At this pace": "按现在的速度", Seats: "名额", "{busy} of {all}": "{busy} / {all}", "Read at {when}": "{when}读取",
   "No allowance is known yet": "暂无额度数据", "It shows as soon as an agent has worked and its provider has said how much is left.": "Agent 工作后，服务商返回余量时即会显示。", "as soon as it was read": "读到后显示", Develops: "开发", Tests: "测试", Plans: "规划", Joins: "合入", Runs: "运行", Coordinates: "协调",
@@ -61,12 +61,12 @@ function standing(m) {
   if (m.off || m.state === "off") return [t("Takes no new work"), "warn"];
   if (!isServer(m) && m.seen && (state.machines.get(m.id)?.online === false || present() - m.seen > LONG)) return [t("Away for {span}", { span: span(present() - m.seen) }), "warn"];
   const n = crowd(m.id), most = amountOf(m.most ?? {});
-  return [listing([n ? some(n, "session") : t("Nobody works here now"), m.load?.there && t("somebody is using it, so the swarm takes half"), m.load?.hot && t("it is hot and works more slowly"), most && t("at most {what} for the swarm", { what: most })]), m.load?.hot ? "warn" : ""];
+  return [listing([n ? some(n, "session") : t("Nobody works here now (whole machine shown)"), m.load?.there && t("somebody is using it, so the swarm takes half"), m.load?.hot && t("it is hot and works more slowly"), most && t("at most {what} for the swarm", { what: most })]), m.load?.hot ? "warn" : ""];
 }
 /** Of a machine that somebody lends one knows only the part that is lent. */
-const cores = ({ most = {}, have = most, free }) => have.cores > 0 && gauge(free ? 1 - free.cores / have.cores : 0, t("{used} of {all} cores", { used: free ? count(have.cores - free.cores) : "–", all: count(have.cores) }), { tip: t("Processor") });
-const memory = ({ most = {}, have = most, free }) => have.memory > 0 && gauge(free ? 1 - free.memory / have.memory : 0, t("{used} of {all} GB", { used: free ? count(have.memory - free.memory) : "–", all: count(have.memory) }), { tip: t("Memory") });
-const disk = ({ have = {}, free }) => have.disk > 0 && gauge(free ? 1 - free.disk / have.disk : 0, t("{n} GB free", { n: count(free?.disk) }), { near: 0.9, tip: t("Disk") });
+const cores = ({ most = {}, have = most, free }) => have.cores > 0 && gauge(free ? 1 - free.cores / have.cores : 0, t("CPU {used} of {all} cores", { used: free ? count(have.cores - free.cores) : "–", all: count(have.cores) }), { tip: t("Processor") });
+const memory = ({ most = {}, have = most, free }) => have.memory > 0 && gauge(free ? 1 - free.memory / have.memory : 0, t("Memory {used} of {all} GB", { used: free ? count(have.memory - free.memory) : "–", all: count(have.memory) }), { tip: t("Memory") });
+const disk = ({ have = {}, free }) => have.disk > 0 && gauge(free ? 1 - free.disk / have.disk : 0, t("Disk {n} GB free", { n: count(free?.disk) }), { near: 0.9, tip: t("Disk") });
 const named = (name, says, tone) => h("div", { class: "held-by" }, h("b", null, name), h("small", { class: tone || "soft" }, says));
 
 const JOB = { work: "Develops", repair: "Develops", verify: "Tests", check: "Tests", plan: "Plans", land: "Joins", run: "Runs", coord: "Coordinates" };
@@ -77,7 +77,7 @@ function jobRow(one, m) {
 }
 explain({ "mark/lent": { draw: () => icon("forward"), name: "Lent", says: "A part of this machine works for somebody else, too" } });
 /** To whom a part of a machine is lent, how much of it, until when, and the way back. */
-const loanRow = (one, m) => { const whom = one.whom === "*" ? t("Whole swarm") : addressee(one.whom), name = machineName(m.id); return h("div", { key: "loan " + one.whom, class: "row job loan" }, h("span", signed("mark/lent"), icon("forward")), h("span", { class: "title" }, t("Lent to {whom}", { whom })), h("span", { class: "soft who" }, amountOf(one.most ?? {})), h("span", { class: "soft until" }, one.until ? t("lent until {when}", { when: soon(one.until) }) : ""), mine(m) ? does("share.drop", { id: one.resource, whom: one.whom }, { ref: "resource/" + m.id, name, word: true, quiet: true, title: t("Take back what is lent to {whom}?", { whom }) }) : null); };
+const loanRow = (one, m) => { const whom = one.whom === "*" ? t("Whole swarm") : addressee(one.whom), name = machineName(m.id); return h("div", { key: "loan " + one.whom, class: "row job loan" }, h("span", { ...signed("mark/lent"), class: "soft" }, icon("forward")), h("span", { class: "title soft" }, t("Lent to {whom}", { whom })), h("span", { class: "soft who" }, amountOf(one.most ?? {})), h("span", { class: "soft until" }, one.until ? t("lent until {when}", { when: soon(one.until) }) : ""), mine(m) ? does("share.drop", { id: one.resource, whom: one.whom }, { ref: "resource/" + m.id, name, word: true, quiet: true, title: t("Take back what is lent to {whom}?", { whom }) }) : null); };
 /** Each machine with what it has left, what the swarm may take of it, whom it is lent to, and what it is doing at the moment. */
 export function machines() {
   const { rows, ...wrong } = resources(), { data } = use("leases", "leases", { state: "held", limit: 200 }, { every: 5000 }), list = machinesOf(rows).map(asServer), jobs = Map.groupBy((data?.rows ?? []).filter((one) => !one.ended), (one) => one.node ?? "here");

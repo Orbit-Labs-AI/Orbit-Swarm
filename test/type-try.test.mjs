@@ -66,6 +66,43 @@ test("S90 cases without set honor sibling presets and defer audience-dependent c
   assert.doesNotThrow(() => build(hub, withPct, parent), "play() should not crash on % count preset when case omits readers");
 });
 
+test("S90 play() checks take bounds and accepted edges, rejects misspelled rule keys and vacuous filler", () => {
+  const hub = {};
+  const base = { board: "job", id: "job", title: "Job", about: "Base", differs: "Base" };
+  board(hub, "job", {
+    builtins: [base],
+    keys: {
+      most: { type: "number", order: "less", min: 1, max: 100, about: "max rounds" },
+      judge: { type: "one", order: "up", choices: ["self", "agent", "person"], about: "who judges" }
+    }
+  });
+  const parent = get(hub, "job", "job");
+  const capped = {
+    board: "job", id: "capped", base: "job", title: "Capped", about: "At most 3 rounds", differs: "Caps rounds",
+    fields: { name: { type: "text", max: 4, must: true } },
+    rules: { most: 3, judge: "person" },
+    cases: [
+      { say: "edge accepted", set: { name: "abcd" }, take: { most: 3, judge: "person" }, then: "accepted" },
+      { say: "too long refused", set: { name: "abcde" }, then: "refused" },
+      { say: "over round limit refused", take: { most: 4 }, then: "refused" },
+      { say: "lower judge refused", take: { judge: "agent" }, then: "refused" }
+    ]
+  };
+  assert.doesNotThrow(() => build(hub, capped, parent));
+  // Widening or tightening a bound fails the matching case by name
+  assert.throws(() => build(hub, { ...capped, rules: { ...capped.rules, most: 4 } }, parent), /over round limit refused.*expected a refusal/);
+  assert.throws(() => build(hub, { ...capped, rules: { ...capped.rules, most: 2 } }, parent), /edge accepted.*above 2/);
+  assert.throws(() => build(hub, { ...capped, rules: { ...capped.rules, judge: "agent" } }, parent), /lower judge refused.*expected a refusal/);
+  assert.throws(() => build(hub, { ...capped, fields: { name: { type: "text", max: 3, must: true } } }, parent), /edge accepted.*above 3/);
+  // Misspelled rule key in take never falsely satisfies then:"refused"
+  assert.throws(() => build(hub, { ...capped, cases: [{ say: "typo", take: { msto: 4 }, then: "refused" }] }, parent), /there is no rule msto/);
+  // Vacuous filler cases are rejected
+  assert.throws(() => build(hub, { ...capped, cases: [{ say: "empty accept", then: "accepted" }] }, parent), /expected set or take/);
+  assert.throws(() => build(hub, { ...capped, cases: [{ say: "empty refuse", then: "refused" }] }, parent), /expected set or take/);
+  assert.throws(() => build(hub, { ...capped, cases: [{ say: "empty take", take: {}, then: "accepted" }] }, parent), /expected rule values/);
+  assert.throws(() => build(hub, { ...capped, cases: [{ say: "facts with accept", set: { name: "a" }, facts: {}, then: "accepted" }] }, parent), /accepted checks set or take only/);
+});
+
 test("S91 trials always replay the current window; counts, examples and duration are bounded", async () => {
   const h = setup(), t = get(h,"job","fast"), viewer = { visible: Array.from({ length: 14 }, (_,i) => i) };
   const all = await trial(h, t, viewer, {});

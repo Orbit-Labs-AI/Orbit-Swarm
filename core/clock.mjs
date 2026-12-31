@@ -129,7 +129,10 @@ export class Clock {
     return h.beat?.();
   }
 
-  advance(ms, jump = false) {
+  get offset() { return this.#offset?.wall ?? 0; }
+  realNow() { return this.hub.now() - this.offset; }
+
+  advance(ms, jump = false, { quiet = false } = {}) {
     if (ms < 0) jump = true;
     if (!this.#last) this.start();
     if (!this.#offset) {
@@ -140,14 +143,17 @@ export class Clock {
     }
     this.#offset.wall += ms;
     if (!jump) {
-      this.#offset.steady += ms;
-      // Virtual elapsed time is not sleep: do not restart the silence timers.
       this.#last.wall += ms;
-      this.#last.steady += ms;
+      if (!quiet) {
+        this.#offset.steady += ms;
+        // Virtual elapsed time is not sleep: do not restart the silence timers.
+        this.#last.steady += ms;
+      }
     }
     const wall = this.hub.now(), steady = this.steady();
-    for (const [key, item] of [...this.#timers]) {
-      if (this.#timers.get(key) !== item || jump && item.ms != null) continue;
+    const due = [...this.#timers].sort((a, b) => a[1].at - b[1].at);
+    for (const [key, item] of due) {
+      if (this.#timers.get(key) !== item || (jump || quiet) && item.ms != null) continue;
       if (item.at > (item.ms == null ? wall : steady)) this.#replace(key, item);
       else {
         this.#replace(key, null);

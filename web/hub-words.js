@@ -60,6 +60,8 @@ Testers disagree on {name} in {links}. Please clarify {rubric} | Testers disagre
 {kind} had {n} false alarms in the last {all} troubles; tune its threshold |  | “{kind}”最近 {all} 次故障中有 {n} 次误报，请调整阈值。
 {task}: Order from {who}. {text}⏎Points: {n}. {command} | {who} handed in a request with {n} points: {text} | {who}提交了需求，共 {n} 条：{text}
 {task}: Order from {who}. {text} | {who} handed in a request: {text} | {who}提交了需求：{text}
+no active coordinator in {zone} for {who} (#{n}) | No active coordinator in {zone} for {who} (#{n}). | 隔离分区 {zone} 当前没有活跃协调员处理发给 {who} 的消息（#{n}）。
+no active coordinator or lead for {who} (#{n}) | No active coordinator or lead for {who} (#{n}). | 当前没有活跃的协调员或总管处理发给 {who} 的消息（#{n}）。
 `;
 
 /** Why the hub refuses something that a person can press or write on the page. */
@@ -173,6 +175,8 @@ task {id} is no longer open | The task is no longer open. | 任务已经结束�
 point {n} is not in the reviewed batch |  | 第 {n} 条不在这次验收范围内。
 no one is available for this request; give a new order | Nobody can take this request. Hand it in anew. | 没有可以接手的 Agent，请重新提交需求。
 only the local owner can place an order | Only the owner can hand in a request here. | 只有所有者可以在这里提交需求。
+only the local owner may do this | Only the owner on this machine may do this. | 只有本机所有者可以执行此操作。
+only the local owner may answer | Only the owner on this machine may answer this. | 只有本机所有者可以答复此项。
 only the owner or an authorized person can place an order | You may not hand in requests. | 你没有提交需求的权限。
 write an order describing what you want | Say what you need. | 请填写需求内容。
 the task belongs to another zone |  | 任务属于另一个分区。
@@ -308,6 +312,13 @@ The time or original text is gone. | 时限已过，或原文已不存在。
 The command did not run. | 命令没有执行。
 Device confirmation expired. | 设备确认已过期。
 Device confirmation ended. | 设备确认已结束。
+Refuse this request | 拒绝此申请
+Grant {right} in {zone} to {who} | 授予{who}在{zone}的{right}权限
+Access request | 权限申请
+Grant or refuse requested zone right | 决定是否授予所申请的分区权限
+Access request answered | 权限申请已有答复
+Requested zone right was granted | 所申请的分区权限已获批准
+Requested zone right was refused | 所申请的分区权限未获批准
 Accepted by the reviewer | 审核者已接受
 Accepted at the budget limit | 达到预算上限时接受了现有结果
 Stopped at budget limit | 达到预算上限，已停止

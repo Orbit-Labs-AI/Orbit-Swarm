@@ -170,3 +170,22 @@ test("H1 keyed host outbox serializes writes, honors retry limits and does not r
   assert.equal(reserve(rows, "box", 10_999), null);
   assert.equal(reserve(rows, "box", 11_000).key, "two");
 });
+
+test("github('') requests /repos/<owner>/<repo> without trailing slash (GitHub API returns 404 on trailing slash)", async t => {
+  const seen = [];
+  const server = createServer((req, res) => {
+    seen.push(req.url);
+    res.setHeader("Content-Type", "application/json");
+    if (req.url === "/repos/org/project") return res.end(JSON.stringify({ default_branch: "main" }));
+    res.writeHead(404);
+    res.end(JSON.stringify({ message: "Not Found" }));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(async () => { server.close(); await once(server, "close"); });
+  const request = github("org/project", { endpoint: "http://127.0.0.1:" + server.address().port });
+  const reply = await request("");
+  assert.equal(reply.status, 200);
+  assert.equal(reply.data.default_branch, "main");
+  assert.deepEqual(seen, ["/repos/org/project"]);
+});

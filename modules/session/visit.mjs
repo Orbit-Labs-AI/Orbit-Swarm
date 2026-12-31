@@ -4,7 +4,9 @@ import { localOwner } from "../../core/rights.mjs";
 import { alive, bootID, identity } from "../../host/identity.mjs";
 import { stop } from "../../host/process.mjs";
 import { claim, transfer, relinquish } from "../../host/writer.mjs";
-import { adapter } from "../../harness/index.mjs";
+import path from "node:path";
+import { wallEnv } from "../env/walls.mjs";
+import { adapter, configEnv } from "../../harness/index.mjs";
 import { expire } from "./ask.mjs";
 import { runtime, doorFor } from "./runtime.mjs";
 import { advance } from "./agent.mjs";
@@ -36,9 +38,10 @@ export async function firstVisit(hub, adapter, options, caller) {
       fresh: row.request.fresh, talk: row.request.fresh ? null : row.talk }, plan.kit);
     if (init.files) hub.modules.session.putKit(plan.folder, init.files);
     const argv = plan.program ? [plan.program, ...init.argv.slice(1)] : init.argv;
-    const env = { ...plan.env, ...init.env, SWARM_DOOR: door, SWARM_SHIFT: s.name + "/" + s.shift, SWARM_LEASE: plan.lease };
+    const wrapped = plan.wrap ? plan.wrap(argv) : argv;
+    const env = wallEnv(wrapped, { ...plan.env, ...init.env, SWARM_DOOR: door, SWARM_SHIFT: s.name + "/" + s.shift, SWARM_LEASE: plan.lease });
     await hub.flushed();
-    return { name: s.name, shift: s.shift, argv: plan.wrap ? plan.wrap(argv) : argv, cwd: row.cwd, env };
+    return { name: s.name, shift: s.shift, argv: wrapped, cwd: row.cwd, env };
   } catch (error) {
     if (claimed) relinquish(shifts.home, row.writer, shifts.owner(row));
     await shifts.release(row);
@@ -50,10 +53,15 @@ export async function firstVisit(hub, adapter, options, caller) {
   }
 }
 
-function launchPlan(a, s, row, shift) {
-  const { argv, env } = a.screen({ ...s, talk: row.talk, cwd: row.cwd }, {});
-  return { name: s.name, argv, cwd: row.cwd, env: { ...env, PATH: process.env.PATH, HOME: process.env.HOME,
-    SWARM_ROOT: process.env.SWARM_ROOT, SWARM_SHIFT: s.name + "/" + shift, SWARM_LEASE: row.lease }, shift };
+function launchPlan(hub, a, s, row, shift) {
+  const dir = hub.tables.harness.get(a.id)?.dir;
+  const { argv, env } = a.screen({ ...s, ...(a.id === "pi" && dir ? { piHome: dir } : {}), talk: row.talk, cwd: row.cwd }, {});
+  const base = configEnv(a.id, dir, { PATH: process.env.PATH, HOME: process.env.HOME,
+    ...(process.env.USER && { USER: process.env.USER }),
+    ...(process.env.CLAUDE_CONFIG_DIR && { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR }),
+    ...(process.env.CODEX_HOME && { CODEX_HOME: process.env.CODEX_HOME }),
+    SWARM_ROOT: process.env.SWARM_ROOT, SWARM_SHIFT: s.name + "/" + shift, SWARM_LEASE: row.lease });
+  return { name: s.name, argv, cwd: row.cwd, env: { ...env, ...base }, shift };
 }
 
 export async function visit(hub, { name, now = false, via = "terminal" }, caller) {
@@ -72,13 +80,15 @@ export async function visit(hub, { name, now = false, via = "terminal" }, caller
   const install = old => {
     const current = access(hub, name, caller);
     if (current.shift !== ref.n || current.state === "visited") fail("state", "visit already reserved");
-    const seen = a.record ? a.record(old.talk, old.seen?.cursor ?? 0).next : null;
-    plan = launchPlan(a, current, old, n);
+    const hDir = hub.tables.harness.get(a.id)?.dir;
+    const recOpts = hDir && a.id === "claude" ? { dir: path.join(hDir, "projects") } : undefined;
+    const seen = a.record ? a.record(old.talk, old.seen?.cursor ?? 0, recOpts).next : null;
+    plan = launchPlan(hub, a, current, old, n);
     hub.store.run(`INSERT INTO shift(session,n,kind,state,harness,account,model,talk,cwd,writer,boot,lease,task,slot,epoch,
       seen,via,by,began,outbox,request) VALUES(?,?,'visit','opening',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'[]',?)`,
     name, n, s.harness, old.account, old.model, old.talk, old.cwd, old.writer, bootID(), old.lease, old.task, old.slot,
     JSON.stringify(old.epoch), JSON.stringify({ cursor: seen }), via, caller.name, hub.now(),
-    JSON.stringify(replace ? old.request : { program: previous.ended == null ? previous.n : null, interrupted: s.state === "working", held: !!s.held || s.state === "held" }));
+    JSON.stringify(replace ? { ...old.request, program: old.request?.program ?? (old.request?.native ? old.n : null) } : { program: previous.ended == null ? previous.n : null, interrupted: s.state === "working", held: !!s.held || s.state === "held" }));
     expire(hub, name, old.n);
     hub.tables.session.set(name, { state: "visited", shift: n, ask: null });
     hub.emit("session.visited", { by: caller.name, zone: s.zone, ref: "session/" + name,
@@ -132,7 +142,9 @@ export async function back(hub, { name, shift }, caller, install) {
   if (row?.kind !== "visit" || row.by !== caller.name) fail("missing", "no such visit");
   if (row.ended != null || !install && row.state === "visiting") return { ok: true };
   if (s.shift !== shift || row.pid && alive(row)) fail("state", "the visit is still active");
-  const a = adapter(hub, row.harness), record = row.talk && a.record?.(row.talk, row.seen?.cursor ?? 0);
+  const a = adapter(hub, row.harness), hDir = hub.tables.harness.get(row.harness)?.dir;
+  const recOpts = hDir && a.id === "claude" ? { dir: path.join(hDir, "projects") } : undefined;
+  const record = row.talk && a.record?.(row.talk, row.seen?.cursor ?? 0, recOpts);
   const held = !!(row.request?.held || s.held || hub.modules.human?.halted?.(hub, s)?.length);
   const state = held ? "held" : "idle";
   hub.tx(() => {

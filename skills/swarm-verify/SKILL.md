@@ -10,6 +10,8 @@ swarm proof show T12
 swarm run show R31 --log
 ```
 
+If you joined by hand (`swarm enter --role verify --zone core`), waiting proofs in your zone are invited to your inbox automatically, or run `swarm next` and `swarm task take T12` to claim an unassigned verification task. Verify sessions only take tasks in verification.
+
 If you helped make the result, say so and leave the judgement to someone else. The commands have run already. Try the open conditions in the clean copy before reading the implementation. Try an ordinary case, an edge and a failure. Cite the run or the file and line you actually checked.
 
 Give each condition one verdict. These are alternatives, not a sequence:

@@ -115,3 +115,32 @@ test("a refusal says why in the language of the reader; one that nobody has tran
   assert.equal(refusal("wait for the step or use --now"), "It is in the middle of a step.");
   assert.equal(refusal("choose a future deadline"), "choose a future deadline.");
 });
+
+test("S4-05 & S5-08 hub notices, refusals, wildcard mentions, and plan leads localize cleanly", async () => {
+  const { leadOf } = await import("../modules/context/views.mjs");
+  const { paperTitle } = await import("../web/task-page.js");
+  speak("zh");
+  assert.match(refusal("only the local owner may do this"), /只有本机所有者/);
+  assert.match(refusal("only the local owner may answer"), /只有本机所有者/);
+  assert.match(wordsOfHub("no active coordinator or lead for @lead (#8)"), /没有活跃的协调员或总管.*#8/);
+  assert.match(wordsOfHub("no active coordinator in core for @core/coord (#12)"), /隔离分区 core .*#12/);
+  assert.equal(wordsOf({ id: 91, from: "user", to: ["@ledger/*"], text: "@ledger/* Check percent formatting." }), "Check percent formatting.");
+  assert.equal(leadOf("# 海港地图\n## core: 地图\n### coastline: 印出海港地图\nwhy: 地图上的距离和标注要一起改。", "plan"), "海港地图");
+  assert.equal(leadOf("## ledger: Ledger kit\n### percent: Add percent formatter\nareas: src/percent.mjs, test/percent.test.mjs", "plan"), "Add percent formatter");
+  assert.equal(paperTitle({ title: "Plan", lead: "areas: src/percent.mjs, test/percent.test.mjs" }), "范围：percent, percent test");
+  const { taskPage } = await import("../web/task-page.js");
+  const { nameOf } = await import("../web/parts.js");
+  const { clusterChoice } = await import("../web/parted.js");
+  const { wordsIn } = await import("./browser.mjs");
+  const donePage = taskPage({ id: "t2", n: 2, type: "request", state: "done", title: "把地图比例尺放大一倍。", spec: { said: "All parts of “把地图比例尺放大一倍。” are done." }, attempts: [{ at: 1, by: "hub", note: "All parts of “把地图比例尺放大一倍。” are done." }] });
+  const doneText = wordsIn(donePage.body);
+  assert.match(doneText, /各个部分已全部完成/);
+  assert.doesNotMatch(doneText, /All parts of/);
+  assert.equal(nameOf("Resolve: The provider is overloaded: core-coord-play"), "修复：服务商过载：core-coord-play");
+  assert.equal(nameOf("Resolve: The hub could not finish an operation: reclaimed"), "修复：调度服务未能完成操作：已回收");
+  speak("en");
+  assert.equal(paperTitle({ title: "Plan", lead: "areas: src/percent.mjs, test/percent.test.mjs" }), "Areas: percent, percent test");
+  const picker = clusterChoice("req-1", { withKinds: false, list: [{ id: "req-1", n: 1, type: "request", title: "Ledger kit", progress: { all: 1, tasks: { doing: 1 } } }] });
+  const rawText = (node) => !node ? "" : typeof node === "string" || typeof node === "number" ? String(node) : Array.isArray(node) ? node.map(rawText).join("") : rawText(node.children);
+  assert.match(rawText(picker), /Cluster 1 in all/);
+});

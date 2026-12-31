@@ -1,7 +1,10 @@
 import { hash, randomUUID } from "node:crypto";
+import { realpathSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { AGENTS, CODE, STATE, shiftFolderPath } from "../core/paths.mjs";
+import { writeShiftOwner } from "../host/shift-folder.mjs";
+import { bootID, occupiedShiftFolders } from "../host/identity.mjs";
 import { extractArchiveSafe } from "../core/tar.mjs";
 import { stateDirOf } from "../core/move.mjs";
 import { environment, types } from "./env/types.mjs";
@@ -115,15 +118,88 @@ function shiftFolder(hub, ref) {
   return shiftFolderPath(boardId(hub), stateDirOf(hub), ref);
 }
 
+function shiftTrackKey(ref) {
+  const name = ref?.session?.name ?? ref?.shift?.session;
+  const n = ref?.shift?.n;
+  return name && Number.isSafeInteger(n) ? name + "/" + n : null;
+}
+
+function trackShiftFolder(hub, key, folder) {
+  if (!key || !folder) return;
+  const map = hub.live.shiftFolders ??= new Map();
+  let set = map.get(key);
+  if (!set) { set = new Set(); map.set(key, set); }
+  set.add(folder);
+}
+
+export function active(hub) {
+  const out = new Set();
+  for (const set of hub.live?.shiftFolders?.values() ?? []) {
+    for (const folder of set) out.add(folder);
+  }
+  return out;
+}
+
 async function drop(hub, ref) {
-  const folder = shiftFolder(hub, ref);
-  await fs.rm(folder, { recursive: true, force: true });
+  const targets = new Set();
+  const key = shiftTrackKey(ref);
+  if (key && hub.live?.shiftFolders?.has(key)) {
+    for (const folder of hub.live.shiftFolders.get(key)) targets.add(folder);
+    hub.live.shiftFolders.delete(key);
+  }
+  if (ref?.session?.name && ref?.lease && Number.isSafeInteger(ref?.shift?.n)) {
+    const sd = stateDirOf(hub);
+    const dirs = new Set([sd]);
+    try { dirs.add(realpathSync(sd)); } catch {}
+    const bid = boardId(hub);
+    for (const dir of dirs) {
+      try { targets.add(shiftFolderPath(bid, dir, ref)); } catch {}
+    }
+  }
+  for (const folder of targets) {
+    await fs.rm(folder, { recursive: true, force: true });
+  }
+}
+
+async function dropSession(hub, sessionName) {
+  if (!sessionName) return;
+  const targets = new Set();
+  const prefix = sessionName + "/";
+  if (hub.live?.shiftFolders) {
+    for (const [k, set] of [...hub.live.shiftFolders.entries()]) {
+      if (!k.startsWith(prefix)) continue;
+      for (const folder of set) targets.add(folder);
+      hub.live.shiftFolders.delete(k);
+    }
+  }
+  if (hub.store) {
+    try {
+      const sd = stateDirOf(hub);
+      const dirs = new Set([sd]);
+      try { dirs.add(realpathSync(sd)); } catch {}
+      const bid = boardId(hub);
+      const rows = hub.store.all("SELECT session,n,key,began,lease FROM shift WHERE session=? AND lease IS NOT NULL", sessionName);
+      for (const s of rows) {
+        if (String(s.lease).startsWith("play/")) continue;
+        for (const dir of dirs) {
+          try { targets.add(shiftFolderPath(bid, dir, { session: { name: s.session }, shift: s, lease: s.lease })); } catch {}
+        }
+      }
+    } catch {}
+  }
+  if (!targets.size) return;
+  const occupied = occupiedShiftFolders();
+  for (const folder of targets) {
+    if (occupied.has(path.basename(folder))) continue;
+    await fs.rm(folder, { recursive: true, force: true });
+  }
 }
 
 async function interactive(hub, spec, signal) {
   signal?.throwIfAborted();
   const { session, shift, lease, door, kit } = spec;
   const folder = shiftFolder(hub, spec), home = path.join(folder, "home"), tmp = path.join(folder, "tmp");
+  const trackKey = shiftTrackKey(spec);
   const row = hub.tables.lease.get(lease);
   const node = hub.modules.resource.here(hub), person = session.person ?? hub.person ?? "user";
   const owned = hub.modules.resource.isOwner(hub, person, !!row?.request?.remote);
@@ -140,17 +216,26 @@ async function interactive(hub, spec, signal) {
         !(await fs.lstat(session.dir)).isDirectory()) throw Error("invalid session folder");
   }
   const { cores, memory } = row.takes[node];
+  trackShiftFolder(hub, trackKey, folder);
   await fs.mkdir(path.dirname(folder), { recursive: true, mode: 0o700 });
   await fs.mkdir(folder, { mode: 0o700 });
   try {
+    const stateDir = stateDirOf(hub);
+    let boot = null;
+    try { boot = bootID(); } catch {}
+    writeShiftOwner(folder, {
+      board: boardId(hub), root: path.dirname(stateDir), state: stateDir,
+      session: session.name, n: shift.n, lease, key: shift.key ?? null, began: shift.began ?? null,
+      pid: process.pid, boot, at: Date.now()
+    });
     await fs.mkdir(home);
     await fs.mkdir(tmp);
-    const access = await wall({ place: cwd, home, temp: tmp, denyRead: [folder], door, agent: true, agentFolder, readOnly: session.trust === "look",
+    const access = await wall({ place: cwd, home, temp: tmp, denyRead: [folder], door, store: spec.store, agent: true, agentFolder, readOnly: session.trust === "look",
       read: kit?.read ?? [], write: owned && !session.boundary ? spec.write : [], keychain: owned && !session.boundary && Boolean(spec.keychain),
       net: kit?.net ?? "all", hard: kit?.hard ?? [], shared: !owned, cores, memory });
     signal?.throwIfAborted();
-    const vars = { PATH: path.join(CODE, "bin") + ":" + toolsPath, LANG: "C.UTF-8", TZ: "UTC", HOME: home, TMPDIR: tmp, TMP: tmp,
-      MCP_POOL_HOME: path.join(tmp, "pool"), SWARM_DOOR: door,
+    const vars = { PATH: path.join(CODE, "bin") + ":" + toolsPath, LANG: "C.UTF-8", TZ: "UTC", HOME: home, TMPDIR: tmp, TMP: tmp, TMPPREFIX: path.join(tmp, "zsh"),
+      CLAUDE_CODE_TMPDIR: tmp, GIT_CONFIG_GLOBAL: path.join(home, ".gitconfig"), MCP_POOL_HOME: path.join(tmp, "pool"), SWARM_DOOR: door,
       SWARM_SHIFT: session.name + "/" + shift.n, SWARM_LEASE: lease, SWARM_CORES: String(cores), SWARM_MEMORY: String(memory) };
     const envd = digest([session.boundary, session.trust, session.kit, access.holds, process.platform, process.arch]);
     return { ...access, envd, cwd, vars, drop: () => drop(hub, spec) };
@@ -264,5 +349,5 @@ export async function make(hub, spec, signal) {
   return place;
 }
 
-export const env = { name: "env", types, make, drop, environment };
+export const env = { name: "env", types, make, drop, dropSession, active, environment };
 

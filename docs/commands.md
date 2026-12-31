@@ -10,7 +10,7 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
 
     swarm COMMAND [--json]
 
-    answer ask attach batch completion connect decide demo doctor down enter find follow forward guide help inbox join keep leave mcp me need next note open order pi read restart say seen send service set settle state thread top translate uninstall up update version wait watch why withdraw write
+    answer ask attach batch completion connect decide doctor down enter find follow forward guide help inbox join keep leave mcp me need next note open order pi read restart say seen send service set settle state thread top translate uninstall up update version wait watch why withdraw write
     address list
     agent adopt allow asks back close find go hold join leave list move posts record refuse register resume said set show start visit
     alert add drop list
@@ -19,6 +19,7 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
     chapter close list reopen
     check add allow drop judge judges list run set show try
     condition add drop
+    demo clock
     dispatch show
     drill skill
     env clear show try
@@ -36,7 +37,7 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
     lease list
     link add check cut init rename show
     log list note show trace
-    member access allow cut deny grant hand invite invites list request show who
+    member access allow budget cut deny grant hand invite invites list request show who
     message list show
     miss list
     model list
@@ -750,10 +751,11 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
 
 ## `connect`
 
-    swarm connect --try?
+    swarm connect --try? --dir:text
     discover local harnesses, run cost-disclosed trial with consent, print next commands
     Right: own
       --try  Run a live trial call with consent (use --no-try to inspect only)
+      --dir  Configuration folder as <harness>=<folder> (e.g. claude=/path)
 
     swarm connect
     swarm connect --no-try
@@ -789,6 +791,20 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
     swarm demo --no-open
     swarm demo --check
     swarm guide swarm-start
+
+    demo       clock
+
+## `demo clock`
+
+    swarm demo clock <by> --jump:flag
+    advance or rewind a demo board's clock without tripping live idle alarms (SWARM_DEMO=1)
+    Right: own
+      by  Span to advance or rewind, such as +26h, +7d, or -1h (up to 1 year)
+      --jump  Move only wall time without advancing elapsed timers and record a clock jump
+
+    swarm demo clock +26h
+    swarm demo clock +7d --jump
+    swarm guide swarm-trouble
 
 ## `dispatch show`
 
@@ -1427,11 +1443,12 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
 
 ## `harness set`
 
-    swarm harness set <id> --use --path --most:int --trust --home
+    swarm harness set <id> --use --path --dir --most:int --trust --home
     set the use and limits of a harness
     Right: own
       --use  Enable or disable this harness (yes or no)
       --path  The path on this machine
+      --dir  Configuration folder for this harness account (or 'default' to clear)
       --most  Maximum concurrent sessions for this harness
       --trust  What this agent may do
       --home  Allow reading the user's home configuration (yes or no)
@@ -1872,6 +1889,20 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
 
     swarm member allow alice 384116
     swarm guide swarm-team
+
+## `member budget`
+
+    swarm member budget [amount:text] --off?
+    View, set or clear your own daily spending limit
+    Right: own
+      amount  Daily spending limit in dollars or tokens (for example $20 or 5M tokens)
+      --off  Clear your personal daily spending limit
+      --dry  Preview without committing
+
+    swarm member budget '$20'
+    swarm member budget
+    swarm member budget --off
+    swarm guide swarm-resource
 
 ## `member cut`
 
@@ -4132,7 +4163,7 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
 
     swarm vault open <id:text> [title:text...] --types:type, --quota:int --old:int --isolated? --home
     open a standalone vault for entries (never an assignment target)
-    Right: see
+    Right: lead
       --types  Which types are allowed
       --quota  How much space is allowed
       --old  How many old versions to keep
@@ -4271,7 +4302,7 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
 
     swarm zone open <id:text> [title:text...] --zh:text --goal:text --isolated? --keep? --most:int --joins:(near,free,ask)=near --home
     open a zone or a part; --home chooses its hub and --isolated keeps its work private
-    Right: see
+    Right: work
       --zh  The title in Chinese
       --goal  What to achieve
       --isolated  Keep this zone separate

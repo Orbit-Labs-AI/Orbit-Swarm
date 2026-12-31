@@ -5,7 +5,8 @@ import { meets } from "../task/graph.mjs";
 import { taskType } from "../task/types.mjs";
 import { room } from "../machine.mjs";
 import { isPlay } from "../session/runtime.mjs";
-import { ask, reason } from "./who.mjs";
+import { ask, reason, sayReason } from "./who.mjs";
+import { personUsingUntil } from "./lease.mjs";
 import { allot, budgetWait, expected, scope } from "./purse.mjs";
 import { history } from "./plan.mjs";
 import { account as allowance, machine as machineWidth } from "./pace.mjs";
@@ -29,8 +30,10 @@ export function offersFor(hub, claim) {
   return machines.flatMap(({ resource: r, free, most, share }) => {
     const sandboxes = supplies.filter(x => x.resource.kind === "sandbox" && x.resource.node === r.node).flatMap(x => x.resource.has ?? []);
     const walls = sandboxes.length ? [...new Set([...(r.has ?? []), ...sandboxes])] : r.has;
+    const thereUntil = claim.agent && !claim.byHand ? personUsingUntil(hub, r, hub.now()) : null;
     const place = { machine: r.node, person: r.person, share, free, most, has: r.has, walls,
-      away: r.state !== "ready", until: r.off?.until };
+      away: r.state !== "ready", battery: Boolean(claim.agent && r.load?.battery < 0.4),
+      there: thereUntil != null, until: r.off?.until ?? thereUntil };
     if (!models) return [place];
     const onMachine = models.filter(o => o.machine === r.node);
     if (!onMachine.length && place.away) return [place];
@@ -38,7 +41,7 @@ export function offersFor(hub, claim) {
     return onMachine.map(o => {
       const account = supplies.find(x => x.resource.id === r.node + "/" + o.account);
       const row = accountSupply(hub, o, account);
-      const quota = allowance(row, hub.now(), claim);
+      const quota = allowance(row, hub.now(), { ...claim, headStart: hub.setting("headStart"), keepBack: hub.setting("keepBack") });
       const harnessBusy = o.room != null
         ? (r.node === here ? running(hub, "harness = ?", o.harness)
           : hub.store.value(`SELECT count(*) FROM session WHERE ${RUNNING} AND machine = ? AND harness = ?`, r.node, o.harness))
@@ -332,11 +335,7 @@ export function choiceWords(task, lang) {
   const best = [...Map.groupBy(ordered, o => JSON.stringify([o.model, o.machine])).values()].map(group => group[0]);
   const who = task.person && task.person !== "user" ? "@" + task.person : null;
   const lines = [["T" + task.number, task.title, task.state, who, task.model].filter(Boolean).join(" ")];
-  if (task.waits) lines.push(zh && task.waits.for === "signin" && !task.offers.length
-    ? (task.person && task.person !== "user"
-      ? `尚未为 ${task.person} 登录任何 Agent 程序。请由 ${task.person} 运行 swarm connect。`
-      : "尚未登录任何 Agent 程序。请运行 swarm connect。")
-    : task.waits.say ?? task.waits);
+  if (task.waits) lines.push(sayReason(task.waits, lang));
   for (const o of best.slice(0, 4)) lines.push([o.model, o.machine, o.hours.toFixed(2) + " h",
     Math.round(100 * o.pass) + (zh ? "% 首次通过" : "% first pass"),
     o.dollars == null ? (zh ? "价格未知" : "price unknown") : "USD " + o.dollars.toFixed(2),
@@ -381,9 +380,12 @@ export function choices(hub, task, request, ignore) {
     const r = m.resource, host = r.node;
     const sandboxes = supplies.filter(x => x.resource.kind === "sandbox" && x.resource.node === host).flatMap(x => x.resource.has ?? []);
     const walls = sandboxes.length ? [...new Set([...(r.has ?? []), ...sandboxes])] : r.has;
+    const thereUntil = request.agent && !request.byHand ? personUsingUntil(hub, r, hub.now()) : null;
     const place = { machine: host, person: r.person ?? request.person,
       most: m.most, free: m.free, has: r.has, walls,
-      share: m.share, away: r.state != null && r.state !== "ready", until: r.off?.until };
+      share: m.share, away: r.state != null && r.state !== "ready",
+      battery: Boolean(request.agent && r.load?.battery < 0.4),
+      there: thereUntil != null, until: r.off?.until ?? thereUntil };
     const onHost = models.filter(o => o.machine === host);
     if (!onHost.length && place.away) return [place];
     if (!onHost.length && r.person === request.person) return [{ ...place, signed: false, noAgent: true }];
@@ -392,7 +394,7 @@ export function choices(hub, task, request, ignore) {
       const local = host === node;
       const account = supplies.find(x => x.resource.id === host + "/" + provider);
       const row = accountSupply(hub, o, account);
-      const quota = allowance(row, hub.now(), request);
+      const quota = allowance(row, hub.now(), { ...request, headStart: hub.setting("headStart"), keepBack: hub.setting("keepBack") });
       const id = local ? select(hub, o.model, { role, priority: task.priority, offers: [o] })?.id : o.id;
       const pref = hub.modules.share.preference(hub, { ...task, ...request, type: task.kind, tags: task.spec?.tags ?? [] }, { ...o, account: provider }, ignore);
       const denied = r.person !== request.person && !account;

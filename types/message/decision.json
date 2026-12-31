@@ -12,5 +12,29 @@
     ],
     "may": "work",
     "wakes": "working"
-  }
+  },
+  "cases": [
+    {
+      "say": "Work right waking working readers is accepted",
+      "take": {
+        "may": "work",
+        "wakes": "working"
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Say right below work is refused",
+      "take": {
+        "may": "say"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Waking idle readers is refused",
+      "take": {
+        "wakes": "yes"
+      },
+      "then": "refused"
+    }
+  ]
 }

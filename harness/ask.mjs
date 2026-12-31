@@ -5,6 +5,7 @@ import path from "node:path";
 import { TMP } from "../core/paths.mjs";
 import { claude } from "./claude.mjs";
 import { pi } from "./pi.mjs";
+import { configEnv } from "./index.mjs";
 
 const STRIP_ENV = [
   "SWARM_DOOR", "SWARM_KEY", "SWARM_SESSION", "SWARM_SHIFT", "SWARM_LEASE", "SWARM_ZONE",
@@ -87,7 +88,6 @@ export async function ask(hub, {
 } = {}) {
   const pool = adapters ?? hub?.live?.adapters ?? hub?.adapters ?? [claude, pi];
   const adapter = selectAskAdapter(pool, { harness, model });
-  const program = harness && hub?.tables?.harness?.get(harness)?.good?.path;
   const spec = adapter.question({ model, system, input, most });
   if (!spec || !Array.isArray(spec.argv) || !spec.argv.length || typeof spec.read !== "function") {
     throw new Error(`adapter ${adapter.id} returned an invalid question spec`);
@@ -96,11 +96,15 @@ export async function ask(hub, {
   fs.mkdirSync(baseTmp, { recursive: true, mode: 0o700 });
   const dir = fs.mkdtempSync(path.join(baseTmp, "ask-"));
   fs.chmodSync(dir, 0o700);
-  const env = cleanAskEnv(baseEnv, spec.env, dir);
+  const row = hub?.tables?.harness?.get?.(adapter.id);
+  const env = cleanAskEnv(configEnv(adapter.id, row?.dir, baseEnv), spec.env, dir);
+  const argv = row?.path && spec.argv[0] === (adapter.program ?? adapter.id)
+    ? [row.path, ...spec.argv.slice(1)]
+    : spec.argv;
   const maxBuffer = Math.max(64 * 1024, Number.isFinite(most) ? most * 8 : 512 * 1024);
   try {
     const { code, out, err } = await run({
-      argv: program ? [program, ...spec.argv.slice(1)] : spec.argv,
+      argv,
       env,
       input: spec.input ?? input,
       cwd: dir,

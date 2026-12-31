@@ -452,3 +452,47 @@ test("wire fault classifies refused commands and unclassified script errors as p
   const busy = fault({ code: -32603, message: "429 too many requests: provider overloaded" });
   assert.equal(busy.class, "busy");
 });
+
+test("claude recognizes 2.1 system subtypes with zero odd lines and emits stopped on interrupted result", () => {
+  const x = driver(claude, { ...session, model: "claude-haiku-5-5" });
+  x.read({ type: "system", subtype: "init", session_id: "sess-21", model: "claude-haiku-5-5" });
+  for (const subtype of ["hook_started", "hook_progress", "hook_response", "task_started", "task_progress", "task_notification", "files_persisted", "api_retry", "thinking_tokens", "elicitation_complete", "local_command_output"]) {
+    x.read({ type: "system", subtype });
+  }
+  assert.equal(x.odds(), 0);
+  x.write({ do: "say", text: "hi" });
+  const stop = x.write({ do: "stop" });
+  assert.equal(stop.length, 1);
+  assert.equal(stop[0].request.subtype, "interrupt");
+  for (const type of ["tool_progress", "tool_use_summary", "auth_status", "prompt_suggestion", "stream_event"]) {
+    x.read({ type, tool_name: "Bash", elapsed_time_seconds: 30, heartbeat: true });
+  }
+  assert.equal(x.odds(), 0);
+  x.read({ type: "result", subtype: "error_during_execution", is_error: true, result: "interrupted" });
+  assert.deepEqual(x.of("ended").at(-1), { kind: "ended", how: "stopped", text: "interrupted" });
+});
+
+test("harness/ask applies configEnv for row.dir and respects row.path", async () => {
+  const { ask } = await import("../harness/ask.mjs");
+  const seen = [];
+  const fakeHub = {
+    tables: {
+      harness: {
+        get: id => id === "claude" ? { id: "claude", path: "/custom/bin/claude", dir: "/tmp/claude-acc2" } : null
+      }
+    }
+  };
+  const res = await ask(fakeHub, {
+    harness: "claude",
+    model: "claude-haiku-5-5",
+    input: "hello",
+    baseEnv: { PATH: "/usr/bin" },
+    run: async ({ argv, env }) => {
+      seen.push({ argv, dir: env.CLAUDE_CONFIG_DIR });
+      return { code: 0, out: JSON.stringify({ type: "result", result: "ok" }), err: "" };
+    }
+  });
+  assert.equal(res.text, "ok");
+  assert.equal(seen[0].argv[0], "/custom/bin/claude");
+  assert.equal(seen[0].dir, "/tmp/claude-acc2");
+});

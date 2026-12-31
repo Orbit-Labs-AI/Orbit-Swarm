@@ -60,6 +60,8 @@ function askNames() {
   if (missing.size) setTimeout(askNames, 30);
   get("/api/names?" + query({ refs: refs.join(","), as: scope().as })).then((found) => { learnNames(found); changed(); }, () => { setTimeout(() => { for (const ref of refs) asked.delete(ref); }, restAfter(6)); });
 }
+/** A session by its name, whether open or named beside a first-screen row. */
+export const sessionKnown = (name) => state.sessions.get(name) ?? names.get("session/" + name);
 /** A zone by its id: also one that the present cut leaves out still has its name. */
 export const zoneAt = (id) => state.zones.get(id) ?? names.get("zone/" + id);
 export const zoneIds = () => new Set([...state.zones.keys(), ...[...names.keys()].filter((ref) => ref.startsWith("zone/")).map((ref) => ref.slice(5))]);
@@ -115,7 +117,7 @@ export function finishedHours() {
 /** The totals follow each task that goes from one state into another. Where the page can't know in which one it stood, they are asked for again. */
 let isCounting = false;
 function recount(id, row) {
-  const before = taskKnown(id), { tasks } = state.counts, from = before?.state, to = row?.state;
+  const before = state.tasks.get(id), { tasks } = state.counts, from = before?.state, to = row?.state;
   if (!isWork(row ?? before ?? {}) || from === to) return;
   if (from === "done" || (!before && row.at < state.begun)) {
     if (!isCounting) setTimeout(countAgain, 500);
@@ -136,9 +138,9 @@ function countAgain() {
 export const isUnder = (id, zone) => !zone || id === zone || Boolean(id?.startsWith(zone + ".")) || zoneAt(id)?.parent === zone;
 /** Rows from outside the present cut are none of this view's business. */
 const isInside = (id) => isUnder(id, state.zone);
-function fits(row) {
+export function fits(row, kind) {
   const { machine } = scope();
-  return isInside(row.zone) && (!machine || (row.machine ?? "here") === machine);
+  return isInside(row.zone) && (!machine || (kind !== "task" || Boolean(row.owner)) && (row.machine ?? "here") === machine);
 }
 function apply(patch) {
   remember(patch);
@@ -151,11 +153,11 @@ function apply(patch) {
   for (const [ref, row] of Object.entries(patch.rows)) {
     const at = ref.indexOf("/"), kind = ref.slice(0, at), id = ref.slice(at + 1);
     if (kind === "task" || kind === "zone" || kind === "session") {
-      const all = state[kind + "s"], isHere = row && (kind === "zone" ? isInside(id) : fits(row));
+      const all = state[kind + "s"], isHere = row && (kind === "zone" ? isInside(id) : fits(row, kind));
       if (kind === "task") recount(id, isHere ? row : undefined);
       if (isHere) all.set(id, row);
       else all.delete(id);
-    } else if (kind === "message" && row && fits(row)) {
+    } else if (kind === "message" && row && fits(row, kind)) {
       const place = state.messages.findIndex((m) => m.id === row.id);
       if (place >= 0) state.messages[place] = row;
       else if (state.messages.length < LIMITS.latest || row.id > state.messages.at(-1).id) { // an older one that has changed is no new one: its page and its list ask for it themselves

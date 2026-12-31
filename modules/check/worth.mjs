@@ -139,7 +139,7 @@ export function assessPass(hub, p, invitation, text, saw, checked) {
     }
   }
   const session = hub.tables.session?.get(invitation.agent);
-  const worked = invitation.how === "person" || session?.stepAt > invitation.at && !/proof[ .]show/.test(session.step ?? "");
+  const worked = invitation.how === "person" || session?.origin === "own" || session?.stepAt > invitation.at && !/proof[ .]show/.test(session.step ?? "");
   const evidence = { lines, runs, objects, worked };
   if (checked && invitation.how === "agent" && saw.some(ref => !supports(ref, evidence)))
     fail("usage", "Cite a run or line from this revision with --saw. Attach other evidence with --file.");

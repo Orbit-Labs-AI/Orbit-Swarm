@@ -164,7 +164,7 @@ test("module retries follow after schedule, exhaust to coordinator, and heal via
 
   let row = hub.tables.trouble.first("WHERE thing = 'license/T5'");
   assert.ok(row);
-  assert.match(row.title, /^No compiler seat is free/);
+  assert.match(row.title, /^编译器席位已用完/);
   assert.equal(row.state, "retrying");
   assert.equal(row.tries, 0);
   const firstDue = row.due;
@@ -207,7 +207,7 @@ test("module retries follow after schedule, exhaust to coordinator, and heal via
   assert.equal(row.due, null);
   const coordMsg = hub.tables.message.first("WHERE zone = 'core' ORDER BY id DESC");
   assert.ok(coordMsg, "coordinator notified on retry exhaustion");
-  assert.match(coordMsg.text, /No compiler seat is free/);
+  assert.match(coordMsg.text, /编译器席位已用完/);
 
   // 2. Recovery via heals (license.back) solves matching zone trouble and leaves other zone intact
   status = 200;

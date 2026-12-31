@@ -490,10 +490,21 @@ export function applyCorrection(hub, n, a, type, caller) {
 
   // 3. Held text went out -> withdraw & trace readers
   if (rootId === "held") {
+    if (a.choice !== "drop") throw fail("state", "only withdrawing a released item (drop) is allowed when correcting a held notice");
+    if (n.answers?.at(-1)?.choice !== "pass") throw fail("state", "only a released item can be withdrawn");
     const { withdraw } = hub.modules.guard;
     if (!withdraw) throw fail("broken", "the guard cannot withdraw this text");
-    const readers = withdraw(hub, n.data.case, answeringPerson(hub, a, caller));
+    const caseId = n.data.case;
+    const holdId = typeof caseId === "string" && /^G\d+$/.test(caseId) ? Number(caseId.slice(1)) : null;
+    const hold = holdId != null ? hub.tables.hold?.get(holdId) : null;
+    const readers = withdraw(hub, caseId, answeringPerson(hub, a, caller));
     report.effects.push({ type: "held", withdrawn: true, readers });
+    report.withdrawn = {
+      case: caseId,
+      ...(hold?.thing ? { thing: hold.thing } : {}),
+      ...(n.data?.summary ? { summary: n.data.summary } : {}),
+      readers
+    };
   }
 
   // 4. Request was accepted -> open again

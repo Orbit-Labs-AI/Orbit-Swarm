@@ -1,7 +1,39 @@
 {
-  "board": "context", "id": "prompt", "base": "kit", "format": 1, "title": "Prompt", "zh": "系统提示",
+  "board": "context",
+  "id": "prompt",
+  "base": "kit",
+  "format": 1,
+  "title": "Prompt",
+  "zh": "系统提示",
   "about": "Who an agent is and how it speaks.",
   "differs": "Part of its system prompt, not a task brief.",
   "fields": {},
-  "rules": {"place":"/kit/prompt/{title}.md","change":"lead"}
+  "rules": {
+    "place": "/kit/prompt/{title}.md",
+    "change": "lead"
+  },
+  "cases": [
+    {
+      "say": "Lead change right with review on is accepted",
+      "take": {
+        "change": "lead",
+        "review": true
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Work change right below lead is refused",
+      "take": {
+        "change": "work"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Turning off inherited review is refused",
+      "take": {
+        "review": false
+      },
+      "then": "refused"
+    }
+  ]
 }

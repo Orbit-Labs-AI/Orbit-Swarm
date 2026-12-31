@@ -1,7 +1,56 @@
 {
-  "board": "context", "id": "plugin", "base": "kit", "format": 1, "title": "Plugin", "zh": "插件",
+  "board": "context",
+  "id": "plugin",
+  "base": "kit",
+  "format": 1,
+  "title": "Plugin",
+  "zh": "插件",
   "about": "A harness extension pinned to a revision.",
   "differs": "An extension rather than a tool server.",
-  "fields": {"harness":{"type":"text"},"from":{"type":"text"},"folder":{"type":"text"},"commit":{"type":"text"},"digest":{"type":"text"}},
-  "rules": {"place":"/kit/plugin/{name}.json","change":"admin","runs":"always"}
+  "fields": {
+    "harness": {
+      "type": "text"
+    },
+    "from": {
+      "type": "text"
+    },
+    "folder": {
+      "type": "text"
+    },
+    "commit": {
+      "type": "text"
+    },
+    "digest": {
+      "type": "text"
+    }
+  },
+  "rules": {
+    "place": "/kit/plugin/{name}.json",
+    "change": "admin",
+    "runs": "always"
+  },
+  "cases": [
+    {
+      "say": "Admin change right and always runs are accepted",
+      "take": {
+        "change": "admin",
+        "runs": "always"
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Lead change right below admin is refused",
+      "take": {
+        "change": "lead"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Downgrading runs below always is refused",
+      "take": {
+        "runs": "command"
+      },
+      "then": "refused"
+    }
+  ]
 }

@@ -253,8 +253,8 @@ async function main([first, ...rest], { signal = abort.signal, key } = {}) {
       if (info.line?.state === "cut") {
         const why = info.line.why ? (zh ? `（${info.line.why}）` : ` (${info.line.why})`) : "";
         return zh
-          ? `本设备已被服务器断开${why}。请运行 swarm server leave 解除连接；本地工具仍在 ${url}`
-          : `This device was cut off from the server${why}. Run swarm server leave to unlink this board; local tools remain at ${url}`;
+          ? `本设备已被服务器断开${why}。请运行 swarm down && swarm server leave 解除连接；本地工具仍在 ${url}`
+          : `This device was cut off from the server${why}. Run swarm down && swarm server leave to unlink this board; local tools remain at ${url}`;
       }
       if (info.line?.state === "waits") {
         return zh

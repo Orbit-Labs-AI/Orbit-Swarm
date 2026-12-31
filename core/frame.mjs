@@ -249,14 +249,49 @@ export function use(hub, modules) {
   return hub;
 }
 
-async function run(hub, m, method, ms) {
+async function run(hub, m, method, ms, state) {
   let timer;
+  const invoke = invocation(hub, m, m[method]);
+  const call = Promise.resolve().then(() => invoke(() => m[method](hub)));
+  const tracked = method === "start" && state ? { settled: false, timedOut: false, promise: call } : null;
+  if (tracked) {
+    state.inFlight.set(m.name, tracked);
+    call.then(
+      () => {
+        tracked.settled = true;
+        if (state.inFlight.get(m.name) === tracked) state.inFlight.delete(m.name);
+        if (!tracked.timedOut) return;
+        const after = () => {
+          if (!hub.closing && !hub.rest && !hub.tables.rest?.get(m.name) && state.pending.has(m.name)) {
+            scheduleRetry(hub, state);
+          }
+        };
+        if (m.stop) close(hub, m).then(after, after);
+        else after();
+      },
+      error => {
+        tracked.settled = true;
+        if (state.inFlight.get(m.name) === tracked) state.inFlight.delete(m.name);
+        if (!tracked.timedOut) return;
+        const after = () => {
+          if (!hub.closing && !hub.rest && !hub.tables.rest?.get(m.name) && state.pending.has(m.name)) {
+            if (isPassingError(error)) scheduleRetry(hub, state);
+            else state.pending.delete(m.name);
+          }
+        };
+        if (m.stop) close(hub, m).then(after, after);
+        else after();
+      }
+    );
+  }
   try {
     const timeout = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(Object.assign(Error(m.name + " " + method + " took more than " + ms + " ms"), { code: "time" })), ms);
+      timer = setTimeout(() => {
+        if (tracked && !tracked.settled) tracked.timedOut = true;
+        reject(Object.assign(Error(m.name + " " + method + " took more than " + ms + " ms"), { code: "time" }));
+      }, ms);
     });
-    const invoke = invocation(hub, m, m[method]);
-    await Promise.race([invoke(() => m[method](hub)), timeout]);
+    await Promise.race([call, timeout]);
   } finally {
     clearTimeout(timer);
   }
@@ -360,8 +395,8 @@ async function runStartup(hub, state, only) {
   await registerTypes(hub, state, only);
   await each(hub, "filling", m => fill(hub, m, true), state, only, "filling:first");
   await each(hub, "starting", async m => {
-    if (!m.start) return;
-    await run(hub, m, "start", 10000);
+    if (!m.start || state?.inFlight.has(m.name)) return;
+    await run(hub, m, "start", 10000, state);
     if (!m.stop) return;
     if (hub.closing) await close(hub, m);
     else state.started.push(m);
@@ -371,7 +406,9 @@ async function runStartup(hub, state, only) {
 
 function scheduleRetry(hub, state) {
   if (hub.closing || hub.rest || state.timer || !state.pending.size) return;
-  const maxTries = Math.max(...[...state.pending.values()].map(p => p.tries));
+  const ready = [...state.pending.entries()].filter(([name]) => !state.inFlight.has(name));
+  if (!ready.length) return;
+  const maxTries = Math.max(...ready.map(([, p]) => p.tries));
   const ms = START_RETRY_DELAYS[Math.min(maxTries - 1, START_RETRY_DELAYS.length - 1)];
   state.timer = setTimeout(() => {
     state.timer = null;
@@ -389,6 +426,7 @@ async function retryPending(hub, state) {
       state.blocked.delete(m.name);
       continue;
     }
+    if (state.inFlight.has(m.name)) continue;
     if (state.pending.has(m.name) || (state.blocked.has(m.name) && m.needs?.every(dep => candidates.has(dep) || !hub.resting.has(dep)))) {
       candidates.add(m.name);
     }
@@ -411,7 +449,7 @@ async function retryPending(hub, state) {
 
 export async function start(hub) {
   if (hub.store.readOnly || hub.rest || running.has(hub)) return;
-  const state = { started: [], done: new Map(), pending: new Map(), blocked: new Set(), timer: null, retrying: null };
+  const state = { started: [], done: new Map(), pending: new Map(), blocked: new Set(), inFlight: new Map(), timer: null, retrying: null };
   running.set(hub, state);
   await runStartup(hub, state);
   if (state.pending.size) scheduleRetry(hub, state);

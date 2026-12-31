@@ -36,7 +36,9 @@ test("S65 a new installation offers sign-in in the reader's language", () => {
   speak("zh");
   const { say, for: code } = reason({ person: "user", agent: {} }, []);
   state.queue = [{ task: "core-1", why: say, code }];
-  assert.match(waitsOf(TASK).says, /尚未登录/);
+  assert.match(waitsOf(TASK).says, /尚未登录任何 Harness/);
+  assert.doesNotMatch(waitsOf(TASK).says, /代理程序/);
+  assert.match(waitsOf(TASK).says, /swarm demo/);
   assert.match(waitsOf(TASK).help.props.href, /show=connect$/);
   assert.doesNotMatch(waitsOf(TASK).says, /[.。]$/, "whoever shows it as a sentence sets the stop, once");
   state.queue = [{ task: TASK.id, why: "Earlier usage is unpriced. Set its rate with swarm price set example-new.", code: "price" }];
@@ -64,7 +66,7 @@ test("S65 what is at hand comes first: a question to the reader, what stands bef
   put(waits, { id: "core-9", n: 9, title: "Reading", state: "waiting", needs: ["core-2"] }, { id: "core-2", title: "Split a log", state: "doing" });
   assert.equal(waitsOf(waits).says, "Its module “Reading” waits for “Split a log”");
   state.notices = [{ id: 4, state: "open", form: "decide", title: "Which parser?", to: ["ada"], blocks: { now: 1, tasks: ["core-1"] } }];
-  assert.equal(waitsOf(waits).says, "It waits for your answer: “Which parser?”");
+  assert.equal(waitsOf(waits).says, "It waits for your answer: Which parser?");
   assert.match(waitsOf(waits).help.props.href, /#\/notices\?item=4$/);
   state.notices = [];
   assert.equal(waitsOf({ ...TASK, state: "held" }), null, "a person has stopped it, and his words stand there");

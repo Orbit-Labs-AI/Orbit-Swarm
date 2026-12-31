@@ -89,8 +89,8 @@ export const OFFLINE_COMMANDS = {
   },
   connect: {
     offline: true, say: "discover local harnesses, run cost-disclosed trial with consent, print next commands",
-    about: { try: "Run a live trial call with consent (use --no-try to inspect only)" },
-    args: "--try?",
+    about: { try: "Run a live trial call with consent (use --no-try to inspect only)", dir: "Configuration folder as <harness>=<folder> (e.g. claude=/path)" },
+    args: "--try? --dir:text",
     right: "own", eg: ["swarm connect", "swarm connect --no-try"]
   },
   demo: {
@@ -191,13 +191,28 @@ export async function showTerminalTelemetryNotice(env = process.env) {
   }
 }
 
+export async function syncConnectHub(active, found = []) {
+  for (const h of found ?? []) {
+    if (h.configDir) await active.do("harness.set", { id: h.id, dir: h.configDir });
+  }
+  const existing = await Promise.resolve().then(() => active.read("harnesses", { all: true })).catch(() => []);
+  const tracked = new Set((existing ?? []).filter(h => ["good", "trying", "bad"].includes(h.state)).map(h => h.id));
+  const ids = new Set([
+    ...found.filter(h => h.signedIn).map(h => h.id),
+    ...[...tracked].filter(id => found.some(h => h.id === id) || (existing ?? []).some(h => h.id === id && h.state === "good"))
+  ]);
+  for (const id of ids) await active.do("harness.check", { id });
+  return true;
+}
+
 export async function firstStart(active, env) {
-  const { firstRunGuidance } = await import("./connect.mjs");
-  const [harnesses, opened, notice] = await Promise.all([
+  const { firstRunGuidance, installedHarnesses } = await import("./connect.mjs");
+  const [hubHarnesses, opened, notice] = await Promise.all([
     active.read("harnesses"),
     active.do("open", { browser: false }).catch(() => null),
     showTerminalTelemetryNotice(env)
   ]);
+  const harnesses = hubHarnesses?.length ? hubHarnesses : installedHarnesses({ pathEnv: env.PATH });
   const url = opened?.url ?? ("http://127.0.0.1:" + PORT + "/");
   const port = opened?.url ? Number(new URL(opened.url).port || PORT) : PORT;
   const guidance = firstRunGuidance({ url, signedLink: Boolean(opened?.url), port, harnesses,
@@ -376,14 +391,13 @@ export async function dispatchProgram(argv, ctx = {}) {
   if (cmd === "connect") {
     const { connectHarnesses } = await import("./connect.mjs");
     const p = pathsFor(local);
-    const syncHub = fs.existsSync(p.socket) ? async () => {
+    const syncHub = fs.existsSync(p.socket) ? async found => {
       const { connect } = await import("./client.mjs");
       using active = await connect({ door: p.socket, signal: AbortSignal.timeout(15000) });
-      await active.do("harness.check", {});
-      return true;
+      return syncConnectHub(active, found);
     } : null;
     const data = await connectHarnesses({
-      tryFlag: opts.try, noTry: opts.try === false, interactive, pathEnv: env.PATH,
+      tryFlag: opts.try, noTry: opts.try === false, interactive, pathEnv: env.PATH, env, dir: opts.dir,
       askConsent: interactive ? ({ disclosure }) => confirm(disclosure) : null,
       syncHub, lang: languageOf(env)
     });

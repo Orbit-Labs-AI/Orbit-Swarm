@@ -1,3 +1,4 @@
+import { root, kernel } from "./kernel.mjs";
 import { local, through } from "../core/rights.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -5,7 +6,6 @@ import http from "node:http";
 import path from "node:path";
 import { describe, test } from "node:test";
 import { upload } from "../modules/context/upload.mjs";
-import { root, kernel } from "./kernel.mjs";
 import { DB } from "../core/paths.mjs";
 const DB_NAME = path.basename(DB);
 import {
@@ -147,13 +147,34 @@ describe("K5 pure watch policy (S44, S147, memory, DST, M7.3, S145/S108)", () =>
   });
 
   test("M7.3 probe streak dedup, S145/S108 lag evaluator and deadManUrl local-owner enforcement", () => {
-    const f1 = evaluateProbeResult({ ok: false, stage: "tls", error: "handshake failed" }, { prevFailing: false });
-    assert.equal(f1.notify, true);
+    // Passing probe failures retry before notifying (threshold = 3).
+    const f1 = evaluateProbeResult({ ok: false, stage: "tls", error: "handshake failed" }, { prevFailing: false, fails: 0 });
+    assert.equal(f1.notify, false);
+    assert.equal(f1.retrying, true);
+    assert.equal(f1.fails, 1);
     assert.equal(f1.stage, "tls");
-    // Same failing stage in same streak -> notify suppressed!
-    const f2 = evaluateProbeResult({ ok: false, stage: "tls", error: "handshake failed" }, { prevFailing: true, prevStage: "tls" });
+    const f2 = evaluateProbeResult({ ok: false, stage: "tls", error: "handshake failed" }, { prevFailing: true, prevStage: "tls", fails: f1.fails, prevNotified: f1.notified });
     assert.equal(f2.notify, false);
-    // Expiring cert warns.
+    assert.equal(f2.retrying, true);
+    assert.equal(f2.fails, 2);
+    const f3 = evaluateProbeResult({ ok: false, stage: "tls", error: "handshake failed" }, { prevFailing: true, prevStage: "tls", fails: f2.fails, prevNotified: f2.notified });
+    assert.equal(f3.notify, true);
+    assert.equal(f3.retrying, false);
+    assert.equal(f3.notified, true);
+    assert.equal(f3.fails, 3);
+    // Same failing stage in same streak -> notify suppressed!
+    const f4 = evaluateProbeResult({ ok: false, stage: "tls", error: "handshake failed" }, { prevFailing: true, prevStage: "tls", fails: f3.fails, prevNotified: f3.notified });
+    assert.equal(f4.notify, false);
+    // Stage change after notified -> notifies once for the new stage.
+    const f5 = evaluateProbeResult({ ok: false, stage: "cert", error: "CERT_HAS_EXPIRED" }, { prevFailing: true, prevStage: "tls", fails: f4.fails, prevNotified: f4.notified });
+    assert.equal(f5.notify, true);
+    // Recovery resets fails and flags recovered.
+    const rec = evaluateProbeResult({ ok: true, certDays: 60, keyDays: 200 }, { prevFailing: true, prevStage: "cert", fails: f5.fails, prevNotified: f5.notified });
+    assert.equal(rec.ok, true);
+    assert.equal(rec.fails, 0);
+    assert.equal(rec.notified, false);
+    assert.equal(rec.recovered, true);
+    // Expiring cert warns immediately even on ok response.
     const certWarn = evaluateProbeResult({ ok: true, certDays: 7, keyDays: 200 }, { certWarnDays: 14, prevFailing: false });
     assert.equal(certWarn.certExpiring, true);
     assert.equal(certWarn.notify, true);
@@ -226,7 +247,8 @@ describe("K5 watch module integration (P4 health, S44 pruning/disk, S147 WAL, M7
   });
 
   test("P4 only a human global administrator gets the operational snapshot through a scoped window", t => {
-    const hub = kernel(t);
+    const dir = fs.mkdtempSync(path.join(root, "p4-"));
+    const hub = kernel(t, path.join(dir, DB_NAME));
     for (const [name, zone] of [["local-admin", "docs"], ["global-admin", "*"]]) {
       hub.tables.person.add({ id: name, salt: "test", at: 1 });
       hub.tables.granted.add({ person: name, zone, level: 5, at: 1, by: "user" });
@@ -615,32 +637,116 @@ describe("K5 watch module integration (P4 health, S44 pruning/disk, S147 WAL, M7
     const hub = kernel(t, dbFile);
     await hub.start();
 
-    const p1 = await runProbe(hub, {
+    const baseNow = hub.now();
+    // Passing 502 during an address changeover: attempts 1 & 2 retry quickly (1m, 2m) with zero troubles/tasks/notices.
+    const t1 = await runProbe(hub, {
+      now: baseNow,
       publicUrl: "https://swarm.example.test",
-      probeFn: async () => ({ ok: false, stage: "tunnel", error: "502 bad gateway" })
+      probeFn: async () => ({ ok: false, stage: "tunnel", error: "HTTP 502" })
     });
-    assert.equal(p1.notify, true);
-    assert.equal(p1.stage, "tunnel");
+    assert.equal(t1.notify, false);
+    assert.equal(t1.retrying, true);
+    assert.equal(t1.stage, "tunnel");
+    assert.equal(hub.tables.housekeeping.get("public-probe").retry_at, baseNow + MINUTE_MS);
+    assert.equal(hub.tables.trouble.count("thing = 'front/here'"), 0);
+    assert.equal(hub.tables.task.count("kind = 'fix'"), 0);
 
-    // Second failure in same streak suppresses duplicate hub.front event.
-    const p2 = await runProbe(hub, {
+    // Recovery after a passing 502 resets streak and opens zero troubles.
+    const briefOk = await runProbe(hub, {
+      now: baseNow + MINUTE_MS,
       publicUrl: "https://swarm.example.test",
-      probeFn: async () => ({ ok: false, stage: "tunnel", error: "502 bad gateway" })
+      probeFn: async () => ({ ok: true, stage: "ok", certDays: 45, keyDays: 300 })
+    });
+    assert.equal(briefOk.ok, true);
+    assert.equal(briefOk.fails, 0);
+    assert.equal(hub.store.value("SELECT count(*) FROM event WHERE kind = 'hub.front'"), 0);
+
+    // Persistent 502: 1st & 2nd schedule short retries (1m, 2m); 3rd opens localized front.tunnel trouble + notice, 0 repair tasks.
+    const p1 = await runProbe(hub, {
+      now: baseNow + 2 * MINUTE_MS,
+      publicUrl: "https://swarm.example.test",
+      probeFn: async () => ({ ok: false, stage: "tunnel", error: "HTTP 502" })
+    });
+    assert.equal(p1.notify, false);
+    assert.equal(hub.tables.housekeeping.get("public-probe").retry_at, baseNow + 3 * MINUTE_MS);
+
+    const p2 = await runProbe(hub, {
+      now: baseNow + 3 * MINUTE_MS,
+      publicUrl: "https://swarm.example.test",
+      probeFn: async () => ({ ok: false, stage: "tunnel", error: "HTTP 502" })
     });
     assert.equal(p2.notify, false);
+    assert.equal(hub.tables.housekeeping.get("public-probe").retry_at, baseNow + 5 * MINUTE_MS);
+    assert.equal(hub.tables.trouble.count("thing = 'front/here'"), 0);
+
+    const p3 = await runProbe(hub, {
+      now: baseNow + 5 * MINUTE_MS,
+      publicUrl: "https://swarm.example.test",
+      probeFn: async () => ({ ok: false, stage: "tunnel", error: "HTTP 502" })
+    });
+    assert.equal(p3.notify, true);
+    assert.equal(p3.stage, "tunnel");
+
+    // 4th failure in same streak suppresses duplicate hub.front event.
+    const p4 = await runProbe(hub, {
+      now: baseNow + 15 * MINUTE_MS,
+      publicUrl: "https://swarm.example.test",
+      probeFn: async () => ({ ok: false, stage: "tunnel", error: "HTTP 502" })
+    });
+    assert.equal(p4.notify, false);
     const frontEvents = hub.store.all("SELECT seq, data FROM event WHERE kind = 'hub.front'");
     assert.equal(frontEvents.length, 1);
 
-    // Recovery + zero-content dead-man ping.
+    // Trouble and notice are in the owner's language (default zh) with zero repair tasks in unopened "swarm".
+    const frontTrouble = hub.tables.trouble.first("WHERE thing = 'front/here' AND solved IS NULL");
+    assert.ok(frontTrouble);
+    assert.equal(frontTrouble.code, "front.tunnel");
+    assert.equal(frontTrouble.state, "human");
+    assert.equal(frontTrouble.title, "对外公网地址无响应");
+    assert.equal(hub.tables.task.count("kind = 'fix'"), 0);
+    const frontNotice = hub.tables.notice.first("WHERE source = ? AND state = 'open'", "trouble/" + frontTrouble.id);
+    assert.ok(frontNotice);
+    assert.equal(frontNotice.title, "对外公网地址无响应");
+    assert.match(frontNotice.why, /HTTP 502.*检查/);
+
+    // Recovery auto-closes the front trouble AND its notice, and sends zero-content dead-man ping.
     let deadPayload = null;
-    const p3 = await runProbe(hub, {
+    const p5 = await runProbe(hub, {
+      now: baseNow + 25 * MINUTE_MS,
       publicUrl: "https://swarm.example.test",
       probeFn: async () => ({ ok: true, stage: "ok", certDays: 45, keyDays: 300 }),
       deadManUrl: "https://hc.example.test/abc",
       deadManFetch: async (_url, body) => { deadPayload = body; }
     });
-    assert.equal(p3.ok, true);
+    assert.equal(p5.ok, true);
     assert.deepEqual(Object.keys(deadPayload).sort(), ["at", "ok"]);
+    assert.equal(hub.tables.trouble.get(frontTrouble.id).state, "solved");
+    assert.equal(hub.tables.trouble.get(frontTrouble.id).how, "itself");
+    assert.equal(hub.tables.notice.get(frontNotice.id).state, "gone");
+
+    // Expiring cert warns immediately and closes once renewed.
+    const certExp = await runProbe(hub, {
+      now: baseNow + 35 * MINUTE_MS,
+      publicUrl: "https://swarm.example.test",
+      probeFn: async () => ({ ok: true, stage: "ok", certDays: 7, keyDays: 300 })
+    });
+    assert.equal(certExp.notify, true);
+    assert.equal(certExp.stage, "cert");
+    const certRow = hub.tables.trouble.first("WHERE thing = 'front/here' AND code = 'front.cert' AND solved IS NULL");
+    assert.ok(certRow);
+    assert.equal(hub.tables.task.count("kind = 'fix'"), 0);
+    await runProbe(hub, {
+      now: baseNow + 45 * MINUTE_MS,
+      publicUrl: "https://swarm.example.test",
+      probeFn: async () => ({ ok: true, stage: "ok", certDays: 7, keyDays: 300 })
+    });
+    assert.equal(hub.tables.trouble.get(certRow.id).solved, null);
+    await runProbe(hub, {
+      now: baseNow + 55 * MINUTE_MS,
+      publicUrl: "https://swarm.example.test",
+      probeFn: async () => ({ ok: true, stage: "ok", certDays: 90, keyDays: 300 })
+    });
+    assert.equal(hub.tables.trouble.get(certRow.id).state, "solved");
 
     // Memory monitor: 1st and 2nd restarts are quiet (level 1, no trouble); 3rd in 24 h triggers level-3 trouble.
     const sent = [];
@@ -787,6 +893,32 @@ describe("K5 watch module integration (P4 health, S44 pruning/disk, S147 WAL, M7
     assert.equal(hub.store.value("SELECT count(*) FROM figure WHERE day=?", oldDay), 0);
     assert.ok(hub.store.value("SELECT count(*) FROM fleet_seal") >= 1);
   });
+
+  test("#36715 nightly runPrune sweeps stale shift folders and preserves open ones", async t => {
+    const { shiftFolderPath, writeShiftOwner } = await import("../host/shift-folder.mjs");
+    const dir = fs.mkdtempSync(path.join(root, "watch-shift-prune-"));
+    const stateDir = path.join(dir, "state");
+    fs.mkdirSync(stateDir, { recursive: true });
+    fs.mkdirSync(path.join(dir, "tmp"), { recursive: true });
+    const hub = kernel(t, path.join(stateDir, DB_NAME));
+    hub.store.run("INSERT OR REPLACE INTO setting(name,value) VALUES('board.id', ?)", JSON.stringify("watch-b"));
+    hub.store.run(
+      "INSERT INTO shift(session,n,kind,state,key,harness,writer,pid,lease,began,ended,released) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+      "alive-s", 1, "program", "running", "k1", "play", "w1", process.pid, "here:1", 100, null, null
+    );
+    const openPath = shiftFolderPath("watch-b", stateDir, { session: { name: "alive-s" }, shift: { session: "alive-s", n: 1, key: "k1", began: 100 }, lease: "here:1" });
+    const openLocal = path.join(dir, "tmp", path.basename(openPath));
+    const staleLocal = path.join(dir, "tmp", "swarm-shift-" + "9".repeat(32));
+    for (const d of [openLocal, staleLocal]) {
+      fs.mkdirSync(path.join(d, "home"), { recursive: true, mode: 0o700 });
+      fs.mkdirSync(path.join(d, "tmp"), { recursive: true, mode: 0o700 });
+    }
+    writeShiftOwner(staleLocal, { board: "watch-b", root: dir, state: stateDir, session: "gone-s", n: 1, pid: 999999, boot: "dead" });
+    const res = await runPrune(hub, { stateDir });
+    assert.ok(res.shiftFoldersPruned >= 1, "nightly runPrune must prune stale shift folders");
+    assert.equal(fs.existsSync(staleLocal), false);
+    assert.equal(fs.existsSync(openLocal), true, "nightly runPrune must preserve open shift folders");
+  });
 });
 
 test("S108 monthly drills exercise every fault class only on a disposable example, by local owner opt-in", async t => {
@@ -828,4 +960,55 @@ test("S108 monthly drills exercise every fault class only on a disposable exampl
   await drill(false);
   assert.equal(table.get(1).due, null);
   assert.equal(table.get(1).failures, 0);
+});
+
+test("Day-7: demo clock refuses non-demo boards, keeps process uptime real, and advances wall time without tripping live silence/stall timers", async t => {
+  const { activity } = await import("../modules/task/watch.mjs");
+  const prevDemo = process.env.SWARM_DEMO;
+  delete process.env.SWARM_DEMO;
+  t.after(() => { if (prevDemo === undefined) delete process.env.SWARM_DEMO; else process.env.SWARM_DEMO = prevDemo; });
+
+  const hub = kernel(t);
+  await hub.start();
+  await assert.rejects(
+    hub.do("demo.clock", { words: ["+1h"] }, { ...local, proof: "terminal" }),
+    err => err.code === "state" && /SWARM_DEMO=1/.test(err.message)
+  );
+
+  process.env.SWARM_DEMO = "1";
+  hub.tables.zone.add({ id: "harbour", title: "Harbour", opened: hub.now() });
+  hub.tables.session.add({ name: "worker-1", role: "build", zone: "harbour", model: "play", harness: "play", state: "working", since: hub.now(), origin: "hub", hub: "here", machine: "here" });
+  const task = hub.tables.task.add({ id: "task-quiet", number: 1, zone: "harbour", kind: "task", title: "Live work", state: "doing", owner: "worker-1", given: { work: [1, 1] }, created: hub.now(), changed: hub.now() });
+  activity(hub, task.id);
+
+  const ran = [];
+  const startNow = hub.now();
+  hub.clock.at("calendar-deadline", startNow + 12 * HOUR_MS, () => ran.push("wall"));
+  hub.clock.later("live-silence", 5 * 60_000, () => ran.push("silence"), true);
+
+  const moved = await hub.do("demo.clock", { words: ["+26h"] }, { ...local, proof: "terminal" });
+  assert.match(moved, /The demo clock now reads/);
+  assert.ok(hub.now() >= startNow + 26 * HOUR_MS);
+  assert.deepEqual(ran, ["wall"], "wall deadlines fire without tripping silence timers");
+
+  // Re-checking task activity right after +26h must not emit a spurious stall warning.
+  activity(hub, task.id);
+  assert.equal(hub.events.count("kind='task.stuck'"), 0);
+  assert.equal(hub.store.value("SELECT count(*) FROM message WHERE text LIKE '%has not moved%'"), 0);
+  assert.equal(hub.tables.trouble.count("code='backup.old' AND solved IS NULL"), 0);
+
+  // server.show uptime stays real process uptime, not 1.1 days of simulated time.
+  const h = hub.read("health");
+  assert.ok(h.up < 60, `expected real uptime < 60s, got ${h.up}s`);
+  assert.ok(h.simulatedNow >= startNow + 26 * HOUR_MS);
+  const wordsEn = hub.reads.get("health").words(h, "en");
+  const wordsZh = hub.reads.get("health").words(h, "zh");
+  assert.doesNotMatch(wordsEn, /up 1\.1 days/);
+  assert.match(wordsEn, /demo clock/);
+  assert.match(wordsZh, /演示时钟/);
+
+  // --jump moves wall time, records hub.clock, and still keeps uptime real.
+  await hub.do("demo.clock", { words: ["+2h"], options: { jump: true } }, { ...local, proof: "terminal" });
+  assert.equal(hub.events.count("kind='hub.clock'"), 1);
+  assert.ok(hub.read("health").up < 60);
 });

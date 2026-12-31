@@ -1,3 +1,4 @@
+import "./log-words.js";
 import { h } from "./dom.js";
 import { guarded } from "./guarded.js";
 import { icon, sign } from "./icons.js";
@@ -29,7 +30,7 @@ learn({
   "{done} of {all} tasks done": "已完成{done}/{all}个任务", "and {n} more": "另有{n}项", Tokens: "Token", Processor: "处理器", Talk: "通信",
 });
 /** How much an event is worth telling: what broke or came back before what was finished; what only copies a message or counts steps isn't told. */
-const TOLD = { "task.done": 6, "task.held": 6, "period.cut": 9, "limit.empty": 5, "limit.back": 3, "notice.opened": 8, "notice.answered": 7, "trouble.opened": 7, "trouble.human": 9, "trouble.helped": 4, "trouble.solved": 6, "run.failed": 5 };
+const TOLD = { "task.done": 6, "task.held": 6, "task.verify": 4, "repo.landed": 6, "board.cut": 9, "period.cut": 9, "limit.empty": 5, "limit.back": 3, "notice.raised": 8, "notice.settled": 7, "notice.opened": 8, "notice.answered": 7, "trouble.open": 7, "trouble.opened": 7, "trouble.human": 9, "trouble.helped": 4, "trouble.solved": 6, "run.failed": 5 };
 const rateNews = (e) => (e.kind === "task.doing" && / came back/.test(e.text ?? "") ? 7 : e.kind.startsWith("task.") && !titled(taskAt(e.ref?.slice(5))) ? 0 : TOLD[e.kind] ?? 0);
 
 /** What a message weighs by its type, where more goes by than anybody can read. */

@@ -581,14 +581,25 @@ export class Picture {
       let became = saved ? "known" : "listed", ref = null;
       const erased = line.rows.some(([table, , key, fields]) => policy.erased?.(table, key, fields) === true);
       if (erased) became = "known";
-      for (const [table, op, key, fields] of saved || erased ? [] : line.rows) {
+      const typeStatus = !saved && !erased && policy.reconcileType ? policy.reconcileType(line.rows) : null;
+      if (typeStatus) {
+        became = typeStatus.became;
+        ref = typeStatus.ref ?? ref;
+      }
+      for (const [table, op, key, fields] of saved || erased || typeStatus ? [] : line.rows) {
         if (op !== "add" || !policy.visible?.(table, key) || policy.erased?.(table, key, fields) !== false) continue;
         if (table === "message" && policy.allowed?.(key, fields) && policy.resend) {
-          const sent = policy.resend({ ...key, ...fields }, { returned: { hub: from, at: line.at, was: key.id }, wake: false, close: false });
-          if (sent != null) { ref = sent; became = "sent"; }
+          const mapped = policy.remap ? policy.remap(table, key, fields) : { ...key, ...fields };
+          if (mapped) {
+            const sent = policy.resend(mapped, { returned: { hub: from, at: line.at, was: key.id, ...(mapped.kind ? { type: mapped.kind, v: mapped.v } : {}) }, wake: false, close: false });
+            if (sent != null) { ref = sent; became = "sent"; }
+          }
         } else if (table === "version" && policy.beside) {
-          const placed = policy.beside({ ...key, ...fields }, { cause: "returned" });
-          if (placed != null) { ref = placed; became = "beside"; }
+          const mapped = policy.remap ? policy.remap(table, key, fields) : { ...key, ...fields };
+          if (mapped) {
+            const placed = policy.beside(mapped, { cause: "returned" });
+            if (placed != null) { ref = placed; became = "beside"; }
+          }
         } else if ((table === "usage" || table === "seen") && policy.addMissing) {
           policy.addMissing(table, key, fields);
           if (became === "listed") became = "known";

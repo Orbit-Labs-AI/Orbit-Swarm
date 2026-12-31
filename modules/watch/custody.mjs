@@ -34,9 +34,9 @@ function manifest(file) {
     return rows;
   }
   const tasks = records("task", `SELECT id,zone,title AS text,by,created AS at,state FROM task WHERE title IS NOT NULL
-    AND NOT coalesce(private,0) AND NOT coalesce(json_extract(spec,'$.private'),0)`);
+    AND era IS NULL AND NOT coalesce(private,0) AND NOT coalesce(json_extract(spec,'$.private'),0)`);
   const announcements = records("message", `SELECT id,zone,text,sender AS [by],at,state FROM message
-    WHERE kind='announcement' AND state IN ('open','done') AND text IS NOT NULL AND NOT coalesce(json_extract(plan,'$.erased'),0)
+    WHERE kind='announcement' AND era IS NULL AND state IN ('open','done') AND text IS NOT NULL AND NOT coalesce(json_extract(plan,'$.erased'),0)
     AND EXISTS (SELECT 1 FROM json_each(message."to") WHERE value='@'||message.zone||'/*')`);
   return { format: 1, owner: "previous/user", zones, tasks, announcements };
 }
@@ -67,7 +67,7 @@ async function handoff(hub, { confirm }, caller) {
   const digest = sha(bytes);
   if (!confirm) {
     const list = board.zones.map(z => z.id).join(", ") + "\n" + [...board.tasks, ...board.announcements]
-      .map(r => [r.zone, r.id, JSON.stringify(r.text)].join(" ")).join("\n");
+      .map(r => [r.zone, r.id, r.by, r.state, JSON.stringify(r.text)].join(" ")).join("\n");
     const warning = zh ? "请逐项核对。以后的抹除传不到这份记录。确认后重跑并加上" :
       "Review these records. Later erasures cannot reach this copy. To confirm, repeat with";
     return { preview: true, digest, say: list + "\n" + warning + " --confirm " + digest };

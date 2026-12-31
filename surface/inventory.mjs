@@ -140,6 +140,7 @@ function managedDirectory(parent, name, dir, backups) {
 
 function disposable(parent, dir, name) {
   if (parent === "tmp") return /^(?:\.?trial-|\.back-trial-|swarm-shift-[a-f0-9]+$)/.test(name);
+  if (parent === "state") return /^swarm-shift-[a-f0-9]+$/.test(name);
   if (parent === "wt" || parent === "places") {
     const git = stat(join(dir, ".git"));
     return git?.isFile() || git?.isDirectory();

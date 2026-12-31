@@ -50,7 +50,9 @@ async function activityOf(policy) {
 }
 
 export async function sample(folder = ROOT, policy = "laptops") {
-  const { free, pressure } = await memory(), disk = fs.statfsSync(folder), activity = await activityOf(policy);
+  let probe = folder;
+  while (probe && !fs.existsSync(probe) && path.dirname(probe) !== probe) probe = path.dirname(probe);
+  const { free, pressure } = await memory(), disk = fs.statfsSync(probe), activity = await activityOf(policy);
   return { cpu: processor(), cores: os.cpus().length, load: os.loadavg()[0], free, memory: os.totalmem() / GB, pressure, disk: disk.bavail * disk.bsize / GB,
     totalDisk: disk.blocks * disk.bsize / GB, has: capabilities, ...activity };
 }
@@ -66,6 +68,7 @@ export function record(hub, machine, look) {
 }
 
 export function room(hub) {
+  if (!hub.setting("sampling")) return "";
   const held = hub.live.machine ??= { cpu: false, memory: false };
   const rows = hub.store.all("SELECT cpu, free, memory, pressure, at FROM sample WHERE machine = 'here' AND era IS NULL AND at > ? ORDER BY at", hub.now() - WINDOW - CALM);
   const last = rows.at(-1), busy = rows.map(r => r.cpu).filter(c => c !== null);

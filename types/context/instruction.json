@@ -1,7 +1,39 @@
 {
-  "board": "context", "id": "instruction", "base": "kit", "format": 1, "title": "Instruction", "zh": "指令",
+  "board": "context",
+  "id": "instruction",
+  "base": "kit",
+  "format": 1,
+  "title": "Instruction",
+  "zh": "指令",
   "about": "A rule an agent always reads.",
   "differs": "A skill is consulted only when needed.",
   "fields": {},
-  "rules": {"place":"/kit/instruction/{title}.md","change":"lead"}
+  "rules": {
+    "place": "/kit/instruction/{title}.md",
+    "change": "lead"
+  },
+  "cases": [
+    {
+      "say": "Lead change right with review kept on is accepted",
+      "take": {
+        "change": "lead",
+        "review": true
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Work change right below lead is refused",
+      "take": {
+        "change": "work"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Turning off inherited review is refused",
+      "take": {
+        "review": false
+      },
+      "then": "refused"
+    }
+  ]
 }

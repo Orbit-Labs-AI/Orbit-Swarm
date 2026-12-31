@@ -406,7 +406,7 @@ export const CMD_ZH = Object.freeze({
   "condition.drop": { say: "附带原因移除一条任务完成条件" },
   connect: {
     say: "发现本机可用运行器、在知情同意下执行标明费用的试跑，并给出后续命令",
-    about: { try: "在知情同意下执行真实试跑（加 --no-try 仅检查不试跑）" }
+    about: { try: "在知情同意下执行真实试跑（加 --no-try 仅检查不试跑）", dir: "按 <运行器>=<目录> 指定账号配置目录（例如 claude=/path）" }
   },
   decide: {
     say: "为所在分区拍板定案并发送该项决定",
@@ -419,6 +419,13 @@ export const CMD_ZH = Object.freeze({
       open: "在浏览器中打开示例看板（加 --no-open 可跳过）",
       check: "运行脚本化端到端示例自检，完成后自动退出",
       keep: "退出后保留示例临时目录，不自动删除"
+    }
+  },
+  "demo.clock": {
+    say: "在演示看板中拨动模拟时钟而不触发在线空闲告警（需 SWARM_DEMO=1）",
+    about: {
+      by: "前进或回拨的时间跨度，例如 +26h、+7d 或 -1h（最长一年）",
+      jump: "仅调整墙钟时间（不推进计时器，并记录一次时钟跳变）"
     }
   },
   "dispatch.show": { say: "解释当前的模型供给与等待派发的任务" },
@@ -537,6 +544,7 @@ export const CMD_ZH = Object.freeze({
     say: "设置运行器的启停开关与并发上限",
     about: {
       use: "启用或禁用该运行器（yes 或 no）",
+      dir: "该运行器账号的配置目录（填 default 恢复默认）",
       most: "该运行器允许的最大并发会话数",
       home: "是否允许读取用户主目录配置（yes 或 no）"
     }
@@ -618,6 +626,13 @@ export const CMD_ZH = Object.freeze({
   me: { say: "查看你当前的身份、任务、副本目录与待处理事项" },
   "member.access": { say: "查看管理员可见的权限变更记录" },
   "member.allow": { say: "使用六位确认码批准一台等待加入的设备" },
+  "member.budget": {
+    say: "查看、设置或清除你自己的每日消费上限",
+    about: {
+      amount: "每日消费上限，使用美元或 Token 数（例如 $20 或 5M tokens）",
+      off: "清除你的个人每日消费上限"
+    }
+  },
   "member.cut": {
     say: "断开某台设备，或在具备全局权限时移出某位成员",
     about: { why: "设备被断开时向该成员展示的原因" }

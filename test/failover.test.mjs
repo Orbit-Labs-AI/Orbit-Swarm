@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { handler } from "../core/http.mjs";
 import { local } from "../core/rights.mjs";
 import { versionHeader } from "../core/wire.mjs";
+import { get as typeGet } from "../modules/type.mjs";
 
 async function pair(t, prefix) {
   const start = async id => {
@@ -282,4 +283,47 @@ test("S85 paired non-voter copy reserves numbers automatically for its own home 
     beta.do("task.add", { words: ["no blocks"], options: { zone: "edge" } }),
     err => err.code === "away" && err.status === 503 && /No numbers left/.test(err.message)
   );
+});
+
+test("08 Exchange: two hubs that led apart reconcile conflicting scoped type versions and remap returning versions on recover", { timeout: 15000 }, async t => {
+  const { a, b, start, separate } = await pair(t, "type-split");
+  const typeDef = (about, extra) => JSON.stringify({
+    board: "context", id: "brief-note", base: "doc", format: 1,
+    title: "Brief Note", about, differs: "Different from doc",
+    fields: { ...(extra ? { [extra]: { type: "text", about: "tag" } } : {}) }
+  });
+  // Shared pre-split v1 of core:brief-note and file using it, synced to both hubs.
+  await a.do("type.add", { args: { file: { name: "brief-note.json", text: typeDef("Shared v1") }, zone: "core" } });
+  await a.do("write", { args: { where: "core:/notes/split.md", type: "core:brief-note", title: "Split Note", text: "Base content" } });
+  await b.ledger.reached(a.ledger.vector());
+  const entryId = a.store.value("SELECT id FROM artifact WHERE zone='core' AND place='/notes/split.md'");
+  assert.ok(entryId);
+
+  separate();
+  // Hub A (former leader) revises core:brief-note -> v2 (meaning A) and writes a version pinned to v2.
+  await a.do("type.add", { args: { file: { name: "brief-note.json", text: typeDef("Definition from main", "origin_main") }, zone: "core", next: true } });
+  const digestA = typeGet(a, "context", "core:brief-note", 2).digest;
+  await a.do("write", { args: { where: "core:/notes/split.md", base: [1], text: "Updated on main under A@2", why: "main edit" } });
+  await stop(a);
+
+  // Hub B takes over as heir and revises core:brief-note -> v2 with DIFFERENT meaning B.
+  await b.do("lead.take", { options: { confirm: "main" } });
+  await stop(b);
+  const heir = await start("mini");
+  await heir.do("type.add", { args: { file: { name: "brief-note.json", text: typeDef("Definition from mini", "origin_mini") }, zone: "core", next: true } });
+  const digestB = typeGet(heir, "context", "core:brief-note", 2).digest;
+  assert.notEqual(digestA, digestB);
+
+  // Hub A returns: heir reconciles Hub A's conflicting v2 -> fresh dropped v3 and remaps Hub A's beside version to v3.
+  const returned = once(heir.peer, "recovered:main", { signal: AbortSignal.timeout(5500) });
+  const old = await start("main");
+  await returned;
+  await stop(old);
+
+  assert.equal(typeGet(heir, "context", "core:brief-note").v, 2);
+  assert.equal(typeGet(heir, "context", "core:brief-note", 2).digest, digestB);
+  assert.equal(typeGet(heir, "context", "core:brief-note", 3).digest, digestA);
+  assert.equal(heir.store.value("SELECT state FROM type WHERE board='context' AND scope='core' AND id='brief-note' AND version=3"), "dropped");
+  const beside = heir.store.get("SELECT kind, v, cause FROM version WHERE entry=? AND state='beside' AND cause='returned'", entryId);
+  assert.deepEqual({ ...beside }, { kind: "core:brief-note", v: 3, cause: "returned" });
 });

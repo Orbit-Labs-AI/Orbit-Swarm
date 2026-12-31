@@ -2,7 +2,7 @@ import { assertHumanProof } from "./proof.mjs";
 import { pointsOf } from "./progress.mjs";
 import { syncRequestReview } from "./order.mjs";
 import { raiseNotice } from "./raise.mjs";
-import { expireNotices, readRow, save } from "./notice.mjs";
+import { expireNotices, expireOne, readRow, save } from "./notice.mjs";
 import { fail, getNoticeType } from "./types.mjs";
 import { endStanding, localHubId } from "./standing.mjs";
 import { noticeHome } from "./conditions.mjs";
@@ -61,9 +61,30 @@ function ask(hub, event) {
   }
 }
 
+function memberChanged(hub, { data }) {
+  if (!data?.who) return;
+  for (const n of hub.tables.notice.all(
+    "WHERE hub=? AND type='access' AND source=? AND era IS NULL AND state IN ('below','open','back')",
+    localHubId(hub), "person/" + data.who
+  )) {
+    const cur = n.zone ? hub.store.get("SELECT level FROM granted WHERE person=? AND zone=?", data.who, n.zone) : null;
+    if (!cur || cur.level >= (n.data?.level ?? Infinity)) expireOne(hub, n, "settled itself");
+  }
+}
+
 function device(hub, { kind, data, by, zone }) {
   const { end } = data;
-  if (kind === "member.cut" && !end && !data.invitation) endStanding(hub, data.who, by);
+  if (kind === "member.cut" && !end && !data.invitation) {
+    endStanding(hub, data.who, by);
+    expireNotices(hub, "person/" + data.who, "member cut");
+    for (const n of hub.tables.notice.all(
+      "WHERE hub=? AND type='device' AND state IN ('below','open','back') AND era IS NULL AND source LIKE ?",
+      localHubId(hub), "device/" + data.who + ".%"
+    )) {
+      save(hub, n, { state: "settled", settled: hub.now(), queued: null, how: "device", did: { action: "member.cut" } });
+      hub.emit("notice.settled", { ref: "notice/" + n.id, by, zone: n.zone, data: { type: n.type, to: n.to, action: "member.cut", how: "device", by } });
+    }
+  }
   if (!end) return;
   const source = "device/" + end;
   if (kind === "member.waits") {
@@ -131,7 +152,8 @@ export const sources = {
   "point.added": syncReview, "point.changed": syncReview, "point.dropped": syncReview,
   "point.reopened": syncReview, "point.marked": syncReview, "point.agreed": syncReview,
   "repo.reverted": syncReview,
-  "member.waits": enrollment, "member.joined": enrollment, "member.cut": enrollment
+  "member.waits": enrollment, "member.joined": enrollment, "member.cut": enrollment,
+  "member.changed": { at: () => "each", run: memberChanged }
 };
 
 export function settlementHome(hub, args, caller) {

@@ -54,6 +54,8 @@ swarm set diskMarks '[20, 10, 2]'
 
 断电后，在原目录运行 `swarm up`。如果无法工作，命令会返回错误。用 `swarm server show` 查看原因，运行 `swarm doctor` 检查。磁盘空间不足时，清理后等下一次磁盘检查解除限制，重试前先核对已保存的内容。如果磁盘上的记录落后于上次心跳，服务器会暂停工作。请对照其他设备上的记录和外部操作回执，核实有无遗漏。确认记录完整或排除反复启动失败的原因后，再执行 `swarm server rest --off`。如果数据库损坏，请保留原目录，按第 4 节恢复已校验的备份。
 
+断电时尚未写完的磁盘预留文件，Swarm 会继续补齐。如果日志提示预留文件路径已被占用，请先运行 `swarm down`，将 `state/spare` 移到看板目录之外妥善保管，再运行 `swarm up`。不要删除来历不明的文件。
+
 `swarm doctor` 只检查，不改动。`swarm doctor --install --fix` 会修复可以放心修复的问题，例如指向程序的链接不见了。在网页上，这些内容在**运行**的**服务器**里——其中**遥测**一行会说明正式发行版在首次告知并满 24 小时后默认发送每日匿名计数，展示发出前的完整报告原文，并提供一键**停用**按钮（终端也可用 `swarm telemetry show` 查看、`swarm telemetry off` 关闭，或设置 `DO_NOT_TRACK=1`、`SWARM_TELEMETRY=0`）：
 
 <p align="center">

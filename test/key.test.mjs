@@ -394,6 +394,7 @@ test("J6.2, J6.1, J7.1 CLI key add hints --store file without hub trouble when k
   const nodeOnly = path.join(base, "node-only");
   fs.mkdirSync(nodeOnly, { recursive: true });
   fs.symlinkSync(process.execPath, path.join(nodeOnly, "node"));
+  fs.writeFileSync(path.join(nodeOnly, "xz"), "#!/bin/sh\nexit 127\n", { mode: 0o755 });
   const swHome = path.join(home, ".orbit-swarm"), binDir = path.join(home, ".local/bin");
   const noXzEnv = {
     HOME: home, SWARM_HOME: swHome, SWARM_ROOT: path.join(swHome, "data"), SWARM_BIN_DIR: binDir,

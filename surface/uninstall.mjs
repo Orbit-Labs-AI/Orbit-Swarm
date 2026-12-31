@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { boardActive } from "../core/keep-control.mjs";
 import { pathsFor } from "../core/paths.mjs";
+import { sweepShiftFolders } from "../host/shift-folder.mjs";
 import { readJsonSafe, sha256File, writeJsonAtomic } from "../core/release.mjs";
 import { canonicalPath, failure, installationLock, requireIdle } from "./installation.mjs";
 import { entries, releaseNames, removals, removeData, removeRelease, size, stat } from "./inventory.mjs";
@@ -188,6 +189,12 @@ export async function uninstallSwarm({
       out.prune(socketDir);
       if (path.dirname(socketDir) === doors) out.prune(doors);
     }
+  }
+  if (stat(root)) {
+    const swept = await sweepShiftFolders({
+      root, includeOpen: true, includeUnspawned: true, includeForeignDead: false, includeLegacy: false, graceMs: 0
+    }).catch(() => ({ removed: [] }));
+    for (const dir of swept.removed) out.removed.push(dir);
   }
   if (willRemoveData) await removeData(root, update, out, removeCredentials);
   else if (stat(root)) out.keep(root, isExternal ? "external board data kept by default" : "--keep-data specified");

@@ -169,7 +169,7 @@ test("P2 while the first answer is on its way the pictures have their places, an
   let give;
   globalThis.fetch = (path) => (/^\/api\/figures\?/.test(path) ? new Promise((done) => { give = done; }) : Promise.resolve(Response.json([])));
   const names = (list) => list.filter((n) => n.tag === "h3").map(text), before = nodes(stats({ tab: "machines" }));
-  assert.deepEqual([names(before), before.find((n) => n.props.class === "sc-body").props["aria-busy"]], [["Machine load", "Troubles", "Time to mend"], "true"]);
+  assert.deepEqual([names(before), before.find((n) => n.props.class === "sc-body").props["aria-busy"]], [["Machine load", "New troubles", "Time to mend"], "true"]);
   const seen = await drawn({ tab: "tokens" }, [figure("cost", { unit: "dollar", value: 5, lines: [line("all", [1, 1, 2, 1])] })]);
   globalThis.fetch = () => new Promise(() => {});
   const next = nodes(stats({ tab: "tokens", time: "h" }));

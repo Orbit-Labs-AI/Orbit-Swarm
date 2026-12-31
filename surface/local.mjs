@@ -87,6 +87,7 @@ const noBoardRights = table => !table?.functions?.length || table.functions.ever
 export function deniedCommandMessage(fn) {
   const label = fn.name.replace(".", " ");
   if (fn.right === "own") return `${label} is only available to the board owner; ask the board owner`;
+  if (fn.name === "set") return `${label} requires admin permission; ask a board administrator (to cap your own daily spend, use swarm member budget)`;
   if (fn.right === "admin") return `${label} requires admin permission; ask a board administrator`;
   if (fn.right === "lead") return `${label} requires lead permission; ask a zone lead or administrator`;
   if (fn.name === "enter" || fn.name === "agent.visit") return `${label} is only available on the local board; on a joined board, use swarm agent start`;

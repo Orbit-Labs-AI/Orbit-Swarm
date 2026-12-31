@@ -67,6 +67,13 @@ swarm repo set harbour --path ~/code/harbour --base main --remote owner/harbour 
 swarm repo show --zone harbour
 ```
 
+连接 GitHub 需要把个人访问令牌存为密钥 `github` 并授权给该仓库使用（经典令牌需 `repo` 权限；细粒度令牌需 `Contents` 读写、`Pull requests` 读写、`Issues` 读写、`Checks` 与 `Commit statuses` 只读；若启用受保护分支，另需 `Administration` 只读）：
+
+```sh
+swarm key add github --unchecked
+swarm secret allow github --zone harbour --for repo/harbour/default/github
+```
+
 任务还可以要求合并请求得到批准，或者 GitHub 的检查全部通过：`swarm task set T12 --line 'before: ci and approved >= 1'`。
 
 ## 撤回改动

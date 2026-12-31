@@ -44,5 +44,38 @@
         "why": "来自他人的可执行配置需要您按当前校验值确认。"
       }
     }
-  }
+  },
+  "cases": [
+    {
+      "say": "External kit load notice with digest and device proof is accepted",
+      "set": {
+        "digest": "sha256:abcd"
+      },
+      "take": {
+        "keep": "no",
+        "proof": "device",
+        "agent": false
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Missing required digest is refused",
+      "set": {},
+      "then": "refused"
+    },
+    {
+      "say": "Standing load approval is refused",
+      "take": {
+        "keep": "exact"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Terminal proof below device is refused",
+      "take": {
+        "proof": "terminal"
+      },
+      "then": "refused"
+    }
+  ]
 }

@@ -331,3 +331,38 @@ test("P9 calling a resting optional module over the member line preserves its re
     assert.equal(h.events.count("kind='hub.fault'"), faultsBefore);
   }
 });
+
+test("public entrance parses multi-hop X-Forwarded-For skipping private proxy hops while resisting spoofing", async t => {
+  const { visitorIp } = await import("../modules/member/public.mjs");
+  assert.equal(visitorIp("203.0.113.7, 10.0.0.1", "x-forwarded-for"), "203.0.113.7");
+  assert.equal(visitorIp("198.51.100.99, 203.0.113.7, 10.0.0.1", "x-forwarded-for"), "203.0.113.7");
+  assert.equal(visitorIp("203.0.113.7", "x-forwarded-for"), "203.0.113.7");
+  assert.equal(visitorIp("2001:db8::5, ::1", "x-forwarded-for"), "2001:db8::5");
+  assert.equal(visitorIp("192.168.1.50, 10.0.0.1", "x-forwarded-for"), "192.168.1.50");
+  assert.equal(visitorIp("203.0.113.7, 10.0.0.1", "cf-connecting-ip"), undefined);
+  assert.equal(visitorIp("203.0.113.7", "cf-connecting-ip"), "203.0.113.7");
+  assert.equal(visitorIp("not-an-ip", "x-forwarded-for"), undefined);
+
+  // Live multi-hop X-Forwarded-For through public.on does not collapse 12 distinct visitors onto 127.0.0.1
+  const http = await import("node:http");
+  const h = kernel(t);
+  const opened = await h.do("public.on", {
+    args: { url: "wss://front.example.test/line", bind: "127.0.0.1", port: 0, pages: true, "from-header": "x-forwarded-for" }
+  }, local);
+  t.after(() => h.do("public.off", {}, local).catch(() => {}));
+  for (let i = 1; i <= 12; i++) {
+    const status = await new Promise((resolve, reject) => {
+      const req = http.request({
+        host: "127.0.0.1", port: opened.port, method: "POST", path: "/enter",
+        headers: {
+          host: "front.example.test",
+          origin: "https://front.example.test",
+          "content-type": "application/json",
+          "x-forwarded-for": `203.0.113.${i}, 10.0.0.1`
+        }
+      }, res => { res.resume(); res.on("end", () => resolve(res.statusCode)); });
+      req.on("error", reject).end(JSON.stringify({ code: "bad-code" }));
+    });
+    assert.notEqual(status, 429, `visitor 203.0.113.${i} must not hit rate limit collapsed on 127.0.0.1`);
+  }
+});

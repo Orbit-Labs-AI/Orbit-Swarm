@@ -1,7 +1,7 @@
 import { addNano, formatNano, parsePricePerMillion, priceTurn } from "./stats/money.mjs";
-import { markStale } from "./stats/book.mjs";
+import { BUILTIN_BOOKS, foldHour, markStale } from "./stats/book.mjs";
 import { writeTaskCourses } from "./stats/course.mjs";
-import { HOUR, utcHour } from "./stats/time.mjs";
+import { HOUR, localParts, utcHour } from "./stats/time.mjs";
 import { resolveScope } from "./stats/rights.mjs";
 
 export const PRICE_SQL = `
@@ -27,7 +27,11 @@ CREATE TABLE IF NOT EXISTS stats_adjustment (
 `;
 
 const fields = ["input", "read", "write", "output"];
-const priceDay = at => new Date(at - new Date(at).getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+function priceDay(at, tz) {
+  if (!tz) return new Date(at - new Date(at).getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+  const p = localParts(at, tz);
+  return `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`;
+}
 const columns = `model,since,${fields.map(k => `CAST(${k} AS TEXT) AS ${k}`)},above,source,"by",why,at`;
 const tier = row => row.above && JSON.parse(row.above);
 const rates = (row, convert) => Object.fromEntries(fields.map(k => [k, row[k] == null ? null : convert(row[k])]));
@@ -76,41 +80,60 @@ export function setPrice(hub, args, caller) {
     if (error instanceof SyntaxError || error instanceof RangeError) reject("usage", error.message);
     throw error;
   }
-  const closed = closedMonthFor(store, since);
-  if (closed) {
-    const month = new Date(closed.month + "-01T00:00:00Z").toLocaleString("en", { month: "long", timeZone: "UTC" });
-    const next = store.value("SELECT min(since) FROM price WHERE lower(model)=lower(?) AND since>?", model, since);
-    const sum = rebook(hub, model, since, Math.min(next ?? Infinity, closed.until), false, proposed);
-    const effect = sum.incomplete ? "The retained detail cannot price every affected turn."
-      : !sum.turns ? "There are no eligible turns in this period."
-      : `${sum.turns} eligible turns would cost USD ${sum.is} instead of ${sum.was ? "USD " + sum.was : "an unknown amount"}.`;
-    reject("clash", month + " is closed; this change was not booked. " + effect);
-  }
-  const by = caller?.name ?? "user";
+  const by = caller?.name ?? "user", zh = caller?.lang === "zh";
   return hub.tx(() => {
-    if (store.value("SELECT 1 FROM price WHERE lower(model)=lower(?) AND since=?", model, since))
+    const nextPrice = store.value("SELECT min(since) FROM price WHERE lower(model)=lower(?) AND since>?", model, since);
+    const initialUntil = nextPrice ?? Infinity;
+    const closedRows = store.all("SELECT * FROM stats_close WHERE until>? AND since<? ORDER BY since", since, initialUntil);
+    let effectiveSince = since, dayTz = null, closedPrefix = null, closedPrefixZh = null, skippedClosed = null;
+    if (closedRows.length) {
+      const firstClosed = closedRows[0], lastClosed = closedRows.at(-1);
+      const month = new Date(firstClosed.month + "-01T00:00:00Z").toLocaleString("en", { month: "long", timeZone: "UTC" });
+      const sum = rebook(hub, model, Math.max(since, firstClosed.since), Math.min(initialUntil, firstClosed.until), false, proposed, { allowClosed: true });
+      const effect = sum.incomplete ? "The retained detail cannot price every affected turn."
+        : !sum.turns ? "There are no eligible turns in this period."
+        : `${sum.turns} eligible turns would cost USD ${sum.is} instead of ${sum.was ? "USD " + sum.was : "an unknown amount"}.`;
+      const openSince = lastClosed.until;
+      if (openSince >= initialUntil || store.value("SELECT 1 FROM price WHERE lower(model)=lower(?) AND since=?", model, openSince)) {
+        reject("clash", month + " is closed; this change was not booked. " + effect);
+      }
+      effectiveSince = openSince;
+      dayTz = lastClosed.tz;
+      skippedClosed = closedRows.map(r => r.month);
+      closedPrefix = month + " is closed and was not changed. " + effect + " ";
+      closedPrefixZh = skippedClosed.join("、") + " 已封账，未做更改。";
+    } else if (store.value("SELECT 1 FROM price WHERE lower(model)=lower(?) AND since=?", model, effectiveSince)) {
       reject("clash", "there is already a price for this model and day");
+    }
     const inserted = store.run(`INSERT INTO price(model,since,input,read,write,output,above,source,"by",why,at)
       VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(model,since) DO NOTHING`,
-      model, since, ...fields.map(k => proposed[k]), proposed.above,
+      model, effectiveSince, ...fields.map(k => proposed[k]), proposed.above,
       args.source ?? "manual", by, args.why ?? null, hub.now());
     if (!inserted.changes) reject("clash", "there is already a price for this model and day");
-    const until = store.value("SELECT min(since) FROM price WHERE lower(model)=lower(?) AND since>?", model, since) ?? Infinity;
-    if (store.value("SELECT 1 FROM stats_close WHERE since>? AND since<? LIMIT 1", since, until)) {
-      reject("clash", "this price would change a closed month; this change was not booked");
-    }
-    const result = rebook(hub, model, since, until, !hub.ledger && !hub.localLedger);
-    hub.emit("price.set", { ref: "price/" + model, by, level: 1, data: { model, since, ...result } });
-    const day = priceDay(since);
-    return { model, since, until: Number.isFinite(until) ? until : null, ...result,
-      say: result.turns ? `${model}: ${result.turns} turns since ${day} booked again, ${result.is ?? "unknown"} instead of ${result.was ?? "unknown"}`
-        : `${model}: prices apply from ${day}. No previous turns changed.` };
+    const until = store.value("SELECT min(since) FROM price WHERE lower(model)=lower(?) AND since>?", model, effectiveSince) ?? Infinity;
+    const result = rebook(hub, model, effectiveSince, until, !hub.ledger && !hub.localLedger);
+    hub.emit("price.set", { ref: "price/" + model, by, level: 1, data: { model, since: effectiveSince, ...result } });
+    const day = priceDay(effectiveSince, dayTz);
+    const enMain = result.turns
+      ? `${model}: ${result.turns} turns since ${day} booked again, ${result.is ?? "unknown"} instead of ${result.was ?? "unknown"}`
+      : (skippedClosed ? `${model}: prices saved from ${day}. No previous turns changed.` : `${model}: prices apply from ${day}. No previous turns changed.`);
+    const zhMain = result.turns
+      ? `${model}：已从 ${day} 起重算 ${result.turns} 轮，${result.is ?? "未知"}（原为 ${result.was ?? "未知"}）。`
+      : `${model}：报价已从 ${day} 起生效，此前无轮次变化。`;
+    return {
+      model, since: effectiveSince,
+      ...(skippedClosed && { requestedSince: since, skippedClosed }),
+      until: Number.isFinite(until) ? until : null, ...result,
+      say: zh ? (closedPrefixZh ?? "") + zhMain : (closedPrefix ?? "") + enMain
+    };
   });
 }
 
-function rebook(hub, model, since, until, apply, schedule = priceOf(hub.store, model, since)) {
+function rebook(hub, model, since, until, apply, schedule = priceOf(hub.store, model, since), { allowClosed = false } = {}) {
   const { store } = hub;
-  const tasks = new Set(), hours = new Set();
+  const tasks = new Set(), hours = new Set(), sessions = new Set();
+  const closedRanges = allowClosed ? [] : store.all("SELECT since, until FROM stats_close WHERE until>? AND since<?", since, until);
+  const isClosed = at => closedRanges.some(c => at >= c.since && at < c.until);
   let was = null, now = null, turns = 0, incomplete = false;
   const writer = apply ? hub.ledger?.name ?? null : null;
   const rows = store.each(`SELECT hour,session,account,model,zone,task,role,samples,turns,input,read,write,output,
@@ -119,15 +142,27 @@ function rebook(hub, model, since, until, apply, schedule = priceOf(hub.store, m
     AND (? IS NULL OR hub=?)`, model, utcHour(since) * HOUR, until, writer, writer);
   for (const row of rows) {
     if (row.samples == null) {
+      if (!allowClosed && closedRanges.some(c => c.until > row.hour && c.since < row.hour + HOUR)) continue;
       // A sealed total is sufficient only for a complete hour charged at one linear rate.
       if (row.hour < since || row.hour + HOUR > until || row.uncounted || schedule.above ||
           row.listed + row.unpriced !== row.turns) {
         incomplete = true;
         continue;
       }
-      now = addNano(now ?? 0n, priceTurn(row, schedule));
+      const next = priceTurn(row, schedule);
+      if (next == null) continue;
+      now = addNano(now ?? 0n, next);
       if (!row.unpriced) was = addNano(was ?? 0n, BigInt(row.nano));
       turns += row.turns;
+      if (apply) {
+        store.run(`UPDATE usage SET cost=?, nano=?, unpriced=0, listed=?
+          WHERE hour=? AND session=? AND account=? AND model=? AND zone=? AND task=? AND role=?`,
+          Number(next) / 1e9, next, row.turns,
+          row.hour, row.session, row.account, row.model, row.zone, row.task, row.role);
+        hours.add(utcHour(row.hour));
+        if (row.task) tasks.add(row.task);
+        if (row.session) sessions.add(row.session);
+      }
       continue;
     }
     const samples = JSON.parse(row.samples);
@@ -135,7 +170,7 @@ function rebook(hub, model, since, until, apply, schedule = priceOf(hub.store, m
     for (const sample of samples) {
       const [offset, input, read, write, output, , cost, source, context, , n = 1] = sample;
       const at = row.hour + offset;
-      if (at >= since && at < until && source !== 2) {
+      if (at >= since && at < until && source !== 2 && !isClosed(at)) {
         const next = priceTurn({ input, read, write, output, context }, schedule);
         if (next != null) {
           if (cost != null) was = addNano(was ?? 0n, BigInt(cost));
@@ -157,9 +192,23 @@ function rebook(hub, model, since, until, apply, schedule = priceOf(hub.store, m
       row.hour, row.session, row.account, row.model, row.zone, row.task, row.role);
     hours.add(utcHour(row.hour));
     if (row.task) tasks.add(row.task);
+    if (row.session) sessions.add(row.session);
   }
-  for (const hour of hours) markStale(store, "turns", hour);
-  for (const task of tasks) writeTaskCourses(store, task);
+  if (apply) {
+    for (const name of sessions) {
+      store.run(`UPDATE session SET
+        cost = coalesce((SELECT sum(nano) / 1e9 FROM usage WHERE session=?), 0),
+        unpriced = coalesce((SELECT sum(unpriced) FROM usage WHERE session=?), 0)
+        WHERE name=?`, name, name, name);
+    }
+    for (const hour of hours) {
+      markStale(store, "turns", hour);
+      if (store.value("SELECT 1 FROM fold WHERE book='turns' AND ? >= since AND ? < until", hour * HOUR, hour * HOUR)) {
+        foldHour(store, BUILTIN_BOOKS.turns, hour);
+      }
+    }
+    for (const task of tasks) writeTaskCourses(store, task);
+  }
   return { turns, was: formatNano(was), is: formatNano(now), ...(incomplete && { incomplete }) };
 }
 

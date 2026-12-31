@@ -69,5 +69,50 @@
         "why": "{by}{verb_zh}你在{place}的{right}权限申请。{note}"
       }
     }
-  }
+  },
+  "cases": [
+    {
+      "say": "Missing request is refused",
+      "set": {
+        "who": "ada",
+        "right": "work",
+        "place": "core",
+        "decision": "allowed",
+        "outcome_en": "approved",
+        "outcome_zh": "已通过",
+        "verb_zh": "批准了",
+        "by": "user"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Missing decision is refused",
+      "set": {
+        "request": "req-1",
+        "who": "ada",
+        "right": "work",
+        "place": "core",
+        "outcome_en": "approved",
+        "outcome_zh": "已通过",
+        "verb_zh": "批准了",
+        "by": "user"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Non-text who is refused",
+      "set": {
+        "request": "req-1",
+        "who": 42,
+        "right": "work",
+        "place": "core",
+        "decision": "allowed",
+        "outcome_en": "approved",
+        "outcome_zh": "已通过",
+        "verb_zh": "批准了",
+        "by": "user"
+      },
+      "then": "refused"
+    }
+  ]
 }

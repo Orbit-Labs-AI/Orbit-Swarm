@@ -17,5 +17,29 @@
     "voices": 1,
     "climbs": false,
     "agent": true
-  }
+  },
+  "cases": [
+    {
+      "say": "Wait silence and no standing answer are accepted",
+      "take": {
+        "silence": "wait",
+        "keep": "no"
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Auto-denying silence below wait is refused",
+      "take": {
+        "silence": "no"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Standing answer below no is refused",
+      "take": {
+        "keep": "exact"
+      },
+      "then": "refused"
+    }
+  ]
 }

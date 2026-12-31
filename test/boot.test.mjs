@@ -3,9 +3,9 @@ import { once } from "node:events";
 import http from "node:http";
 import { test } from "node:test";
 import zlib from "node:zlib";
+import { kernel, person, testOffers } from "./kernel.mjs";
 import { webDoor } from "../core/door.mjs";
 import { handler } from "../core/http.mjs";
-import { kernel, person, testOffers } from "./kernel.mjs";
 import { paired } from "./paired.mjs";
 import pkg from "../package.json" with { type: "json" };
 import { signIn } from "./login.mjs";
@@ -42,7 +42,12 @@ test("the first answer brings what is unfinished, the most pressing first, count
   assert.deepEqual([names["task/old"].title, names["task/old"].state, names["zone/core"] !== undefined], ["Do old", "done", true]);
   assert.deepEqual(counts.tasks, { open: 2, done: 1, dropped: 1, waiting: counts.tasks.waiting, ready: counts.tasks.ready });
   assert.deepEqual([counts.hours.length, counts.hours.at(-3), counts.hours.at(-1)], [24, 1, 0], "two hours ago stands two places before the present hour");
-  assert.deepEqual(hub.read("names", { refs: "task/T2,task/late,task/nobody,session/ann" }), { "task/T2": names["task/old"], "task/late": { id: "late", n: 3, title: "Do late", zh: undefined, state: boot.tasks[2].state, held: undefined } });
+  assert.deepEqual(hub.read("names", { refs: "task/T2,task/late,task/nobody,session/ann,session/nobody,zone/core" }), {
+    "task/T2": names["task/old"],
+    "task/late": { id: "late", n: 3, title: "Do late", zh: undefined, state: boot.tasks[2].state, held: undefined },
+    "session/ann": { name: "ann", role: "build", state: "idle", model: "astra", zone: "core" },
+    "zone/core": { title: "core", zh: null, parent: null }
+  });
 });
 
 test("the list of finished tasks begins with the last one and goes on page by page", t => {
@@ -261,4 +266,55 @@ test("P10 boot and counts agree on task machine totals before and after a worker
   hub.tables.task.set("alpha-1", { owner: worker.name, state: "doing", machine: "main" });
   const after = hub.read("boot", { machine: "main" });
   assert.deepEqual([after.tasks.length, after.counts.tasks.open, after.zones.find(z => z.id === "alpha")?.own.open], [1, 1, 1]);
+});
+
+test("A7 boot.names includes closed sessions and enforces the 200-name cap by deferring excess rows without dangling refs", async t => {
+  const hub = kernel(t), now = hub.now();
+  t.after(() => closeWindows(hub));
+  openZone(hub, "core");
+  openZone(hub, "secret", { isolated: true });
+  hub.tables.person.add({ id: "reader", title: "Reader", salt: "salt", at: now });
+  hub.tables.granted.add({ person: "reader", zone: "core", level: 2, by: "user", at: now });
+  // Closed session referenced by a closed-chapter event and an isolated session.
+  person(hub, "lead-old", { role: "lead", zone: "core", state: "closed", ended: now - 1000 });
+  person(hub, "sec-ag", { role: "build", zone: "secret", state: "closed", ended: now - 1000 });
+  hub.emit("session.closed", { ref: "session/lead-old", zone: "core", by: "hub" });
+  await hub.do("chapter.close", { args: { name: "past" } });
+  const pastBoot = hub.read("boot", { period: "past" });
+  assert.equal(pastBoot.names["session/lead-old"]?.state, "closed");
+  assert.equal(pastBoot.names["session/lead-old"]?.role, "lead");
+  // Restricted member cannot see isolated session via boot.names or page.names.
+  const member = { name: "reader", person: "reader", trust: "member" };
+  assert.deepEqual(read(hub, "names", { refs: "session/sec-ag,zone/secret,zone/core" }, member), {
+    "zone/core": { title: "core", zh: null, parent: null }
+  });
+  // Saturate beyond 200 distinct external references: cap stays <= 200 and zero kept rows dangle.
+  hub.tx(() => {
+    for (let i = 1; i <= 260; i++) {
+      const s = "closed-" + i;
+      hub.tables.session.add({ name: s, role: "build", zone: "core", state: "closed", model: "astra", since: now - 2000, ended: now - 1000, machine: "here" });
+      addTask(hub, { id: "done-" + i, title: "Done " + i, zone: "core", kind: "build", state: "done" }, "user");
+      addTask(hub, { id: "open-" + i, title: "Open " + i, zone: "core", kind: "build", state: "doing", owner: s, parent: "done-" + i }, "user");
+    }
+  });
+  const saturated = hub.read("boot");
+  assert.ok(Object.keys(saturated.names).length <= 200, "names length " + Object.keys(saturated.names).length);
+  assert.equal(saturated.counts.tasks.open, 260);
+  assert.equal(saturated.counts.tasks.done, 260);
+  const present = new Set([
+    ...Object.keys(saturated.names),
+    ...saturated.tasks.map(x => "task/" + x.id),
+    ...saturated.sessions.map(x => "session/" + x.name),
+    ...saturated.zones.map(x => "zone/" + x.id),
+    ...saturated.messages.map(x => "message/" + x.id)
+  ]);
+  const missing = [];
+  for (const task of saturated.tasks) {
+    if (task.owner && !present.has("session/" + task.owner)) missing.push("session/" + task.owner);
+    if (task.parent && !present.has("task/" + task.parent)) missing.push("task/" + task.parent);
+  }
+  for (const sess of saturated.sessions) {
+    if (sess.task && !present.has("task/" + sess.task)) missing.push("task/" + sess.task);
+  }
+  assert.deepEqual(missing, []);
 });

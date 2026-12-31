@@ -26,15 +26,15 @@ const opening = remember(function opening(hub, args, view) {
     messages: hub.read("messages", { ...args, limit: MOST.messages }, view).rows, events: hub.read("log", { ...args, limit: MOST.events }, view),
     notices: notices?.rows
   };
-  const { names, tasks } = namesFor(hub, rows, view);
+  const visibleZones = zones.filter(z => !zone || z.id === zone || z.id.startsWith(zone + "."));
+  const bounded = namesFor(hub, rows, view, { zones, visibleZones });
   const trouble = troubleFilter(hub, { period, zone, machine }, view);
   const counts = boardCounts(hub, args, view);
   counts.troubles = hub.store.value(`SELECT count(*) FROM trouble WHERE ${trouble.where.join(" AND ")}`, ...trouble.values);
   counts.notices = notices?.total ?? notices?.rows.length ?? 0;
   counts.joining = past ? 0 : hub.tables.post.count("state='asked'" + (zone ? " AND zone=?" : ""), ...zone ? [zone] : []);
   return {
-    names: { ...Object.fromEntries(zones.map(({ id, title, zh, parent }) => ["zone/" + id, { title, zh, parent }])), ...names },
-    zones: zones.filter(z => !zone || z.id === zone || z.id.startsWith(zone + ".")), ...rows, tasks,
+    zones: visibleZones, ...bounded,
     counts, talk: hub.modules.message.talk(hub, args, view), tests: testsOf(hub, args)
   };
 });

@@ -69,6 +69,7 @@ label.tick > input { flex: none; width: 18px; height: 18px; accent-color: var(--
 .window.wide { width: min(780px, calc(100vw - 24px)); }
 .window.wide > header { margin: var(--s16) var(--s16) 0 var(--s24); }
 .window.wide > form { gap: var(--s12); padding-top: var(--s12); }
+.window.wide > form > footer { position: sticky; bottom: 0; z-index: 1; margin-inline: calc(-1 * var(--s24)); padding: var(--s8) var(--s24) var(--s12); background: var(--raised); box-shadow: 0 -12px 12px -4px var(--raised); }
 @media (max-width: 759px) {
   .field { grid-template-columns: minmax(0, 1fr); }
   .field-name { padding-block: 0 var(--s4); }

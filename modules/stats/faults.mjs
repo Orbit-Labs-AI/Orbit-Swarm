@@ -102,8 +102,8 @@ export function figureFaults(hub, ctx) {
   }));
   const result = groups.finish({
     ...shapeFigure({
-      name:"faults", group:"faults", title:"Faults", zh:"故障", unit:"count", adds:true, value:newTroubles, n:newTroubles,
-      beside:{ name:"open", title:"open now", zh:"未解决", unit:"count", value:openNow },
+      name:"faults", group:"faults", title:"New troubles", zh:"新增故障", unit:"count", adds:true, value:newTroubles, n:newTroubles,
+      beside:{ name:"open", title:"open now", zh:"当前未解决", unit:"count", value:openNow },
       columns:[{ key:"cause",title:"cause",zh:"原因" }, { key:"class",title:"class",zh:"类别" },
         { key:"count",title:"count",zh:"次数",unit:"count" }, { key:"tasks",title:"tasks waited",zh:"受影响任务",unit:"count" }],
       rows, gaps:gaps(hub,slots), more:buildMoreUrl("/troubles",{ class:filters.class,zone },since,until)

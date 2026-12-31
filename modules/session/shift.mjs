@@ -7,6 +7,7 @@ import { adapter } from "../../harness/index.mjs";
 import { leaseGroups, UncertainIdentity } from "../../host/identity.mjs";
 import * as host from "../../host/process.mjs";
 import { claim, relinquish, writerKey } from "../../host/writer.mjs";
+import { wallEnv } from "../env/walls.mjs";
 import { advance, flush, packet, recover } from "./agent.mjs";
 import { pack } from "./rescue.mjs";
 import { acknowledge, receive } from "./report.mjs";
@@ -138,7 +139,8 @@ export class Shifts {
       this.save(row);
     });
     const argv = plan.program ? [plan.program, ...init.argv.slice(1)] : init.argv;
-    await host.start({ folder, argv: plan.wrap ? plan.wrap(argv) : argv, cwd: plan.cwd, env, key: row.key, eof: init.eof,
+    const wrapped = plan.wrap ? plan.wrap(argv) : argv;
+    await host.start({ folder, argv: wrapped, cwd: plan.cwd, env: wallEnv(wrapped, env), key: row.key, eof: init.eof,
       register: async process => {
         const registered = hub.tx(() => {
           const current = this.get(ref);
@@ -408,8 +410,10 @@ export class Shifts {
         this.save({ ...latest, state: "closed", ended: hub.now(), released: transfer ? hub.now() : null });
         if (!latest.report?.final && (!latest.pid || !hasOut)) {
           const cur = hub.tables.session.get(row.session);
-          if (cur && (cur.reported?.[0] ?? 0) < row.n)
-            hub.tables.session.set(row.session, { reported: [row.n, 0], reportedFinal: 1 });
+          if (cur && ((cur.reported?.[0] ?? 0) < row.n || cur.reported[0] === row.n && !cur.reportedFinal)) {
+            const reported = cur.reported?.[0] === row.n ? cur.reported : [row.n, 0];
+            hub.tables.session.set(row.session, { reported, reportedFinal: 1 });
+          }
         }
         transfer?.(latest);
       });

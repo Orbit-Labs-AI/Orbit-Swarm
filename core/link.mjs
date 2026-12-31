@@ -33,10 +33,57 @@ export function negotiate(local, remote, received, { clockWarn = 2, clockStop = 
     warn: Math.abs(offset) >= clockWarn * 1000, paused: Math.abs(offset) >= clockStop * 1000 };
 }
 
+// Read stream chunks via events rather than eos()/asyncIterator, avoiding premature-close errors on HTTP/2 streams that end before consumption.
+async function* streamChunks(stream) {
+  if (typeof stream?.on !== "function") {
+    for await (const chunk of stream) yield chunk;
+    return;
+  }
+  const queue = [];
+  let ended = false, failed = null, wake = null;
+  const signal = () => { if (wake) { const fn = wake; wake = null; fn(); } };
+  const onData = chunk => {
+    queue.push(chunk);
+    if (queue.length >= 16) stream.pause?.();
+    signal();
+  };
+  const onEnd = () => { ended = true; signal(); };
+  const onError = err => { failed ??= err; signal(); };
+  const onClose = () => {
+    if (!ended && !stream.readableEnded) failed ??= Object.assign(Error("premature close"), { code: "ERR_STREAM_PREMATURE_CLOSE" });
+    ended = true;
+    signal();
+  };
+  if (stream.readableEnded) return;
+  if (stream.destroyed && !stream.readableLength) throw Object.assign(Error("premature close"), { code: "ERR_STREAM_PREMATURE_CLOSE" });
+  stream.on("data", onData);
+  stream.once("end", onEnd);
+  stream.once("error", onError);
+  stream.once("close", onClose);
+  try {
+    while (true) {
+      if (queue.length) {
+        const chunk = queue.shift();
+        if (queue.length < 8) stream.resume?.();
+        yield chunk;
+        continue;
+      }
+      if (failed) throw failed;
+      if (ended) return;
+      await new Promise(resolve => { wake = resolve; });
+    }
+  } finally {
+    stream.off("data", onData);
+    stream.off("end", onEnd);
+    stream.off("error", onError);
+    stream.off("close", onClose);
+  }
+}
+
 export async function* records(stream, max = 8 * 1024 * 1024) {
   let pending = "";
   const decoder = new TextDecoder("utf-8", { fatal: true });
-  for await (const chunk of stream) {
+  for await (const chunk of streamChunks(stream)) {
     const lines = (pending + decoder.decode(chunk, { stream: true })).split("\n");
     pending = lines.pop();
     if (pending.length > max) throw Error("Line too long");
@@ -51,7 +98,7 @@ export async function* records(stream, max = 8 * 1024 * 1024) {
 async function json(stream, limit = 8 * 1024 * 1024) {
   const parts = [];
   let size = 0;
-  for await (const part of stream.iterator({ destroyOnReturn: false })) {
+  for await (const part of streamChunks(stream)) {
     if ((size += part.length) > limit) {
       stream.resume();
       throw Object.assign(Error("message too long"), { status: 413 });

@@ -32,7 +32,7 @@ export function ask(claim, o) {
   if (o.rests) fail("allowance");
   if (o.lentOut) fail("lent");
   if (o.taken) fail("width");
-  if (o.away || large(claim, o.free)) fail("room");
+  if (o.away || o.battery || o.there || large(claim, o.free)) fail("room");
   return bits;
 }
 
@@ -115,7 +115,75 @@ export function reason(claim, offers, tz) {
     return { lasting: false, for: "away", until, without, machine: o.machine,
       say: (narrowed ? narrowed + ", and " : "") + label + time(until, tz) + hint };
   }
+  if (why === "room" && o.battery) {
+    return { lasting: false, for: "battery", until, without, machine: o.machine,
+      say: (narrowed ? narrowed + ", and " : "") + "battery is low" + time(until, tz) + hint };
+  }
+  if (why === "room" && o.there) {
+    return { lasting: false, for: "there", until, without, machine: o.machine,
+      say: (narrowed ? narrowed + ", and " : "") + "a person is using the machine" + time(until, tz) + hint };
+  }
   if (k) words.room = "the machine has " + formatFree(o.free?.[k], claim[k]) + " " + k + " free, " + formatAmount(claim[k]) + " are needed";
   return { lasting: false, for: why, until, without,
     say: (narrowed ? narrowed + ", and " : "") + words[why] + time(until, tz) + hint };
+}
+
+const ZH_EXACT = {
+  "No agent program is signed in. Run swarm connect.": "尚未登录任何 Agent 程序。请运行 swarm connect。",
+  "this work is on hold": "这项工作已暂停",
+  "this zone is on hold": "所在分区已暂停",
+  "it is private": "它是私有的，只能在提交者自己的机器上做",
+  "no machine or account is connected or shared for it": "没有可用的个人机器或共享资源",
+  "the zone is isolated": "分区是隔离的",
+  "it needs a larger context": "需要更大的上下文",
+  "it needs a compatible harness": "需要合适的代理程序",
+  "it needs an independent reviewer": "需要一位没有参与过的测试员",
+  "no machine offers the requested amounts": "没有机器能提供所需的资源",
+  "a placement rule excludes the other offers": "分派规则排除了其他选择",
+  "the account is not signed in": "账户尚未登录",
+  "the provider does not answer": "模型服务没有响应",
+  "its account is used up": "账户额度已用完",
+  "the share is closed": "共享资源暂不可用",
+  "all its places are taken": "账户并发名额已满",
+  "the machine has no room": "机器没有空余资源",
+  "the machine is offline": "机器已离线",
+  "a person is using the machine": "有人正在使用这台机器",
+  "battery is low": "电池电量过低",
+  "this machine takes no new work": "这台机器暂不接收新工作",
+  "the day's budget is used up": "当天的预算已用完",
+  "no priced offer fits the remaining budget": "剩余预算不足以安排已知价格的模型",
+  "Earlier usage is unpriced. Set its rate with swarm price set.": "先前的调用缺少价格，请用 swarm price set 补充单价。"
+};
+
+function clauseZh(part) {
+  if (ZH_EXACT[part]) return ZH_EXACT[part];
+  let m;
+  if ((m = /^No agent program is signed in for (.+)\. Ask \1 to run swarm connect\.$/.exec(part)))
+    return `尚未为 ${m[1]} 登录任何 Agent 程序。请由 ${m[1]} 运行 swarm connect。`;
+  if ((m = /^Earlier usage is unpriced\. Set its rate with swarm price set (.+)\.$/.exec(part)))
+    return `先前的调用缺少价格，请用 swarm price set ${m[1]} 补充单价。`;
+  if ((m = /^nobody can do it: (.+)$/.exec(part))) return "目前没有人能做：" + clauseZh(m[1]);
+  if ((m = /^(.+?) until ((?:\d{4}-\d\d-\d\d )?\S+)$/.exec(part))) return `${clauseZh(m[1])}，${m[2]} 恢复`;
+  if ((m = /^(.+) is offline$/.exec(part))) return `${m[1]} 已离线`;
+  if ((m = /^(.+) is off$/.exec(part))) return `${m[1]} 已停用`;
+  if ((m = /^(.+) is away$/.exec(part))) return `${m[1]} 已离线`;
+  if ((m = /^(.+) is due to go off$/.exec(part))) return `${m[1]} 即将停用`;
+  if ((m = /^it needs the walls of (.+)$/.exec(part))) return `需要“${m[1]}”隔离环境`;
+  if ((m = /^it needs (.+)$/.exec(part))) return `需要 ${m[1]}`;
+  if ((m = /^only (.+) may$/.exec(part))) return `只能由 ${m[1]} 执行`;
+  if ((m = /^it wants effort (.+)$/.exec(part))) return `要求思考强度为 ${m[1]}`;
+  if ((m = /^the machine has ([\d.]+) (\w+) free, ([\d.]+) are needed$/.exec(part))) {
+    const unit = { cores: "核", memory: " GB 内存", disk: " GB 磁盘空间", gpu: " 块 GPU", ports: " 个端口" }[m[2]] ?? (" " + m[2]);
+    return `机器还剩 ${m[1]}${unit}，需要 ${m[3]}${unit}`;
+  }
+  return part;
+}
+
+export function sayReason(failure, lang = "en") {
+  const text = typeof failure === "string" ? failure : failure?.say;
+  if (!text || lang !== "zh") return text ?? "";
+  if (ZH_EXACT[text]) return ZH_EXACT[text];
+  const [, main, hinted] = /^(.*?)(; without that it would begin now)?$/s.exec(text);
+  const translated = main.split(", and ").map(clauseZh).join("，");
+  return hinted ? translated + "；没有这个限制，现在就能开始" : translated;
 }

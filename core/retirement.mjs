@@ -5,7 +5,7 @@ const same = (a, b) => a?.board === b.board && a.life === b.life && a.incarnatio
 const invalid = () => Error("The takeover receipt does not match this board's history");
 const parse = value => typeof value === "string" ? JSON.parse(value) : value;
 
-async function returnPolicy(hub) {
+async function returnPolicy(hub, types) {
   const [{ chiefOf, leadOf, participant }, { may }, { check }, { put }] = await Promise.all([
     import("./address.mjs"), import("./rights.mjs"), import("./guard.mjs"), import("./mail.mjs")
   ]);
@@ -69,6 +69,34 @@ async function returnPolicy(hub) {
       const data = parse(fields.data);
       if (data && Object.keys(data).length && screenText(who, JSON.stringify(data), fields.zone) == null) return false;
       return true;
+    },
+    reconcileType(rows) {
+      if (!types || !rows.length || !rows.every(([table]) => table === "type")) return null;
+      let ref = null, quarantined = false, matched = false;
+      for (const [, op, key] of rows) {
+        if (op !== "add" || !key?.board || !key?.id || key.version == null) continue;
+        const k = key.board + "/" + (key.scope ?? "") + ":" + key.id + "@" + key.version;
+        if (types.quarantined?.has(k)) {
+          quarantined = true;
+          ref = "type/" + k;
+        } else if (types.map?.has(k)) {
+          matched = true;
+          const m = types.map.get(k);
+          ref = "type/" + m.board + "/" + m.scope + ":" + m.id + "@" + m.to;
+        }
+      }
+      if (quarantined) return { became: "listed", ref };
+      return matched ? { became: "known", ref } : null;
+    },
+    remap(table, key, fields) {
+      const row = { ...key, ...fields };
+      if (!hub.modules?.type?.remapItem) return row;
+      if (table === "version" && !row.zone) {
+        const a = hub.tables.artifact?.get(row.entry);
+        if (a?.zone) row.zone = a.zone;
+      }
+      const res = hub.modules.type.remapItem(hub, table, row, types);
+      return res.ok ? res.row : null;
     },
     resend(row, { returned }) {
       const who = actor(row.sender);
@@ -242,10 +270,15 @@ export async function recover(hub, link, from) {
   for (const [name, [n, digest]] of Object.entries(cursor))
     if (n !== result.heads[name][0] || digest !== result.heads[name][1]) throw invalid();
   // Never create answer evidence for a partial or mismatched branch.
-  const policy = await returnPolicy(hub);
-  for (const position of staged) {
-    const body = store.value("SELECT body FROM stray WHERE name=? AND n=? AND sum=?", ...position);
-    const entry = JSON.parse(body);
+  const stagedBodies = staged.map(position => store.value("SELECT body FROM stray WHERE name=? AND n=? AND sum=?", ...position));
+  const stagedEntries = stagedBodies.map(body => JSON.parse(body));
+  const types = hub.modules?.type?.reconcile
+    ? await hub.modules.type.reconcile(hub, stagedEntries, { origin: from })
+    : null;
+  const policy = await returnPolicy(hub, types);
+  for (let i = 0; i < staged.length; i++) {
+    const body = stagedBodies[i];
+    const entry = stagedEntries[i];
     if (!entry.rows.some(([table, , key, fields]) => policy.erased(table, key, fields))) {
       for (const digest of ledger.digests(entry)) {
         if (hub.objects?.info(digest)?.kept) continue;

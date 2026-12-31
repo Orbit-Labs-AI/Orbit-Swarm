@@ -8,10 +8,10 @@
   "differs": "Only a completed suite can count.",
   "cases": [
     {
-      "say": "All passing suites hold",
+      "say": "Single passing test holds",
       "facts": {
         "code": 0,
-        "passed": 3,
+        "passed": 1,
         "failed": 0
       },
       "then": {
@@ -20,10 +20,34 @@
       }
     },
     {
+      "say": "Non-zero exit fails despite passing tests",
+      "facts": {
+        "code": 1,
+        "passed": 1,
+        "failed": 0
+      },
+      "then": {
+        "holds": false,
+        "unknown": false
+      }
+    },
+    {
       "say": "Failed case fails",
       "facts": {
         "code": 1,
         "passed": 2,
+        "failed": 1
+      },
+      "then": {
+        "holds": false,
+        "unknown": false
+      }
+    },
+    {
+      "say": "All-failing suite fails rather than unknown",
+      "facts": {
+        "code": 0,
+        "passed": 0,
         "failed": 1
       },
       "then": {

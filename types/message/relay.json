@@ -8,9 +8,9 @@
   "differs": "A question reaches all readers at once. A relay builds one text, in order.",
   "cases": [
     {
-      "say": "More stations left stays open",
+      "say": "At the last station stays open",
       "facts": {
-        "station": 2,
+        "station": 3,
         "stations": 3,
         "replies": [
           {
@@ -50,6 +50,28 @@
           "bob"
         ]
       }
+    },
+    {
+      "say": "Line delivery with addressed stations is accepted",
+      "take": {
+        "anyone": false,
+        "way": "line"
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Allowing unaddressed answers is refused",
+      "take": {
+        "anyone": true
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Broadcast delivery instead of line is refused",
+      "take": {
+        "way": "all"
+      },
+      "then": "refused"
     }
   ],
   "rules": {

@@ -15,7 +15,7 @@ import { LIMITS } from "./limits.js";
 import { ask, changed, forget, present, state, taskAt, taskKnown, use, zoneAt } from "./store.js";
 import { typeName } from "./types.js";
 import { OVER } from "./work.js";
-import { ago, count, dayName, exact, KIND, listing, machineName, ROLE, SESSION, some, TASK, when } from "./words.js";
+import { ago, count, dayName, effortName, exact, KIND, listing, machineName, ROLE, SESSION, some, TASK, when } from "./words.js";
 
 learn({
   "{machine} can't be reached. What stands here is as old as its last word.": "联系不上 {machine}，这里显示的是它最后一次同步时的内容。",
@@ -122,7 +122,7 @@ export const zoneName = (id) => (id ? titled(zoneAt(id), id) : t("Whole swarm"))
 export const asOf = (id) => { const at = zoneAt(id)?.asOf; return at ? h("small", { key: "as of", class: "as-of", tip: t("{machine} can't be reached. What stands here is as old as its last word.", { machine: machineName(zoneAt(id).home) }) }, t("As of {clock}", { clock: when(at) })) : null; };
 /** Somebody of the swarm by his name, with the shape of his model as long as he is there. */
 export const worker = (name) => h("span", { class: "who" }, name ? family(state.sessions.get(name)?.model) : null, h("span", null, name ?? ""));
-export const fill = (share, limit = 70) => share === undefined ? h("span", { class: "fill" }) : h("span", { class: `fill${share >= limit ? " near" : ""}`, tip: t("{share} of its context is used; at the line a fresh session takes over", { share: Math.round(share) + "%" }) }, h("i", { "data-sign": "bar/context", style: `--share: ${Math.min(100, share)}%; --limit: ${limit}%` }), `${Math.round(share)}%`);
+export const fill = (share, limit = 70) => share === undefined ? h("span", { class: "fill" }) : h("span", { class: `fill${share >= limit ? " near" : ""}`, tip: t("{share} of its context is used; at the line a fresh session takes over", { share: Math.round(share) + "%" }) }, h("small", null, t("Context")), h("i", { "data-sign": "bar/context", style: `--share: ${Math.min(100, share)}%; --limit: ${limit}%` }), `${Math.round(share)}%`);
 
 explain({ "bar/context": { draw: () => h("span", { class: "fill" }, h("i", { style: "--share: 40%; --limit: 70%" })), name: "Context", says: "How much a session holds in mind; at the line a fresh one takes over" } });
 
@@ -152,7 +152,7 @@ export function postsOf({ zone, role, posts = [] }) {
 export const sessionRow = (s, { isPlaced = false } = {}) => {
   const posts = postsOf(s), roles = posts.map(({ zone, role }) => t("{role}, {zone}", { role: ROLE[role] ?? role, zone: zoneName(zone) }));
   return h("a", { key: s.name, class: "row session", href: hrefOf("session/" + s.name) }, signOf(s),
-    h("span", { class: "title marked", tip: listing([MODELS[s.model]?.name ?? s.model, s.effort]) }, family(s.model), h("b", null, s.name), ["waiting", "blocked", "lost"].includes(s.state) ? h("em", { class: `mark ${s.state === "waiting" ? "warn" : "bad"}` }, SESSION[s.state]) : null),
+    h("span", { class: "title marked", tip: listing([MODELS[s.model]?.name ?? s.model, effortName(s.effort)]) }, family(s.model), h("b", null, s.name), ["waiting", "blocked", "lost"].includes(s.state) ? h("em", { class: `mark ${s.state === "waiting" ? "warn" : "bad"}` }, SESSION[s.state]) : null),
     h("span", { class: "work" }, s.held ? HELD : titled(taskAt(s.task)) || (["lead", "coord"].includes(s.role) ? ROLE[s.role] : workOf(s))), isPlaced ? h("span", { class: "soft where", tip: roles.join("\n") }, listing([...new Set(posts.map(({ zone }) => zone && zoneName(zone)))])) : null, fill(s.context, s.limit), s.ended ? time(s.ended) : time(s.moved ?? s.since, (at) => ago(at, present())));
 };
 

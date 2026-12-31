@@ -94,7 +94,13 @@ kbd { margin-inline-start: auto; padding: 0 var(--s8); border-radius: var(--s4);
   .rail .scope > span { display: block; min-width: 0; overflow: hidden; animation-name: tail; animation-timeline: scroll(self inline); white-space: nowrap; }
   .scope small { display: block; overflow: hidden; animation-name: tail; animation-timeline: scroll(self inline); font-weight: var(--regular); }
   .scope > .icon { margin-inline-start: auto; color: var(--soft); }
-  .comforts { flex-direction: row; margin: 0; }
+  .comforts { display: contents; }
+  .brand { order: 0; }
+  .rail .scope { order: 1; }
+  .rail .rail-stop { order: 2; }
+  .rail .find.deed { order: 3; }
+  .comforts > .quiet:not(.rail-stop) { order: 4; }
+  .rail .new-request { order: 5; margin-inline-start: var(--s4); }
   .quiet.only { display: none; }
   .places { position: fixed; z-index: 2; inset: auto 0 0; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0; padding: var(--s4) var(--hair) calc(var(--s4) + env(safe-area-inset-bottom)); background: inherit; box-shadow: 0 -1px var(--line); }
   .places .rail-row { min-height: 50px; }

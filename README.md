@@ -77,7 +77,7 @@ swarm repo set harbour --path ~/code/harbour --base main --remote owner/harbour 
 
 ### One place for what needs you
 
-A question tells you what you get and what it costs you, which answer the agents recommend, and what happens if you don't answer. Whatever doesn't depend on it goes on meanwhile. You can hand it back with a question of your own, put it off, or pass it to somebody else. One command, or one button on every page, stops an agent, a part of the project or everything, and lets it go on later.
+A question tells you what you get and what it costs you, which answer the agents recommend, and what happens if you don't answer. Whatever doesn't depend on it goes on meanwhile. You can hand it back with a question of your own, put it off, or pass it to somebody else. One command (`swarm halt`), or the stop button on every page, stops an agent, a part of the project or everything, and lets it go on later (`swarm halt --off`).
 
 <p align="center">
   <picture>

@@ -34,7 +34,7 @@ export async function vacuumIntoChild(sourceDb, destDb, { timeoutMs = 120000 } =
   const script = `
     import os from "node:os";
     import { DatabaseSync } from "node:sqlite";
-    os.setPriority(os.constants.priority.PRIORITY_LOW);
+    try { if (os.getPriority() < os.constants.priority.PRIORITY_LOW) os.setPriority(os.constants.priority.PRIORITY_LOW); } catch {}
     using db = new DatabaseSync(process.argv[1], { readOnly: true, timeout: 10000 });
     db.prepare("VACUUM INTO ?").run(process.argv[2]);`;
   await promisify(execFile)(process.execPath, ["--input-type=module", "-e", script, sourceDb, destDb], {

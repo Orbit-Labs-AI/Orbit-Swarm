@@ -27,7 +27,7 @@ The five rights are `see`, `say`, `work`, `lead` and `admin`, each including the
 
 ## A member's computer
 
-A member runs the same program (using a separate `SWARM_ROOT` if he also keeps a personal board on the same computer). His computer keeps his key, the conversations of his agents and their checkouts, and no copy of the board; when he leaves or is cut off, `swarm down` followed by `swarm server leave` unlinks the board cleanly while preserving local agent settings. A task that he takes is done there and paid from his account; the server never holds his keys. He can lend an agent, an account or the machine to others within a limit, and sees who used what. `--yes` says that he has read the terms of his provider, because many of them forbid sharing an account:
+A member runs the same program (using a separate `SWARM_ROOT` if he also keeps a personal board on the same computer). His computer keeps his key, the conversations of his agents and their checkouts, and no copy of the board; when he leaves or is cut off, `swarm down` followed by `swarm server leave` unlinks the board cleanly while preserving local agent settings. A task that he takes is done there and paid from his account; he can cap his own daily spend with `swarm member budget '$20'` alongside any board-wide `dayBudget`, and the server never holds his keys. He can lend an agent, an account or the machine to others within a limit, and sees who used what. `--yes` says that he has read the terms of his provider, because many of them forbid sharing an account:
 
 ```sh
 swarm share add mini/codex @harbour/* --most '$5' --hours 09:00-18:00 --yes

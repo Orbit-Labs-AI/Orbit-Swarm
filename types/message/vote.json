@@ -9,18 +9,140 @@
   "cases": [
     {
       "say": "A tie at the required count stays open",
-      "facts": { "need": 2, "readers": 3, "replies": [{ "choice": "a" }, { "choice": "b" }] },
-      "then": { "closes": false }
+      "facts": {
+        "need": 2,
+        "readers": 3,
+        "replies": [
+          {
+            "choice": "a"
+          },
+          {
+            "choice": "b"
+          }
+        ]
+      },
+      "then": {
+        "closes": false,
+        "result.valid": false
+      }
     },
     {
       "say": "A tie closes when everyone has voted",
-      "facts": { "need": 2, "readers": 2, "replies": [{ "choice": "a" }, { "choice": "b" }] },
-      "then": { "closes": true }
+      "facts": {
+        "need": 2,
+        "readers": 2,
+        "replies": [
+          {
+            "choice": "a"
+          },
+          {
+            "choice": "b"
+          }
+        ]
+      },
+      "then": {
+        "closes": true,
+        "result.valid": false,
+        "result.choice": null
+      }
     },
     {
       "say": "A lead bigger than the remaining vote cannot change",
-      "facts": { "need": 3, "readers": 3, "replies": [{ "choice": "a" }, { "choice": "a" }] },
-      "then": { "closes": true }
+      "facts": {
+        "need": 3,
+        "readers": 3,
+        "replies": [
+          {
+            "choice": "a"
+          },
+          {
+            "choice": "a"
+          }
+        ]
+      },
+      "then": {
+        "closes": true,
+        "result.valid": true,
+        "result.choice": "a",
+        "result.votes": {
+          "a": 2
+        }
+      }
+    },
+    {
+      "say": "Two options with addressed voters are accepted",
+      "set": {
+        "options": [
+          "a",
+          "b"
+        ],
+        "need": 2
+      },
+      "take": {
+        "anyone": false
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Nine options at maximum are accepted",
+      "set": {
+        "options": [
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "6",
+          "7",
+          "8",
+          "9"
+        ],
+        "need": 2
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Missing options is refused",
+      "set": {
+        "need": 1
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Fewer than two options is refused",
+      "set": {
+        "options": [
+          "a"
+        ],
+        "need": 1
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Ten options above maximum is refused",
+      "set": {
+        "options": [
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "6",
+          "7",
+          "8",
+          "9",
+          "10"
+        ],
+        "need": 1
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Allowing unaddressed voters is refused",
+      "take": {
+        "anyone": true
+      },
+      "then": "refused"
     }
   ],
   "fields": {

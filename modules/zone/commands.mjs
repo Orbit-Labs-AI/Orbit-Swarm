@@ -41,7 +41,9 @@ function vaultFields(hub, { types, quota, old }) {
 
 function admission(vault) {
   return {
-    right: "see", place: parentPlace, waits: true,
+    right: vault ? "lead" : "work",
+    rightFor: args => vault || parentPlace(args) === "*" ? "lead" : "work",
+    place: parentPlace, waits: true,
     at: (hub, args) => args.home ?? home(hub, args),
     async run(hub, args, caller) {
       const { id, title, zh, goal, isolated, keep, most, joins, home: target } = args;

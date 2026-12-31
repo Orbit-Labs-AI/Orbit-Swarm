@@ -24,8 +24,8 @@ export function mergedDigested(hub, person) {
 
 export function awayBounds(hub, person) {
   const row = hub.store.get("SELECT last_look, page_active_at, away_from FROM bell_state WHERE person=?", person);
-  const last = Math.max(row?.last_look ?? 0, row?.page_active_at ?? 0), to = hub.now();
   const digested = mergedDigested(hub, person)?.to ?? null;
+  const last = Math.max(row?.last_look ?? 0, row?.page_active_at ?? 0, digested ?? 0), to = hub.now();
   const pending = row?.away_from != null && (digested == null || digested < row.away_from + 2 * HOUR) ? row.away_from : null;
   if (!pending && (hub.live.pageStreams?.get(person) > 0 || !last || to - last < 2 * HOUR)) return null;
   const from = Math.max(digested ?? 0, pending ?? last);
@@ -111,8 +111,10 @@ export function ackAwaySeen(hub, watermark, caller) {
     hub.store.run(`INSERT INTO bell(person,end,hub,digested,at) VALUES (?,?,?,?,?)
       ON CONFLICT(person,end) DO UPDATE SET digested=excluded.digested`,
     person, end, localHubId(hub), JSON.stringify(digested), hub.now());
-    hub.store.run("UPDATE bell_state SET away_from=NULL WHERE person=? AND away_from IS NOT NULL AND ? >= away_from + ?",
-      person, digested.to, 2 * HOUR);
+    hub.store.run(`INSERT INTO bell_state(person,last_look,away_from) VALUES (?,?,NULL)
+      ON CONFLICT(person) DO UPDATE SET last_look=max(coalesce(last_look,0),excluded.last_look),
+        away_from=CASE WHEN away_from IS NOT NULL AND excluded.last_look >= away_from + ? THEN NULL ELSE away_from END`,
+    person, digested.to, 2 * HOUR);
     hub.emit("away.seen", { by: person, ref: "person/" + person, data: { person, to: digested.to, seq: digested.seq } });
     return { ok: true, person, end, watermark, digested };
   });

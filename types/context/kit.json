@@ -1,8 +1,66 @@
 {
-  "board": "context", "id": "kit", "base": "file", "format": 1, "title": "Kit", "zh": "配置件",
+  "board": "context",
+  "id": "kit",
+  "base": "file",
+  "format": 1,
+  "title": "Kit",
+  "zh": "配置件",
   "about": "Part of what each agent receives.",
   "differs": "A base for specific kit types.",
   "abstract": true,
-  "fields": {"when":{"type":"text"},"off":{"type":"flag"},"fixed":{"type":"flag"},"name":{"type":"text","max":64}},
-  "rules": {"change":"work","lasts":true,"review":true}
+  "fields": {
+    "when": {
+      "type": "text"
+    },
+    "off": {
+      "type": "flag"
+    },
+    "fixed": {
+      "type": "flag"
+    },
+    "name": {
+      "type": "text",
+      "max": 64
+    }
+  },
+  "rules": {
+    "change": "work",
+    "lasts": true,
+    "review": true
+  },
+  "cases": [
+    {
+      "say": "64-character name with flags and review on is accepted",
+      "set": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "off": false,
+        "fixed": true
+      },
+      "take": {
+        "review": true
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "65-character name exceeds maximum",
+      "set": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Invalid off flag is refused",
+      "set": {
+        "off": "maybe"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Disabling review is refused",
+      "take": {
+        "review": false
+      },
+      "then": "refused"
+    }
+  ]
 }

@@ -92,7 +92,7 @@ export const trouble = {
     }
   } },
   skill: "swarm-trouble", digests: ["trouble.patch"],
-  needs: ["log", "human", "task", "message", "zone", "post", "type", "session", "dispatch", "allowance", "member", "usage"],
+  needs: ["log", "human", "task", "message", "zone", "post", "type", "session", "dispatch", "allowance", "member", "usage", "resource"],
   handles: { trouble: (window, id) => window.tables.trouble.get(Number(id)) },
   events: Object.fromEntries(["reported", "opened", "open", "retrying", "behind", "quiet", "human", "helped", "watched", "left", "solved"]
     .map(name => ["trouble." + name, { keep: "year" }])),

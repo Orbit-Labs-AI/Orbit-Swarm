@@ -26,13 +26,25 @@ export function play(type, outputs = new Map(), options = {}) {
     if (!object(example) || typeof example.say !== "string" || !example.say.trim()) refuse(type.id + " needs a named case");
     const where = type.id + ": in the case " + JSON.stringify(example.say) + " ";
     if (example.facts !== undefined && !object(example.facts)) refuse(where + "expected facts");
+    const hasTake = own(example, "take");
+    if (hasTake) {
+      if (!object(example.take) || !Object.keys(example.take).length) refuse(where + "expected rule values");
+      for (const key of Object.keys(example.take)) if (!own(type.rules, key)) refuse(where + "there is no rule " + key);
+    }
+    if ((example.then === "accepted" || example.then === "refused") && !own(example, "set") && !hasTake)
+      refuse(where + "expected set or take");
+    if (example.then === "accepted" && (own(example, "facts") || own(example, "output")))
+      refuse(where + "accepted checks set or take only");
     let data;
-    try { data = facts(type, example, options); }
-    catch (err) {
+    try {
+      data = facts(type, example, options);
+      if (hasTake) for (const [key, value] of Object.entries(example.take)) type.take(key, value, 0);
+    } catch (err) {
       if (example.then === "refused" && err.code === "content") continue;
       refuse(where + err.message);
     }
     if (example.then === "refused") refuse(where + "expected a refusal");
+    if (example.then === "accepted") continue;
     if (!object(example.then) || !Object.keys(example.then).length) refuse(where + "expected a result");
     if (own(example,"output") && !outputs.has(index)) refuse(where + "needs a checked output");
     const f = { now: 0, ...data, ...example.facts, ...outputs.get(index) };

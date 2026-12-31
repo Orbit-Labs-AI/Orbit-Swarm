@@ -1,6 +1,6 @@
 const GAP = "\u0001", FUNCTION = "at|on|in|onto|into|from|via|to|by|with|of|for|and|or|see|per|under|after|since|until|the|a|its|exact|clean|commits?|sha|revision|head|branch|against|through|than|both|now";
 const COMMAND = /^(?:(?:npm|pnpm|yarn|bun|node|npx|git|rex|swarm|bash|zsh|python3?|curl|rg|grep|cd|tsx|tsc|ssh)\s+|(?:\S+\/)?(?:gate|board|land)\s+--|\$ )/;
-const FILE = /(?:[\w.@-]+[\\/])*([\w.-]+?)\.(?:(?:test|spec|check|app)\.)*(?:[cm]?[jt]sx?|css|html?|mdx?|jsonl?|txt|log|pdf|svg|png|jpe?g|webp|ya?ml|rs|sh|py|db|go|csv|toml)\b(?::\d+(?:[-,:]\d+)*)?/gi;
+const FILE = /(?:[\w.@-]+[\\/])*([\w.-]+?)(?:\.(test|spec)\b|\.(?:check|app)\b)*\.(?:[cm]?[jt]sx?|css|html?|mdx?|jsonl?|txt|log|pdf|svg|png|jpe?g|webp|ya?ml|rs|sh|py|db|go|csv|toml)\b(?::\d+(?:[-,:]\d+)*)?/gi;
 const wordsOf = name => name.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[-_.]+/g, " ").toLowerCase().trim();
 const gone = () => GAP;
 
@@ -20,10 +20,10 @@ const strip = text => text
   .replace(/\bat \d{9,40}(?=\s*$|[.:)])/gi, gone)
   .replace(/(?:^|(?<=\s|\())(?:[~.]?\/|[A-Z]:\\|\$\{?\w+\}?\/)(?=[\w.<>-])/gm, "")
   .replace(/^(?:[\w.-]+\/)+[\w.-]+\.[a-z]+:\d+(?::\d+)?[ \t]+/gm, "")
-  .replace(FILE, (_, name) => wordsOf(name) || GAP)
+  .replace(FILE, (_, name, kind) => wordsOf(kind ? name + " " + kind : name) || GAP)
   .replace(/\b((?:is|are|was|were)\s+)?(?:(on|in|into|onto|from|at|of|branch|checkout|checked out)\s*[:=]?\s+)?((?:[\w.@-]+\/)+)([\w.-]*\w)/g, (all, verb = "", before, folders, name) =>
     /^(?:\d+\/\d+|(?:and|or|yes|no)\/\w+|(?:\w{1,3}\/)+\w{1,3})$/.test(folders + name) ? all : before && !verb ? GAP : verb + (before ? before + " " : "") + wordsOf(name))
-  .replace(/\b[\w$]*[a-z][A-Z][a-z]\w*(?:\([^()\n]*\))?|\b[\w$.]*[\w$]\([^()\n]*\)/g, all => /^(?:OpenAI|GitHub|DeepSeek|MiniMax|TeamHub|JavaScript|TypeScript|macOS|iPhone|iPad|YouTube|WebKit|LaTeX|PowerPoint)$/.test(all) ? all : GAP)
+  .replace(/\b[a-z$][a-z0-9$]*[A-Z][a-z]\w*(?:\([^()\n]*\))?|\b[\w$.]*[\w$]\([^()\n]*\)/g, all => /^(?:macOS|iPhone|iPad)$/.test(all) ? all : GAP)
   .replace(/:?\s*\b(?:swarm (?:task|thread|session|message)|git (?:add|commit|checkout|merge|switch)|npm (?:run|test))\b[^\n]*/gi, "")
   .replace(/\b(?:task|session|hub|repo|run|limit|machine|zone)\.[a-z]+\b/g, gone)
   .replace(/(?<!\w)#\d+(?:\/#?\d+)*\b|\bA\d+\b/g, gone)
@@ -126,7 +126,7 @@ export const cutAt = (text, room) => { const at = cutOf(text, room); return [tex
 const trimmed = text => { let now = text.trim().replace(/(?<=[.!?。！？])\s+[^.!?。！？]{0,40}…$/, "").replace(/\s*…$/, ""), before; do { before = now; now = now.replace(/[\s,;:(]+[\w-]+$/, all => SMALL.test(all.replace(/^[\s,;:(]+/, "")) ? "" : all); } while (now !== before); return now; };
 /** The point of a text in a line or two, without the names it is addressed to, and what is left of it. */
 export function gist(text, { room, find } = {}) {
-  const all = plain(String(text ?? "").replace(/^\s*(?:@[\w-]+[,:]?\s+)+/, ""), find), words = all.slice(beginOf(all)).trim().replace(/^[a-z]+(?=[\s,:])/, first => first[0].toUpperCase() + first.slice(1)), at = cutOf(words, room);
+  const all = plain(String(text ?? "").replace(/^\s*(?:@(?:(?:zone|task|item):)?[\w.*:-]+(?:\/[\w.*-]+)?[,:，：]?\s+)+/, ""), find), words = all.slice(beginOf(all)).trim().replace(/^[a-z]+(?=[\s,:])/, first => first[0].toUpperCase() + first.slice(1)), at = cutOf(words, room);
   const lead = trimmed(words.slice(0, at)), isCut = !/[.!?。！？”")]$/.test(lead) && (at < words.length || /…$/.test(words));
   return [lead + (isCut ? "…" : ""), words.slice(at).replace(/^[;:,；：，]\s*/, "").trim()];
 }

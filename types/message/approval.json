@@ -18,7 +18,8 @@
         ]
       },
       "then": {
-        "closes": false
+        "closes": false,
+        "result.yes": false
       }
     },
     {
@@ -56,6 +57,30 @@
         "closes": true,
         "result.yes": false
       }
+    },
+    {
+      "say": "Valid subject ref with restricted voters is accepted",
+      "set": {
+        "subject": "T12"
+      },
+      "take": {
+        "anyone": false
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Invalid subject ref is refused",
+      "set": {
+        "subject": "not-a-ref"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Opening approval to unaddressed voters is refused",
+      "take": {
+        "anyone": true
+      },
+      "then": "refused"
     }
   ],
   "fields": {

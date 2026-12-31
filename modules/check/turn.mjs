@@ -89,7 +89,7 @@ export function run(hub, args, caller, verified) {
       const subject = preview ? preview.stamp === stamp(t) && preview.subject : t.state !== "doing" && t.spec?.subject;
       if (!subject || !t.spec.sheet || t.private && t.person !== caller.person) fail("state", "No submitted subject");
       ids.push(hub.modules.check.startProof(hub, { subject, sheet: t.spec.sheet, zone: t.zone, person: caller.person,
-        by: caller.name, epoch: t.epoch, round: t.round, kind: "look", about: "task/T" + t.number, trigger }));
+        by: t.owner ?? caller.name, epoch: t.epoch, round: t.round, kind: "look", about: "task/T" + t.number, trigger }));
     }
   }
   return { ids };
@@ -283,19 +283,39 @@ export const actions = {
 const checkRow = c => ["C" + c.id, c.name, c.state, c.turn, c.zone];
 const proofRow = p => ["P" + p.id, p.state, p.about ?? p.zone, "round " + p.round];
 
-const missing = {
-  harness: ["No verifier is available. Run swarm harness check, enable a model and repeat swarm check run with --again.",
-    "没有可用的验证者。请运行 swarm harness check，启用模型后加上 --again 重新运行 swarm check run。"],
-  family: ["This trial needs another model family. Enable one and repeat swarm check try.",
-    "这次试验需要另一个模型家族。请启用后重新运行 swarm check try。"],
-  policy: ["No verifier fits the model rules and budget. Check the preferences and spending limits, then retry with --again.",
-    "没有验证者同时符合模型规则和预算。请检查偏好和支出上限，再加上 --again 重试。"]
-};
+function proofTarget(p) {
+  if (p.about?.startsWith("task/")) return p.about.slice(5);
+  if (p.about?.startsWith("file/")) return p.about.slice(5);
+  if (p.about?.startsWith("check/")) return p.about.slice(6);
+  return "P" + p.id;
+}
+
+function missingLine(kind, p, lang) {
+  const target = proofTarget(p), zh = lang === "zh";
+  if (kind === "harness") return zh
+    ? `没有可用的验证者。请运行 swarm harness check，启用模型（或用 swarm enter --role verify 接入测试者），再运行：swarm check run ${target} --again`
+    : `No verifier is available. Run swarm harness check, enable a model (or enter a tester with swarm enter --role verify) and repeat: swarm check run ${target} --again`;
+  if (kind === "family") return zh
+    ? `这次试验需要另一个模型家族。请启用后再运行：swarm check try ${target}`
+    : `This trial needs another model family. Enable one and repeat: swarm check try ${target}`;
+  if (kind === "policy") return zh
+    ? `没有验证者同时符合模型规则和预算。请检查偏好和支出上限，再运行：swarm check run ${target} --again`
+    : `No verifier fits the model rules and budget. Check the preferences and spending limits, then repeat: swarm check run ${target} --again`;
+  return null;
+}
 
 function describe(p, lang) {
-  const lines = [proofRow(p).join("  ") + (p.old ? "  superseded" : "")];
-  if (p.state === "undecided" && Object.hasOwn(missing, p.facts?.missingJudge))
-    lines.push(missing[p.facts.missingJudge][lang === "zh" ? 1 : 0]);
+  const zh = lang === "zh", lines = [proofRow(p).join("  ") + (p.old ? "  superseded" : "")];
+  if (p.state === "undecided" && p.facts?.missingJudge) {
+    const line = missingLine(p.facts.missingJudge, p, lang);
+    if (line) lines.push(line);
+  } else if (p.state === "asking" && !p.asked?.some(a => !a.void && a.names?.some(n => !a.done?.includes(n)))) {
+    const target = proofTarget(p);
+    const take = p.about?.startsWith("task/") ? (zh ? `并执行 swarm task take ${target}` : ` and run swarm task take ${target}`) : "";
+    lines.push(zh
+      ? `正在等待验证者。请运行 swarm connect 启用模型，或运行 swarm enter --role verify --zone ${p.zone} 接入测试者${take}。`
+      : `Waiting for a verifier. Run swarm connect to enable a model, or enter a tester with swarm enter --role verify --zone ${p.zone}${take}.`);
+  }
   for (const c of leaves(p.sheet)) {
     const votes = p.verdicts.filter(v => v.name === c.name);
     lines.push(c.name + ": " + (c.text ?? c.command));

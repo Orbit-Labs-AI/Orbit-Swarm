@@ -38,5 +38,38 @@
         "why": "自动恢复未能解决，工作正在等待处理。"
       }
     }
-  }
+  },
+  "cases": [
+    {
+      "say": "Repair notice with issue id and device proof is accepted",
+      "set": {
+        "id": "TR1"
+      },
+      "take": {
+        "proof": "device",
+        "agent": false,
+        "silence": "wait"
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Missing required id is refused",
+      "set": {},
+      "then": "refused"
+    },
+    {
+      "say": "Terminal proof below device is refused",
+      "take": {
+        "proof": "terminal"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Allowing agents to raise repair notice is refused",
+      "take": {
+        "agent": true
+      },
+      "then": "refused"
+    }
+  ]
 }

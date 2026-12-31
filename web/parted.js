@@ -18,9 +18,9 @@ learn({ Zones: "分区", Kind: "类型", "All zones": "全部分区", "Task clus
 /** How many of one kind of thing there are by machine, zone and kind, of those in a STATE when one is given. While the next numbers are on their way the last ones stay. */
 const last = new Map();
 export function amounts(of, state, more) {
-  const query = { of, state, period: slice().period, ...more }, { data } = use("amounts " + JSON.stringify(query), "pyramid", query, { every: 5000 });
-  if (data) last.set(of, data.map((r) => ({ ...r, machine: r.machine || "here" })));
-  return last.get(of) ?? [];
+  const query = { of, state, period: slice().period, ...more }, cache = JSON.stringify({ of, state, ...more }), { data } = use("amounts " + JSON.stringify(query), "pyramid", query, { every: 5000 });
+  if (data) last.set(cache, data.map((r) => ({ ...r, machine: r.machine || "here" })));
+  return last.get(cache) ?? [];
 }
 /** Those of ROWS that the page is cut down to. */
 export function within(rows) {
@@ -38,7 +38,7 @@ function concept(of, name, says, n) {
   const isZone = of === "zone", isTag = of === "tag", lit = i => isZone ? i > 2 && i < 6 : (isTag ? TAGGED : CLUSTER).includes(i), way = CLUSTER.map(i => STARS[i]).map(([x, y], i, all) => i ? `C${(all[i - 1][0] + x) / 2} ${all[i - 1][1]} ${(all[i - 1][0] + x) / 2} ${y} ${x} ${y}` : `M${x} ${y}`).join("");
   return h("header", { class: "concept", key: "concept", role: "presentation" }, h("svg", { viewBox: "0 0 310 76", "aria-hidden": "true" },
     [0, 106, 212].map((x, i) => h("rect", { x, width: 98, height: 76, rx: 8, class: isZone && i === 1 ? "lit" : null })), isTag ? null : h("path", { d: way, class: isZone ? null : "lit" }), STARS.map(([cx, cy], i) => h("circle", { cx, cy, r: lit(i) ? 6 : 4.5, class: lit(i) ? "lit" : null }))),
-  h("p", null, h("b", null, t(name)), n > 0 && h("small", null, t("{n} in all", { n: count(n) }))), h("p", { class: "soft" }, t(says)));
+  h("p", null, h("b", null, t(name)), n > 0 && [" ", h("small", null, t("{n} in all", { n: count(n) }))]), h("p", { class: "soft" }, t(says)));
 }
 const ZONE = "A team of agents and the area it is responsible for. Every task belongs to exactly one zone.", CLUSTERS = "Tasks that serve the same purpose, also across zones: all that came from one request, or the parts of one module.";
 const WAYS = { request: { name: "Requests", says: "all tasks that came from one request" }, module: { name: "Modules", says: "a large piece of work with its parts, its own goal and its own proof" }, kind: { name: "By kind of work", says: "the same kind of work wherever it is done" } };

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { isIP } from "node:net";
+import { BlockList, isIP } from "node:net";
 import path from "node:path";
 import { entrance } from "../../core/entrance.mjs";
 import { identity, lineAddress } from "../../core/link.mjs";
@@ -11,6 +11,33 @@ import { missing } from "../../core/transfer.mjs";
 import { acceptMember } from "./line.mjs";
 
 const timer = "public entrance";
+const proxyNet = new BlockList();
+for (const cidr of [
+  "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
+  "172.16.0.0/12", "192.168.0.0/16", "::1/128", "fc00::/7", "fe80::/10"
+]) {
+  const [address, prefix] = cidr.split("/");
+  proxyNet.addSubnet(address, +prefix, isIP(address) === 6 ? "ipv6" : "ipv4");
+}
+function isProxyHop(ip) {
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip)?.[1];
+  const addr = mapped ?? ip;
+  const family = isIP(addr);
+  return family ? proxyNet.check(addr, family === 6 ? "ipv6" : "ipv4") : false;
+}
+export function visitorIp(value, header) {
+  const raw = Array.isArray(value) ? value.join(",") : value;
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (header !== "x-forwarded-for") return isIP(trimmed) ? trimmed : undefined;
+  const ips = trimmed.split(",").map(s => s.trim()).filter(s => isIP(s));
+  if (!ips.length) return undefined;
+  for (let i = ips.length - 1; i >= 0; i--) {
+    if (!isProxyHop(ips[i])) return ips[i];
+  }
+  return ips[0];
+}
 const pending = hub => isAccessReviewPending(hub.store.file === ":memory:" ? STATE : path.dirname(hub.store.file));
 
 function policy(hub, args) {
@@ -73,9 +100,12 @@ async function open(hub, row, caller, reusePort) {
       delete hub.live.closePublic;
       if (!hub.closing) hub.at(timer);
     }
+    await web?.shut();
+    if (hub.live.memberLines?.size) {
+      for (const line of [...hub.live.memberLines.values()]) line.socket?.destroy();
+    }
     service?.closeAllConnections();
     if (service?.listening) await new Promise(resolve => service.close(resolve));
-    await web?.shut();
   }
   try {
     const { pageServer, Program } = await import("../../core/http.mjs");
@@ -87,8 +117,8 @@ async function open(hub, row, caller, reusePort) {
       (req, res) => {
         if (!enabled()) return missing(res);
         if (header && ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress)) {
-          const value = req.headers[header];
-          if (typeof value === "string" && isIP(value)) req.visitor = value;
+          const ip = visitorIp(req.headers[header], header);
+          if (ip) req.visitor = ip;
         }
         if (req.url === "/healthz" && req.method === "GET")
           return res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end('{"ok":true}');

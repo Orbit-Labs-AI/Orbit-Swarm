@@ -425,3 +425,59 @@ test("Obs1 brief personalization, swarm me, synchronous task.take checkout, task
   assert.throws(() => accessRead(hub, "task", { id: "T999" }, ka), err => err.status === 404 && err.next?.[0] === "swarm task list");
   assert.throws(() => accessRead(hub, "thread", { n: "999" }, ka), err => err.status === 404 && err.next?.[0] === "swarm inbox");
 });
+
+test("unassignedReview audit does not log mended=1 or false audit.repeated when no verifier is available, and mends once when one is", async t => {
+  const hub = kernel(t);
+  hub.setTo("dispatch", true);
+  await hub.do("zone.open", { words: ["core"] });
+  const task = await hub.do("task.add", { words: ["Verify me"], options: { zone: "core" } });
+  hub.tables.task.set(task.id, { state: "verify", proof: "agent", verifier: null, why: null, lacks: null });
+
+  // No verifier offers available -> must return false, log zero mended rows, emit zero audit.repeated
+  hub.modules.trouble.audit(hub);
+  hub.modules.trouble.audit(hub);
+  assert.equal(hub.tables.task.get(task.id).verifier, null);
+  assert.equal(hub.store.value("SELECT count(*) FROM audit_history WHERE name='dispatch/unassignedReview'"), 0);
+  assert.equal(hub.events.count("kind='audit.repeated'"), 0);
+
+  // Once verifier offers exist, audit assigns a verifier synchronously and records one mend with no repeat
+  await testOffers(hub);
+  hub.modules.trouble.audit(hub);
+  assert.ok(hub.tables.task.get(task.id).verifier, "audit must assign a verifier when capacity exists");
+  assert.equal(hub.store.value("SELECT count(*) FROM audit_history WHERE name='dispatch/unassignedReview'"), 1);
+  hub.modules.trouble.audit(hub);
+  assert.equal(hub.events.count("kind='audit.repeated'"), 0);
+});
+
+test("07 E8 (#36794) syncBlockNotices and clearExplain only mutate notices owned by the local hub", async t => {
+  const { syncBlockNotices, clearExplain } = await import("../modules/dispatch/plan.mjs");
+  const hub = kernel(t);
+  hub.tables.zone.add({ id: "beta", title: "Beta", opened: 1, state: "open" });
+  const task = addTask(hub, { id: "beta-1", title: "Remote pair work", state: "ready", zone: "beta" }, "user");
+  // Simulate a replicated notice owned by another hub ('main') while this hub's localHubId is 'here'.
+  const remoteId = hub.tables.notice.add({
+    v: 1, data: {}, rev: 1, type: "news", form: "read", state: "open", hub: "main", zone: "alpha",
+    to: ["user"], person: "user", by: "hub", source: "dispatch:signin:user", cause: "dispatch:signin:user",
+    about: ["task/alpha-1", "task/" + task.id], count: 1, title: "Remote signin", why: "Remote",
+    at: hub.now(), changed: hub.now(), answers: [], trail: [], body: {}
+  });
+  const remoteBefore = { ...hub.tables.notice.get(remoteId) };
+
+  // syncBlockNotices raises a local notice for 'here' without mutating 'main''s replicated row.
+  syncBlockNotices(hub, [{ task, failure: { lasting: true, for: "signin", person: "user", say: "No agent program is signed in. Run swarm connect." } }]);
+  assert.deepEqual(hub.tables.notice.get(remoteId).about, remoteBefore.about);
+  assert.equal(hub.tables.notice.get(remoteId).title, remoteBefore.title);
+  const localNotice = hub.tables.notice.first("WHERE hub = 'here' AND cause = 'dispatch:signin:user' AND state = 'open'");
+  assert.ok(localNotice);
+  assert.notEqual(localNotice.id, remoteId);
+
+  // clearExplain settles the local notice without touching 'main''s replicated row.
+  clearExplain(hub, task.id, "task closed");
+  assert.equal(hub.tables.notice.get(localNotice.id).state, "gone");
+  assert.equal(hub.tables.notice.get(remoteId).state, "open");
+  assert.deepEqual(hub.tables.notice.get(remoteId).about, remoteBefore.about);
+
+  // Scoped syncBlockNotices with empty entries also never settles 'main''s replicated row.
+  syncBlockNotices(hub, [], { scoped: true });
+  assert.equal(hub.tables.notice.get(remoteId).state, "open");
+});

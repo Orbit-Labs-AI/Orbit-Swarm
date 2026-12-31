@@ -135,9 +135,9 @@ summary::-webkit-details-marker { display: none; }
 /* A line that is longer than its room fades at the side where it goes on, and never by more than what is hidden there. */
 @property --before { syntax: "<length>"; inherits: false; initial-value: 0px; }
 @property --after { syntax: "<length>"; inherits: false; initial-value: 0px; }
-:is(.views-list, .cells, .tabs, .acts) { scroll-padding-inline: 44px; } /* what the keyboard comes to stands clear of the fade */
+:is(.views-list, .cells, .tabs, .acts, .kinds) { scroll-padding-inline: 44px; } /* what the keyboard comes to stands clear of the fade */
 @supports (animation-timeline: scroll()) {
-  :is(.views-list, .cells, .tabs, .acts, .sc-table .scroll) { mask-image: linear-gradient(90deg, transparent, #000 var(--before) calc(100% - var(--after)), transparent); animation: goes-before linear both, goes-after linear both; animation-timeline: scroll(self inline); animation-range: 0px 44px, calc(100% - 44px) 100%; }
+  :is(.views-list, .cells, .tabs, .acts, .kinds, .sc-table .scroll) { mask-image: linear-gradient(90deg, transparent, #000 var(--before) calc(100% - var(--after)), transparent); animation: goes-before linear both, goes-after linear both; animation-timeline: scroll(self inline); animation-range: 0px 44px, calc(100% - 44px) 100%; }
   @keyframes goes-before { to { --before: 44px; } }
   @keyframes goes-after { from { --after: 44px; } }
 }
@@ -243,8 +243,8 @@ a.row:hover { background: var(--tint); box-shadow: calc(-1 * var(--bleed)) 0 var
 .row.task :is(.where, .who), .row.file .where { font-size: var(--text); } /* what is said about it is read as well as its name */
 .row.task { grid-template-columns: var(--sign) minmax(0, 1fr) 170px 190px var(--when); }
 .row.task:not(:has(.where)) { grid-template-columns: var(--sign) minmax(0, 1fr) 190px var(--when); }
-.row.session { grid-template-columns: var(--sign) 210px minmax(0, 1fr) 190px 92px var(--when); }
-.row.session:not(:has(.where)) { grid-template-columns: var(--sign) 210px minmax(0, 1fr) 92px var(--when); }
+.row.session { grid-template-columns: var(--sign) 210px minmax(0, 1fr) 170px 148px var(--when); }
+.row.session:not(:has(.where)) { grid-template-columns: var(--sign) 210px minmax(0, 1fr) 148px var(--when); }
 .row.session b { margin-inline-start: var(--s8); font-weight: var(--medium); }
 .work { min-width: 0; overflow: hidden; color: var(--soft); white-space: nowrap; animation-name: tail; animation-timeline: scroll(self inline); }
 .row.file { grid-template-columns: 76px minmax(0, 1.1fr) minmax(0, 1fr) var(--when); }
@@ -398,14 +398,14 @@ blockquote { padding-inline-start: var(--s16); color: var(--soft); white-space: 
   main { --edge: 28px; --gutter: 24px; }
   .row.task { grid-template-columns: var(--sign) minmax(0, 1fr) 190px var(--when); }
   .row.task .where { display: none; }
-  .row.session, .row.session:not(:has(.where)) { grid-template-columns: var(--sign) 200px minmax(0, 1fr) 92px var(--when); }
+  .row.session, .row.session:not(:has(.where)) { grid-template-columns: var(--sign) 200px minmax(0, 1fr) 144px var(--when); }
   .row.session .where { display: none; }
 }
 @container pane (max-width: 759px) {
   main { --edge: 20px; --bleed: 20px; padding-bottom: var(--s32); }
   .headline { grid-template-columns: auto minmax(0, 1fr); }
-  .headline > .away, .headline.long > :is(p, .compose-line) { grid-area: 2 / 1 / auto / -1; }
-  .headline > p { overflow-x: auto; scrollbar-width: none; }
+  .headline > :is(.away, p), .headline.long > .compose-line { grid-area: 2 / 1 / auto / -1; }
+  .headline > p { flex-wrap: wrap; white-space: normal; overflow: visible; animation: none; }
   .headline > p > :has(button) { order: -1; } /* what one can do something about */
   .views { gap: 0 var(--s8); }
   .views-list { gap: var(--s16); }
@@ -415,7 +415,7 @@ blockquote { padding-inline-start: var(--s16); color: var(--soft); white-space: 
   .row.event { grid-template-columns: 44px var(--sign) minmax(0, 1fr); gap: 0 var(--s12); }
   .row.event time { white-space: normal; }
   .row:not(.message, .small) :is(.where, .state, .size, .mind, .kind:not(.first)) { display: none; }
-  .row.session .fill { display: none; }
+  .row.session .fill { grid-area: 3 / 2 / auto / -1; }
   .row.task .who { display: flex; grid-area: 2 / 2 / auto / -1; }
   .row.session .work { grid-area: 2 / 2 / auto / -1; white-space: normal; }
   .row .title.marked { display: block; overflow: visible; }

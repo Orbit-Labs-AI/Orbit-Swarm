@@ -9,7 +9,7 @@ import { Program } from "../core/http.mjs";
 
 const load = (name) => import("../web/" + name + ".js");
 const { lineOf, place, tiesOf, WIDE } = await load("graph"), { partChoice, partsBy, within } = await load("parted"), { choice } = await load("choice"), { placeOf } = await load("tip"), { LOOKS, SIGNS, MODELS, sign } = await load("icons"), { signs } = await load("legend");
-const { byDay, endless, opening, tabs, titled } = await load("parts"), words = await load("words"), { state } = await load("store");
+const { byDay, endless, opening, tabs, titled } = await load("parts"), words = await load("words"), { fits, state } = await load("store");
 for (const { file } of scripts()) if (!["app.js", "early.js"].includes(file)) await import("../web/" + file);
 beforeEach(() => speak("en"));
 
@@ -426,4 +426,20 @@ test("what comes into a list joins at the top, what changed changes in its place
     assert.deepEqual(await come(Array.from({ length: 60 }, (_, i) => ({ id: 90 - i, text: "n" + (90 - i) })).filter(({ id }) => id !== 80).concat({ id: 30, text: "n30" })).then((rows) => [rows.length, rows.includes("n80"), rows.at(-1)]), [60, false, "n30"]);
     assert.deepEqual(await come([]), []);
   } finally { Date.now = now; }
+});
+
+test("P10 live machine filter excludes unclaimed tasks while matching claimed tasks and sessions", () => {
+  const prevSearch = location.search, prevZone = state.zone;
+  try {
+    location.search = "?machine=main";
+    state.zone = undefined;
+    assert.equal(fits({ zone: "core", machine: "main", owner: undefined }, "task"), false);
+    assert.equal(fits({ zone: "core", machine: "main", owner: "wmain" }, "task"), true);
+    assert.equal(fits({ zone: "core", machine: "spare", owner: "wspare" }, "task"), false);
+    assert.equal(fits({ zone: "core", machine: "main" }, "session"), true);
+    assert.equal(fits({ zone: "core", machine: "main" }, "message"), true);
+  } finally {
+    location.search = prevSearch;
+    state.zone = prevZone;
+  }
 });

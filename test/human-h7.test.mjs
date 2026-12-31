@@ -641,3 +641,72 @@ test("H7 skills/swarm-person/SKILL.md: exists and every swarm command in the ski
     }
   }
 });
+
+test("26 S60 away seen without any prior visit seeds bounds, preserves late arrivals after summary.to, and works on paired hubs", async t => {
+  const HOUR = 3_600_000, MINUTE = 60_000;
+  const hub = kernel(t);
+  let now = 30_000_000;
+  hub.now = () => now;
+  const h = hub.modules.human;
+  hub.setTo("userLanguage", "en");
+  const lead = person(hub, "captain", { role: "lead", zone: null });
+  const ada = person(hub, "ada", { role: "build", zone: "core" });
+  openZone(hub, "core", { chief: lead.name });
+  hub.tables.person.add({ id: "alice", state: "open", at: now, salt: "alice" });
+  hub.tables.granted.add({ person: "alice", zone: "core", level: 3, by: "user", at: now });
+  const alice = { name: "alice", person: "alice", role: "member", trust: "member", proof: "terminal" };
+
+  // 1. Fresh board, zero prior visits / notice.seen -> bell_state is empty, boot.away is null
+  assert.equal(hub.store.get("SELECT * FROM bell_state WHERE person='user'"), undefined);
+  assert.equal(hub.read("boot").away, null);
+
+  // Capture summary at t0, advance 5m while a notice settles below at t0+2m (late arrival), then ack summary watermark
+  const t0 = now;
+  const initial = hub.read("away");
+  assert.equal(initial.to, t0);
+  now = t0 + 2 * MINUTE;
+  const late = h.raise(hub, { type: "question", zone: "core", title: "Late below decision?", why: "Decided after summary opened.", options: ["keep|Keep it|Stays", "drop|Drop it|Gone"], recommend: "keep", because: "Better." }, ada);
+  h.settleNotice(hub, late.id, { answer: "keep", rev: 1 }, lead);
+  assert.equal(hub.tables.notice.get(late.id).state, "settled");
+
+  now = t0 + 5 * MINUTE;
+  await hub.do("away.seen", { words: [initial.watermark] }, local);
+  // bell_state.last_look is seeded to digested.to (t0), NOT now (t0+5m)
+  assert.equal(hub.store.value("SELECT last_look FROM bell_state WHERE person='user'"), t0);
+
+  // After +1h: still < 2h -> boot.away is null
+  now = t0 + HOUR;
+  assert.equal(hub.read("boot").away, null);
+
+  // After +3h: boot.away is non-null from t0, and summary still includes the late t0+2m decision
+  now = t0 + 3 * HOUR;
+  assert.deepEqual(hub.read("boot").away, { from: t0, to: now });
+  const after = hub.read("away");
+  assert.equal(after.from, t0);
+  assert.ok(after.without.some(n => n.id === late.id), "late arrival between summary.to and away.seen must not be skipped");
+
+  // 2. Member alice without prior visit gets her own awayBounds after away.seen + 3h, isolated from user
+  assert.equal(hub.read("boot", {}, alice).away, null);
+  const a0 = now;
+  const aliceSum = hub.read("away", {}, alice);
+  await hub.do("away.seen", { words: [aliceSum.watermark] }, alice);
+  now = a0 + 3 * HOUR;
+  assert.deepEqual(hub.read("boot", {}, alice).away, { from: a0, to: now });
+
+  // 3. Replicated bell.digested on a paired spare hub (empty local bell_state) yields boot.away after 3h and survives arrival look
+  const { a, b, sync } = await paired(t);
+  let pNow = 40_000_000;
+  a.now = () => pNow;
+  b.now = () => pNow;
+  const p0 = pNow;
+  const sumA = a.read("away", {}, local);
+  await a.do("away.seen", { words: [sumA.watermark] }, local);
+  await sync(a, b);
+  assert.equal(b.store.get("SELECT * FROM bell_state WHERE person='user'"), undefined);
+  pNow = p0 + 3 * HOUR;
+  assert.deepEqual(b.read("boot", {}, local).away, { from: p0, to: pNow });
+  // Opening the board on spare calls recordPersonLook, which must preserve away_from = p0 until away.seen
+  b.modules.human.recordPersonLook(b, "user", { at: pNow, pageActive: true });
+  pNow += 5_000;
+  assert.deepEqual(b.read("boot", {}, local).away, { from: p0, to: pNow });
+});

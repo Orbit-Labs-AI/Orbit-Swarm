@@ -16,7 +16,7 @@ import { count, listing, some } from "./words.js";
 import { repositories, runs, runsCuts } from "./work-view.js";
 
 learn({
-  Connections: "接入", "Test runs": "测试运行", Repositories: "代码库", Server: "服务器", Log: "日志", Troubles: "故障", View: "视图", Status: "状态", Level: "级别", Area: "范围", "Open only": "未解决", "Include solved": "包括已解决",
+  Connections: "工具接入", "Test runs": "测试运行", Repositories: "代码库", Server: "服务器", Log: "日志", Troubles: "故障", View: "视图", Status: "状态", Level: "级别", Area: "范围", "Open only": "未解决", "Include solved": "包括已解决",
   "{view} isn't open to you": "{view}没有对你开放", "This server belongs to {who}, who looks after its backups, its entrance and its disk.": "这台服务器由{who}管理，备份、入口和磁盘都由对方负责。", "The connections are those of the computer on which the agents run. Open the page there.": "这里显示的是运行 Agent 的那台电脑的接入，请在那台电脑上打开页面。",
   "{sessions} on {machines}": "{sessions}在{machines}上", "# machine": "{n}台机器", "{n} troubles in 24 hours": "近 24 小时 {n} 个故障", "1 trouble in 24 hours": "近 24 小时 1 个故障", "{n} of them solved": "{n} 个已解决", "all solved": "已全部解决",
 });

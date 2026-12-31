@@ -67,3 +67,5 @@ This moves zone by zone to a linked computer while everybody goes on working, an
 ## Try the bad case
 
 A backup that nobody has restored is a hope. `swarm server try` does it without touching anything. Once a year, restore the copy from the second place on another computer, with the key as you wrote it down.
+
+On a demo board (`SWARM_DEMO=1`), you can rehearse days or months ahead with `swarm demo clock +26h`. Without `--jump`, calendar schedules such as nightly backups, retention, and monthly closings run in order while process uptime stays real and live agent silence timers are not tripped at once; add `--jump` to move only wall time and simulate a clock jump.

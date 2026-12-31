@@ -15,8 +15,13 @@ main.notices > .notice-book { margin-top: var(--s12); }
 .urgent { color: var(--bad); }
 
 .reader { min-width: 0; max-width: 780px; padding-top: var(--s12); }
-/* What one reads stays beside the list, however far down one has chosen it; what is longer than the window scrolls by itself. */
-.notice-book > .reader { position: sticky; top: 48px; max-height: calc(100dvh - 72px); margin-inline: calc(-1 * var(--s4)); padding-inline: var(--s4); padding-bottom: var(--s24); overflow-y: auto; scrollbar-width: thin; }
+/* What one reads stays beside the list, however far down one has chosen it; what is longer than the window scrolls by itself, with its primary deed always in sight. */
+.notice-book > .reader { position: sticky; top: 48px; max-height: calc(100dvh - 164px); margin-inline: calc(-1 * var(--s4)); padding-inline: var(--s4); padding-bottom: var(--s8); overflow-y: auto; scrollbar-width: thin; }
+.notice-book > .reader .enclosed img { max-height: 220px; }
+.notice-book > .reader .answer footer { display: contents; }
+.notice-book > .reader .deed-of { position: sticky; bottom: 0; z-index: 2; margin-inline: calc(-1 * var(--s4)); padding: var(--s8) var(--s4); background: var(--ground); box-shadow: 0 -12px 12px -4px var(--ground); }
+.reader .rest > summary .icon { --own: 16px; color: var(--soft); rotate: 90deg; transition: rotate var(--quick); }
+.reader .rest[open] > summary .icon { rotate: 180deg; }
 .reader > * + * { margin-top: var(--s16); }
 .reader-facts { display: flex; flex-wrap: wrap; gap: 0 var(--s16); color: var(--soft); font-size: var(--small); }
 .reader-facts > b { color: var(--ai); }
@@ -116,10 +121,12 @@ button.away-figure:hover { color: var(--ink); }
 }
 @media (max-width: 759px) {
   .option { min-height: 48px; }
-  /* The deed stays in reach of the thumb while the choices go by; what else he may do comes after them. */
+  /* The deed stays in reach of the thumb above the places bar; what else he may do comes after the choices. */
   .answer footer { display: contents; }
-  .deed-of { position: sticky; bottom: calc(var(--thumb) + env(safe-area-inset-bottom)); z-index: 2; margin-inline: calc(-1 * var(--s12)); padding: var(--s8) var(--s12); background: var(--ground); box-shadow: 0 -12px 12px -4px var(--ground); }
+  .deed-of { position: fixed; inset: auto 0 calc(var(--thumb) + env(safe-area-inset-bottom)); z-index: 2; margin-inline: 0; padding: var(--s8) var(--edge); background: var(--ground); box-shadow: 0 -1px var(--line); }
+  .sheet .deed-of { bottom: env(safe-area-inset-bottom); }
   .deed-of > .button { flex: 1; justify-content: center; min-height: 48px; }
+  main.notices:has(.deed-of) { padding-bottom: calc(var(--thumb) + var(--s48) + var(--s32) + var(--s8) + env(safe-area-inset-bottom)); }
   html:has(.deed-of) { scroll-padding-block-end: calc(140px + env(safe-area-inset-bottom)); } /* a field that one comes to stands above it, not below */
   .halt { flex-wrap: wrap; padding-inline: var(--s16); }
 }

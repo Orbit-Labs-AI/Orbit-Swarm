@@ -8,5 +8,28 @@
   "differs": "A decision waits for a person instead of a worker.",
   "rules": {
     "judge": "person"
-  }
+  },
+  "cases": [
+    {
+      "say": "Person judge is accepted",
+      "take": {
+        "judge": "person"
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Agent judge below person is refused",
+      "take": {
+        "judge": "agent"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Self judge below person is refused",
+      "take": {
+        "judge": "self"
+      },
+      "then": "refused"
+    }
+  ]
 }

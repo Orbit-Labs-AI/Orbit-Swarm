@@ -61,6 +61,7 @@ const ZH_EXACT_ERRORS = Object.freeze({
   "the member line is offline": "成员连接当前离线。",
   "Stop the running board with swarm down before joining or leaving.": "加入或离开前请先运行 swarm down 停止运行中的看板。",
   "use a new root for a member device; this installation already has a board": "此目录已有看板；作为成员设备加入请使用新的 SWARM_ROOT。",
+  "device names must start with a lowercase letter and use only lowercase letters, digits, hyphens or underscores (up to 48 characters)": "设备名称必须以小写字母开头，只能包含小写字母、数字、连字符或下划线（最多 48 个字符）。",
   "the connection ended; check the result before another call": "连接已断开；再次执行前请先确认结果。",
   "could not open the board; try swarm open --no-browser": "无法自动打开浏览器；请尝试 swarm open --no-browser。",
   "Choose bash, zsh or fish": "请选择 bash、zsh 或 fish。",

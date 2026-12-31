@@ -45,7 +45,8 @@ learn({
 learn({
   Messages: "消息", Operations: "运行", Machines: "机器", Machine: "机器", "Loading.": "载入中…", Waiting: "等待前置", Interrupted: "中断", Failed: "未通过", Repository: "代码库", Provider: "模型服务", Refusal: "模型拒答", Crash: "异常退出",
   Hub: "调度服务", Errors: "错误", "and {n} more": "另有{n}项", Tokens: "Token", "API value": "等效 API 金额", Processor: "处理器", Talk: "通信", "At once": "紧急", Finished: "已完成", Answers: "回答数", Tester: "测试员", "{done} of {all} tasks done": "已完成{done}/{all}个任务",
-  "{who} to {whom}": "{who} → {whom}", "to {whom}": "→ {whom}", "On hold": "已暂停", Dropped: "已取消", Why: "原因", Running: "运行中", Passed: "已通过", "No progress": "停滞", Retrying: "自动重试", "Repair assigned": "修复中",
+  "{who} to {whom}": "{who} → {whom}", "to {whom}": "→ {whom}", "{name}: {what}": "{name}：{what}", "On hold": "已暂停", Dropped: "已取消", Why: "原因", Areas: "范围", reclaimed: "已回收", Running: "运行中", Passed: "已通过", "No progress": "停滞", Retrying: "自动重试", "Repair assigned": "修复中",
+  "The provider is overloaded": "服务商过载", "The provider returned server errors": "服务商返回错误", "The provider stopped answering in time": "服务商响应过慢", "The account needs to sign in again": "账户需要重新登录", "The provider refused access by policy or region": "服务商因策略或地区拒绝访问", "The requested model is no longer available": "所需模型不可用", "The model declined the request": "模型拒绝执行该请求", "The session process ended unexpectedly": "会话进程意外退出", "The branch has a merge conflict": "分支合入冲突", "The hub process crashed": "调度服务崩溃", "The agent has made no step": "Agent 长时间无进展",
   "{from} to {to}": "{from}至{to}", Reply: "答复", Read: "已读", Update: "有新进展", When: "时间", "Task added": "已创建任务", "Waiting for other work": "等待前置任务", "Ready to begin": "可以开始", "Began work": "开始工作",
   "Ready for testing": "等待测试", "Task updated": "已更新任务", "Passed the test": "通过测试", "Conflicting changes": "更改冲突", "The changes could not land": "更改未能合入", "Allowance used up": "额度已用完", "Space freed": "已释放空间",
   Opened: "已启动", "The hub could not finish an operation": "调度服务未能完成操作", "Resumed work": "继续工作", Paused: "暂停工作", "Asked for help": "请求协助", Stopped: "已停止", "Context updated": "上下文用量变化", "Context summarized": "上下文已压缩",
@@ -57,7 +58,7 @@ learn({
   "Task book": "任务书", Brief: "任务说明", Report: "报告", Handover: "交接", Verdict: "测试结论", Document: "文档", Evidence: "证据", "Test log": "测试日志", Picture: "图片", Data: "数据", Link: "链接",
   Note: "留言", Question: "提问", Answer: "回答", Result: "结果", Notice: "通知",
   Lead: "主管", Coordinator: "协调员", Planner: "规划员", Designer: "设计师", Author: "开发者", Fixer: "修复者", Writer: "文档作者", Researcher: "调研员", Reader: "读者", "This machine": "本机", "All machines": "全部机器",
-  "# task": "{n}个任务", "# open task": "{n}个未完成任务", "# session": "{n}个会话", "# message": "{n}条消息", "# file": "{n}个文件", "# zone": "{n}个分区", "# question": "{n}个提问", "# time": "{n}次", "# return": "返工{n}次", "# error": "{n}个错误", "# warning": "{n}个警告", "# job": "{n}项作业", "# step": "{n}步", "# branch": "{n}个分支",
+  "# task": "{n}个任务", "# open task": "{n}个未完成任务", "# session": "{n}个会话", "# message": "{n}条消息", "# file": "{n}个文件", "# zone": "{n}个分区", "# question": "{n}个提问", "# time": "{n}次", "# return": "返工{n}次", "# error": "{n}个错误", "# warning": "{n}个警告", "# trouble": "{n}个故障", "# job": "{n}项作业", "# step": "{n}步", "# branch": "{n}个分支",
 });
 const isChinese = () => language() === "zh";
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
@@ -110,5 +111,8 @@ export const KIND = spoken({ build: "Build", fix: "Fault", design: "Design", doc
 export const FILE = spoken({ plan: "Task book", brief: "Brief", report: "Report", handover: "Handover", verdict: "Verdict", doc: "Document", evidence: "Evidence", run: "Test log", picture: "Picture", data: "Data", link: "Link" });
 export const MESSAGE = spoken({ note: "Note", question: "Question", answer: "Answer", decision: "Decision", result: "Result", notice: "Notice" });
 export const ROLE = spoken({ lead: "Lead", coord: "Coordinator", plan: "Planner", design: "Designer", build: "Author", fix: "Fixer", verify: "Tester", docs: "Writer", research: "Researcher", reader: "Reader" });
+const EFFORT_EN = { none: "none", low: "low", medium: "medium", high: "high", xhigh: "extra high", max: "max" };
+const EFFORT_ZH = { none: "无", low: "低", medium: "中", high: "高", xhigh: "极高", max: "最高" };
+export const effortName = (level) => (!level ? "" : (isChinese() ? EFFORT_ZH[level] : EFFORT_EN[level]) ?? level);
 /** A machine goes by its name; only the one that has none yet is told by where it stands. */
 export const machineName = (id) => (!id || id === "here" ? t("This machine") : id);

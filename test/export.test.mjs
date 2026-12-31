@@ -170,12 +170,26 @@ test("S148 change custody through two local terminals, without transferring auth
   openZone(h, "private", { isolated: true }, "user");
   openZone(h, "private.sub", {}, "user");
   addTask(h, { zone: "core", title: "Check the join" }, "user");
+  addTask(h, { zone: "core", title: "Member task" }, "alice");
+  const closedTask = addTask(h, { zone: "core", title: "Closed chapter task" }, "user");
+  h.tables.task.set(closedTask.id, { era: "chapter-1" });
+  h.tables.message.add({
+    sender: "alice", kind: "announcement", v: 1, to: ["@core/*"], zone: "core",
+    at: h.now(), text: "Open announcement", data: {}, plan: {}, state: "open"
+  });
+  h.tables.message.add({
+    sender: "alice", kind: "announcement", v: 1, to: ["@core/*"], zone: "core",
+    at: h.now(), text: "Closed chapter announcement", data: {}, plan: {}, state: "done", era: "chapter-1"
+  });
   addTask(h, { zone: "private.sub", title: "off limits" }, "user");
   const hidden = addTask(h, { zone: "core", title: "individual matter" }, "user");
   h.tables.task.set(hidden.id, { private: 1 });
   const destination = path.join(old.state, "package");
   const preview = await old.run({ destination, action: "server.handoff" });
   assert.match(preview.say, /core/);
+  assert.match(preview.say, /previous\/alice/, "confirmation preview must show exported author handles");
+  assert.match(preview.say, /Open announcement/);
+  assert.doesNotMatch(preview.say, /Closed chapter task|Closed chapter announcement/, "closed-chapter era rows must be excluded from preview");
   assert.doesNotMatch(preview.say, /private.sub|off limits|individual matter/);
   assert.equal(fs.existsSync(destination), false);
   for (const caller of [{ ...local, name: "other", person: "other" }, { ...local, agent: true }, { ...local, remote: true }])
@@ -185,8 +199,10 @@ test("S148 change custody through two local terminals, without transferring auth
   const { digest } = await old.run({ destination, action: "server.handoff" });
   await old.run({ destination, action: "server.handoff", confirm: digest });
   const file = path.join(destination, "history.json"), body = fs.readFileSync(file, "utf8");
-  assert.doesNotMatch(body, /off limits|individual matter|private.sub|salt|session|device/);
+  assert.doesNotMatch(body, /off limits|individual matter|private.sub|salt|session|device|Closed chapter task|Closed chapter announcement/);
   assert.match(body, /Check the join/);
+  assert.match(body, /previous\/alice/);
+  assert.match(body, /Open announcement/);
   const incoming = { source: destination, action: "server.inherit", digest };
   fs.appendFileSync(file, " ");
   await assert.rejects(fresh.run(incoming), { error: "clash" });

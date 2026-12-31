@@ -20,7 +20,7 @@ learn({
   "The page follows the swarm as it happens": "页面随Swarm实时更新", "Which stretch of time and which machine every page shows": "选择时间阶段和机器，所有页面随之切换",
   "Say what you need; the swarm plans it, does it and shows you the result": "描述需求，Swarm会规划、执行并交付结果。", "Tasks that are not finished yet": "尚未完成的任务",
   "{n} finished": "完成 {n}", "Finished from {from} to {to}: {n}": "{from}–{to} 完成 {n} 个", "Finished in the last 24 hours": "最近 24 小时完成的任务", "Finished in this chapter": "这个阶段完成的任务",
-  "Tokens of today": "今天的 Token 用量", "Tokens of this chapter": "这个阶段的 Token 用量", "{account}: {share} of its allowance is used, new at {when}": "{account} 的额度已用 {share}，{when} 重置", Allowance: "额度",
+  "{n} tokens": "{n} Token", "Tokens of today": "今天的 Token 用量", "Tokens of this chapter": "这个阶段的 Token 用量", "{account}: {share} of its allowance is used, new at {when}": "{account} 的额度已用 {share}，{when} 重置", Allowance: "额度",
 });
 const HOUR = 3_600_000, NEAR = 0.9;
 
@@ -46,7 +46,7 @@ function whole() {
       stopSign({ isNamed: true })),
     h("div", { class: "rail-bars", role: "img", "aria-label": listing([t(isPast() ? "Finished in this chapter" : "Finished in the last 24 hours"), count(done)]) }, bars.map((n, i) => h("i", { key: i, class: n ? null : "none", style: `--n: ${(n / most).toFixed(3)}`, tip: t("Finished from {from} to {to}: {n}", { from: clock(from + i * step), to: clock(from + (i + 1) * step), n }) }))),
     h("p", { class: "rail-sums" }, h("a", { href: location.search + "#/tasks?show=list&only=done", tip: t(isPast() ? "Finished in this chapter" : "Finished in the last 24 hours") }, t("{n} finished", { n: count(done) })),
-      tokens ? h("a", { href: location.search + "#/stats?tab=tokens", tip: listing([t(isPast() ? "Tokens of this chapter" : "Tokens of today"), cost ? money(cost) : ""]) }, amount(tokens), " Token") : null),
+      tokens ? h("a", { href: location.search + "#/stats?tab=tokens", tip: listing([t(isPast() ? "Tokens of this chapter" : "Tokens of today"), cost ? money(cost) : ""]) }, t("{n} tokens", { n: amount(tokens) })) : null),
     full && !isPast() ? h("a", { class: "rail-allowance" + (full.used >= NEAR ? " near" : ""), href: location.search + "#/operations?show=limits", tip: t("{account}: {share} of its allowance is used, new at {when}", { account: full.account, share: percent(full.used), when: full.resets ? clock(full.resets) : "" }) }, h("small", null, t("Allowance")), h("i", { style: "--share: " + percent(full.used) }), h("small", null, percent(full.used))) : null);
 }
 

@@ -27,5 +27,51 @@
       "repo.maven.apache.org",
       "repo1.maven.org"
     ]
-  }
+  },
+  "cases": [
+    {
+      "say": "Local network and public registries are accepted",
+      "take": {
+        "net": "local",
+        "sources": [
+          "pypi.org",
+          "registry.npmjs.org"
+        ]
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "No network and no sources are accepted",
+      "take": {
+        "net": "none",
+        "sources": []
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Unrestricted network is refused",
+      "take": {
+        "net": "all"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Arbitrary runtime hosts are refused",
+      "take": {
+        "net": [
+          "example.com"
+        ]
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Unlisted package source host is refused",
+      "take": {
+        "sources": [
+          "untrusted.example"
+        ]
+      },
+      "then": "refused"
+    }
+  ]
 }

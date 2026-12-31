@@ -63,7 +63,7 @@ function reusable(store, issued) {
 
 export async function joinServer(file, { code, name = "laptop", store: backend = "keychain" }) {
   const { pin, url, secret } = unpack(code);
-  if (!/^[a-z][a-z0-9_-]{0,47}$/.test(name)) throw fail(400, "choose a short device name");
+  if (!/^[a-z][a-z0-9_-]{0,47}$/.test(name)) throw fail(400, "device names must start with a lowercase letter and use only lowercase letters, digits, hyphens or underscores (up to 48 characters)");
   const exists = existsSync(file), store = offline(file);
   let hub;
   try {

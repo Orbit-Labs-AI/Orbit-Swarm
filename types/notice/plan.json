@@ -34,5 +34,38 @@
         "why": "请查看规划员的疑问和条目标记后再继续。"
       }
     }
-  }
+  },
+  "cases": [
+    {
+      "say": "Plan review notice with wait and human-only is accepted",
+      "set": {
+        "request": "R1"
+      },
+      "take": {
+        "silence": "wait",
+        "keep": "no",
+        "agent": false
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Missing required request is refused",
+      "set": {},
+      "then": "refused"
+    },
+    {
+      "say": "Silence below wait is refused",
+      "take": {
+        "silence": "no"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Allowing agents to raise plan notice is refused",
+      "take": {
+        "agent": true
+      },
+      "then": "refused"
+    }
+  ]
 }

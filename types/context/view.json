@@ -1,7 +1,52 @@
 {
-  "board": "context", "id": "view", "base": "data", "format": 1, "title": "View", "zh": "视图",
+  "board": "context",
+  "id": "view",
+  "base": "data",
+  "format": 1,
+  "title": "View",
+  "zh": "视图",
   "about": "A saved question over entries the reader may see.",
   "differs": "Results follow permissions, not those of the author.",
-  "fields": {"from":{"type":"list","must":true},"type":{"type":"list"},"where":{"type":"text"}},
-  "rules": {"place":"/views/{title}.json","lasts":true}
+  "fields": {
+    "from": {
+      "type": "list",
+      "must": true
+    },
+    "type": {
+      "type": "list"
+    },
+    "where": {
+      "type": "text"
+    }
+  },
+  "rules": {
+    "place": "/views/{title}.json",
+    "lasts": true
+  },
+  "cases": [
+    {
+      "say": "View with from list is accepted",
+      "set": {
+        "from": [
+          "/data/a.json"
+        ],
+        "type": [
+          "report"
+        ]
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "View without required from list is refused",
+      "set": {},
+      "then": "refused"
+    },
+    {
+      "say": "Non-list from is refused",
+      "set": {
+        "from": 123
+      },
+      "then": "refused"
+    }
+  ]
 }

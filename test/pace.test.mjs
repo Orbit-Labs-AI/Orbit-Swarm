@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import { kernel, testOffers } from "./kernel.mjs";
-import { loads, record } from "../modules/machine.mjs";
+import { loads, record, room } from "../modules/machine.mjs";
 import { report, reserve } from "../modules/resource.mjs";
 import { reconsider } from "../modules/dispatch/lease.mjs";
 import { noted } from "../modules/allowance.mjs";
@@ -151,4 +151,43 @@ test("P46 a provider gate limits aggregate reservations and wakes, not just the 
   h.modules.resource.rest(h, one.id);
   h.store.run("UPDATE gate SET mode='shut',places=0 WHERE target=?", gate);
   assert.equal(h.modules.resource.wake(h, one.id), false);
+});
+
+test("solo hub omits cluster same tag on harness accounts while keeping withSlice fail-closed, choices honors keepBack, and room skips when sampling is off", async t => {
+  const { withSlice } = await import("../modules/dispatch/wire.mjs");
+  const { choices } = await import("../modules/dispatch/choice.mjs");
+  const h = kernel(t);
+  const sharedRow = { same: "acct-1", windows: [{ used: 0.96, span: 168, resets: h.now() + 3 * 24 * hour }] };
+  assert.equal(withSlice(h, sharedRow).slice, undefined, "withSlice must remain fail-closed without a leader slice");
+  assert.equal(account(withSlice(h, sharedRow), h.now(), { keepBack: 0, headStart: 1 }).places, 0);
+
+  h.setTo("keepBack", 0);
+  h.setTo("headStart", 1);
+  h.tables.harness.put({ id: "claude", use: 1, version: "2.1", state: "good", good: { version: "2.1" },
+    accounts: [{ id: "claude", same: "org-hash-1" }], models: [{ id: "claude-haiku-5-5", family: "claude" }] });
+  noted(h, "claude", [{ window: "week", used: 0.96, resets: h.now() + 3 * 24 * hour }]);
+  await report(h, { cores: 8, cpu: 0, memory: 16, free: 13, disk: 70, totalDisk: 80 });
+  assert.equal(h.tables.resource.get("here/claude").same, null, "solo hub must not mark single-machine harness account as cluster-shared");
+  const opts = choices(h, { id: "T1", zone: "core", kind: "build", priority: 1 }, { person: "user", agent: {} });
+  const claudeOpt = opts.find(o => o.model === "claude-haiku-5-5");
+  assert.ok(claudeOpt && !claudeOpt.rests, "keepBack=0 should allow 96% weekly solo Claude account in choices()");
+
+  h.live.helm = { lead: () => "here", term: () => 1 };
+  h.modules.resource.syncSupplies(h);
+  assert.equal(h.tables.resource.get("here/claude").same, "org-hash-1", "clustered hub must propagate account.same for slice partitioning");
+  delete h.live.helm;
+  h.modules.resource.syncSupplies(h);
+  assert.equal(h.tables.resource.get("here/claude").same, null, "returning to solo clears auto-detected same");
+
+  // Bug #19: even when a harness is in state="new" (e.g. before harness try), solo sync clears stale auto-same
+  h.tables.resource.set("here/claude", { same: "org-hash-1" });
+  h.tables.harness.set("claude", { state: "new" });
+  h.modules.resource.syncSupplies(h);
+  assert.equal(h.tables.resource.get("here/claude").same, null, "solo hub clears stale auto-same even when harness state is new");
+
+  h.setTo("sampling", true);
+  record(h, "here", { cores: 4, cpu: 99, load: 8, free: 0.5, memory: 16, pressure: 4, disk: 40 });
+  assert.notEqual(room(h), "");
+  h.setTo("sampling", false);
+  assert.equal(room(h), "");
 });

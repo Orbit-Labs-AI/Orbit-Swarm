@@ -16,10 +16,10 @@ export const dbFileOf = hub => hub.store.file === ":memory:" ? DB : hub.store.fi
 
 export function cacheOf(hub) {
   return hub.live.watch ??= {
-    startedAt: hub.now(), samples: [], disk: { freeGb: null, stateGb: 0, full: null },
+    startedAt: hub.now(), startedRealAt: hub.clock?.realNow?.() ?? hub.now(), samples: [], disk: { freeGb: null, stateGb: 0, full: null },
     database: { mb: 0, walMb: 0, checkedAt: null, check: "ok" },
     backup: { lastAt: null, tried: false, second: null, encrypted: false, secondLastAt: null, secondError: null },
-    public: { at: null, seenAt: null, ok: null, certDays: null, keyDays: null },
+    public: { at: null, seenAt: null, ok: null, certDays: null, keyDays: null, fails: 0, notified: false },
     clock: { jumpMs: 0 }, loop: { lagP99Ms: 0, slowSteps: 0 }
   };
 }
@@ -46,6 +46,7 @@ export async function checkDisk(hub, options = {}) {
   const forecast = forecastDiskFull(samples, freeBytes, now);
   const status = classifyDiskLevel(freeBytes / GB, marks);
   const full = forecast?.fullMonth ?? null, changed = status.mark !== c.disk.mark;
+  if (c.disk.blockWrites && !status.blockWrites) await hub.store.reserve();
   c.disk = { freeGb, stateGb, full, ...status, uploadsPaused: status.stopUploadsRuns };
   if (status.warn && (changed || options.forceEmit)) {
     emit(hub, "hub.disk", { freeGb, mark: status.mark, full, topDir: options.topDir ?? "state" }, {
@@ -134,22 +135,45 @@ async function ping(url, payload) {
   if (!res.ok) throw Error("The external monitor did not accept the ping.");
 }
 
+function localizeProbeError(hub, result) {
+  const zh = hub.settings?.has("userLanguage") && hub.setting("userLanguage") === "zh";
+  if (!zh || !result.error) return result.error;
+  if (result.certExpiring) return `外部 TLS 证书将在 ${result.certDays} 天后到期。`;
+  if (result.keyExpiring) return `内部服务器证书将在 ${result.keyDays} 天后到期。`;
+  if (result.error === "Public check timed out.") return "公网地址检查超时。";
+  if (result.error === "Public check failed.") return "公网地址检查失败。";
+  return result.error;
+}
+
 export async function probeFront(hub, { publicUrl = hub.live.public?.at?.[0]?.url, now = hub.now(),
-  probeFn = probe, collectOnly, keyDays = null, deadManUrl = hub.setting("deadManUrl"), deadManFetch = ping } = {}) {
+  probeFn = probe, collectOnly, keyDays = null, threshold, deadManUrl = hub.setting("deadManUrl"), deadManFetch = ping } = {}) {
   const c = cacheOf(hub);
   const collector = collectOnly ?? (Boolean(hub.settings.has("collect") && hub.setting("collect")) &&
     !hub.live.public?.pages && !(hub.tables.device?.count("state='open' AND kind='node'") > 0));
   const raw = publicUrl ? await (probeFn === probe ? probe(publicUrl, { collectOnly: collector }) : probeFn(publicUrl)) : { ok: true };
   const result = evaluateProbeResult({ keyDays, ...raw }, {
     certWarnDays: hub.setting("certWarnDays"), keyWarnDays: hub.setting("keyWarnDays"),
-    prevFailing: c.public.stage && c.public.stage !== "ok", prevStage: c.public.stage
+    prevFailing: c.public.stage && c.public.stage !== "ok", prevStage: c.public.stage,
+    fails: c.public.fails ?? 0, prevNotified: Boolean(c.public.notified),
+    ...(threshold != null && { threshold })
   });
   const { stage, ok, certDays, error, level } = result;
   const at = publicUrl || null;
-  c.public = { at, seenAt: now, ok, stage, certDays, keyDays: result.keyDays };
+  c.public = { at, seenAt: now, ok, stage, certDays, keyDays: result.keyDays, fails: result.fails, notified: result.notified };
+  const machine = machineName(hub), thing = "front/" + machine;
+  if (ok && hub.tables.trouble && hub.modules.trouble?.solved) {
+    const open = hub.tables.trouble.all("WHERE solved IS NULL AND era IS NULL AND hub = ? AND thing = ?", machine, thing);
+    const toSolve = stage === "cert" ? open.filter(r => r.code !== "front.cert") : open;
+    if (toSolve.length) hub.tx(() => {
+      for (const row of toSolve) {
+        const fresh = hub.tables.trouble.get(row.id);
+        if (fresh && fresh.solved == null) hub.modules.trouble.solved(hub, fresh, null, { how: "itself" });
+      }
+    });
+  }
   if (result.notify) {
     emit(hub, "hub.front", { at, stage, certDays, error }, {
-      level, class: "network", code: "front." + stage, thing: "front/" + machineName(hub), text: error
+      level, class: "network", code: "front." + stage, thing, text: localizeProbeError(hub, result)
     });
   }
   if (deadManUrl && ok) await deadManFetch(deadManUrl, { ok, at: now });

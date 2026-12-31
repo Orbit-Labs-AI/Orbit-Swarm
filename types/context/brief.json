@@ -1,7 +1,31 @@
 {
-  "board": "context", "id": "brief", "base": "doc", "format": 1, "title": "Brief", "zh": "任务说明",
+  "board": "context",
+  "id": "brief",
+  "base": "doc",
+  "format": 1,
+  "title": "Brief",
+  "zh": "任务说明",
   "about": "The instructions given to one agent.",
   "differs": "A prompt applies to a whole group.",
   "fields": {},
-  "rules": {"place":"/agents/{agent}/brief.md","change":"lead"}
+  "rules": {
+    "place": "/agents/{agent}/brief.md",
+    "change": "lead"
+  },
+  "cases": [
+    {
+      "say": "Lead change right is accepted",
+      "take": {
+        "change": "lead"
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Work change right below lead is refused",
+      "take": {
+        "change": "work"
+      },
+      "then": "refused"
+    }
+  ]
 }

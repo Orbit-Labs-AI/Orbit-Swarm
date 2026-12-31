@@ -139,8 +139,23 @@ test("a request for permission shows all that its program tells, in whatever for
     assert.ok(!nodes(tree).some((one) => one.tag === "dl" && !wordsIn(one.children).trim()), "no empty box stands there");
     for (const one of [...FORMS[i].slice(1), "Allow once", "Don't allow it"]) assert.ok(words.includes(one), "“" + one + "” stands in: " + words);
     assert.equal(words.includes("Allow for this session"), Boolean(FORMS[i][0].detail?.executable), "for good only what is one complete command");
+    assert.equal(words.includes("Scope"), Boolean(FORMS[i][0].detail?.executable), "scope explains Allow for this session only when offered");
+    if (i === 0) assert.ok(words.includes("Publishes this package publicly to the npm registry"), "public publish spells out consequence");
+    if (i === 2) assert.ok(words.includes("Changes a file on this machine."), "file edit spells out consequence");
+    if (i === 4) assert.ok(!words.includes("Runs on this machine."), "free-text ask does not claim local-only execution");
     assert.ok(words.includes("asked by " + crew[i].name), "whoever asks is the agent, not the hub");
   }
+  // duplicate Technical details on a permission card stay hidden; genuinely extra detail stays shown
+  const permId = asked[1], origNotice = hub.tables.notice.get(permId);
+  const storeMod = await web("store");
+  hub.tx(() => hub.tables.notice.set(permId, { detail: "command: /tmp/other/npm publish\nfolder: /work" }));
+  storeMod.state.seq++; storeMod.forget("notice");
+  assert.ok(!wordsIn(await drawn(() => notices({ item: String(permId) }))).includes("Technical details"), "duplicate detail is suppressed");
+  hub.tx(() => hub.tables.notice.set(permId, { detail: "Registry: https://registry.npmjs.org" }));
+  storeMod.state.seq++; storeMod.forget("notice");
+  assert.ok(wordsIn(await drawn(() => notices({ item: String(permId) }))).includes("Technical details"), "extra detail stays visible");
+  hub.tx(() => hub.tables.notice.set(permId, { detail: origNotice.detail ?? null }));
+  storeMod.state.seq++; storeMod.forget("notice");
   // what he has allowed for good stands on the page of the session, for the whole zone too
   const { sheet } = await web("sheet"), { name, zone } = crew[1], command = JSON.stringify({ tool: "shell", ...FORMS[1][0].detail });
   hub.tx(() => { for (const [session, at] of [[name, zone], [null, zone], ["another", zone]]) hub.store.run("INSERT INTO permit(zone,session,tool,pattern,by,at) VALUES(?,?,'shell',?,'user',1)", at, session, command); });
@@ -162,6 +177,33 @@ test("a request for permission shows all that its program tells, in whatever for
   hub.tx(() => { hub.store.run("UPDATE ask SET answer='once', by='user' WHERE session=? AND id=?", data.agent, data.ask); hub.tables.notice.set(first, { state: "settled", settled: hub.now(), how: "chosen" }); });
   await (await web("store")).load();
   assert.match(wordsIn(await drawn(() => notices({ tab: "done", item: String(first) }))), /Run npm publish --access public/);
+});
+test("team members show local owner as This machine without duplicating devices on zones, and troubles distinguish count, holds and fixer", async () => {
+  const { team } = await web("team"), { troubles } = await web("log-view"), storeMod = await web("store"), { state: s } = storeMod;
+  const troubleRow = hub.tables.trouble.all().find((one) => one.helper) ?? hub.tables.trouble.all()[0];
+  const orig = { count: troubleRow.count, state: troubleRow.state, helper: troubleRow.helper, solved: troubleRow.solved };
+  speak("zh");
+  try {
+    const membersWords = wordsIn(await drawn(() => team({ show: "members" })));
+    assert.ok(membersWords.includes("本机") && !membersWords.includes("你 没有设备"), "local owner shows 本机 instead of 没有设备");
+    const zonesTree = await drawn(() => team({ show: "zones" }));
+    assert.ok(!nodes(zonesTree).some((n) => n.props?.key === "below"), "devices/invitations block is not duplicated on Zones and rights");
+    const helperTask = troubleRow.helper && hub.tables.task.get(troubleRow.helper);
+    if (helperTask?.owner) {
+      hub.tx(() => hub.tables.trouble.set(troubleRow.id, { state: "helped", solved: null }));
+      storeMod.forget("troubles"); s.seq++;
+      assert.ok(wordsIn(await drawn(() => troubles({}))).includes("修复中 · " + helperTask.owner), "helped trouble shows fixer agent name");
+    }
+    hub.tx(() => hub.tables.trouble.set(troubleRow.id, { count: 3, state: "open", helper: null, solved: null }));
+    storeMod.forget("troubles"); s.seq++;
+    const troubleWords = wordsIn(await drawn(() => troubles({})));
+    assert.ok(troubleWords.includes("×3"), "repeat count renders as ×N");
+    assert.ok(troubleWords.includes("无人接手"), "open trouble without helper shows 无人接手 even when victim session is set");
+  } finally {
+    hub.tx(() => hub.tables.trouble.set(troubleRow.id, orig));
+    storeMod.forget("troubles"); s.seq++;
+    speak("en");
+  }
 });
 test("a question shows the file that it speaks of: the picture itself, the beginning of a text, and a word where he may not see it", async (t) => {
   const { enclosed } = await web("enclosed"), [picture] = hub.store.all("SELECT id FROM artifact WHERE kind='picture'"), [report] = hub.store.all("SELECT id FROM artifact WHERE kind='evidence' LIMIT 1"), tree = async (ref) => await drawn(() => enclosed(ref));

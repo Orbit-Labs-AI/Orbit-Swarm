@@ -83,7 +83,9 @@ export function planSampleThinning(rows, { now, buckets = new Map() }) {
   return { keep, dropIds };
 }
 
-export function evaluateProbeResult(probe, { certWarnDays = 14, keyWarnDays = 90, prevFailing, prevStage } = {}) {
+export function evaluateProbeResult(probe, {
+  certWarnDays = 14, keyWarnDays = 90, prevFailing, prevStage, fails, prevNotified, threshold = 3
+} = {}) {
   const { ok, certDays = null, keyDays = null } = probe;
   const certExpiring = certDays != null && certDays <= certWarnDays;
   const keyExpiring = keyDays != null && keyDays <= keyWarnDays;
@@ -91,9 +93,24 @@ export function evaluateProbeResult(probe, { certWarnDays = 14, keyWarnDays = 90
   const error = !ok ? probe.error ?? "public probe failed at " + stage
     : certExpiring ? `outer TLS certificate expires in ${certDays} days`
     : keyExpiring ? `inner server certificate expires in ${keyDays} days` : null;
-  const notify = stage !== "ok" && (!prevFailing || prevStage !== stage);
+  const needed = Math.max(1, Number(threshold) || 3);
+  const wasNotified = prevNotified ?? Boolean(prevFailing && fails == null);
+  const prevFails = fails ?? (wasNotified ? needed : 0);
+  const nextFails = ok ? 0 : prevFails + 1;
+  let notify = false, notified = false, recovered = false, retrying = false;
+  if (!ok) {
+    retrying = nextFails < needed;
+    notify = nextFails >= needed && (!wasNotified || prevStage !== stage);
+    notified = wasNotified || notify;
+  } else if (stage === "cert") {
+    notify = !(wasNotified && prevStage === "cert");
+    notified = true;
+    recovered = Boolean(wasNotified && prevStage && prevStage !== "cert");
+  } else {
+    recovered = Boolean(wasNotified || prevFailing);
+  }
   return { ok, stage, notify, error, level: !ok && stage === "cert" ? 3 : error ? 2 : 0,
-    certDays, keyDays, certExpiring, keyExpiring };
+    certDays, keyDays, certExpiring, keyExpiring, fails: nextFails, notified, recovered, retrying };
 }
 
 export function evaluateHousekeepingLag(row, now) {

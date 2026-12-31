@@ -3,6 +3,7 @@ import { localParts } from "../../core/clock.mjs";
 import { localZone } from "../zone.mjs";
 import { forecast as replay } from "./forecast.mjs";
 import { learn } from "./aim.mjs";
+import { sayReason } from "./who.mjs";
 
 export function past(hub) {
   return hub.store.all(`SELECT t.kind,t.class,t.zone,t.size,t.number,s.model,
@@ -120,16 +121,19 @@ function noticeCopy(hub, group) {
     return { title, why, detail: why };
   }
   if (group.kind === "day") {
+    const raiseCmd = failure.personal ? "swarm member budget '$40'" : "swarm set dayBudget '$40'";
+    const zeroRaiseCmd = failure.personal ? "swarm member budget '$20'" : "swarm set dayBudget '$20'";
+    const clearCmd = failure.personal ? "swarm member budget --off" : "swarm set dayBudget ''";
     const title = zh
       ? (failure.zero ? "工作已暂停：每日预算为 0" : "工作已暂停：今日预算已用完")
       : (failure.zero ? "Work paused: day budget is 0" : "Work paused: day budget is used up");
     const why = zh
       ? (failure.zero
-        ? `每日预算上限为 0，任务无法开始。${wait}请运行 swarm set dayBudget '$20' 提高上限，或运行 swarm set dayBudget '' 取消每日上限。`
-        : `今日预算已用完，任务会等到次日零点恢复。${wait}如需继续，请运行 swarm set dayBudget '$40' 提高上限。`)
+        ? `每日预算上限为 0，任务无法开始。${wait}请运行 ${zeroRaiseCmd} 提高上限，或运行 ${clearCmd} 取消每日上限。`
+        : `今日预算已用完，任务会等到次日零点恢复。${wait}如需继续，请运行 ${raiseCmd} 提高上限。`)
       : (failure.zero
         ? `${failure.say}. ${wait}`
-        : `${failure.say}. ${wait} Raise it with swarm set dayBudget '$40' or wait until midnight.`);
+        : `${failure.say}. ${wait} Raise it with ${raiseCmd} or wait until midnight.`);
     return { title, why, detail: why };
   }
   if (group.kind === "away") {
@@ -150,12 +154,15 @@ function noticeCopy(hub, group) {
     return { title, why, detail: why };
   }
   const single = group.tasks.length === 1;
+  const reasonText = sayReason(failure, zh ? "zh" : "en");
   const title = single
-    ? (zh ? `T${group.tasks[0].number} 无法开始：${failure.say}` : `T${group.tasks[0].number} cannot run: ${failure.say}`)
-    : (zh ? `${group.tasks.length} 项任务无法开始：${failure.say}` : `${group.tasks.length} tasks cannot run: ${failure.say}`);
-  const why = `${failure.say}. ${wait}`;
+    ? (zh ? `T${group.tasks[0].number} 无法开始：${reasonText}` : `T${group.tasks[0].number} cannot run: ${reasonText}`)
+    : (zh ? `${group.tasks.length} 项任务无法开始：${reasonText}` : `${group.tasks.length} tasks cannot run: ${reasonText}`);
+  const why = zh ? `${reasonText}。${wait}` : `${reasonText}. ${wait}`;
   return { title, why, detail: why };
 }
+
+const ownNotice = (hub, row) => Boolean(row) && (!hub.ledger || hub.ledger.owns("notice", row));
 
 export function clearExplain(hub, id, why = "task closed") {
   hub.live.impossible?.delete(id);
@@ -163,6 +170,14 @@ export function clearExplain(hub, id, why = "task closed") {
   hub.modules.human?.settle?.(hub, "impossible/" + id, why);
   hub.modules.human?.settle?.(hub, "away/" + id, why);
   hub.modules.human?.settle?.(hub, "dispatch:impossible:" + id, why);
+  if (!hub.tables.notice || !hub.modules.human?.settle) return;
+  const here = hub.ledger?.id ?? "here", ref = "task/" + id;
+  for (const n of hub.tables.notice.all("WHERE hub=? AND source LIKE 'dispatch:%' AND era IS NULL AND state IN ('below','open','back')", here)) {
+    if (!ownNotice(hub, n) || !Array.isArray(n.about) || !n.about.includes(ref)) continue;
+    const rest = n.about.filter(x => x !== ref);
+    if (!rest.length) hub.modules.human.settle(hub, n.source, why);
+    else hub.tables.notice.set(n.id, { about: rest, changed: hub.now() });
+  }
 }
 
 export function explain(hub, task, failure, { notify = true } = {}) {
@@ -186,6 +201,7 @@ export function explain(hub, task, failure, { notify = true } = {}) {
 /** Synchronize one For you notice per shared blocking cause (never one per task), settling causes that cleared. */
 export function syncBlockNotices(hub, entries = [], { scoped = true } = {}) {
   if (!hub.modules.human?.raise || !hub.tables.notice) return;
+  const here = hub.ledger?.id ?? "here";
   const groups = new Map();
   for (const { task, failure } of entries) {
     const spec = blockSpec(hub, task, failure);
@@ -203,9 +219,10 @@ export function syncBlockNotices(hub, entries = [], { scoped = true } = {}) {
     const about = group.tasks.map(t => "task/" + t.id);
     const { title, why, detail } = noticeCopy(hub, group);
     const existing = hub.tables.notice.first(
-      "WHERE cause=? AND era IS NULL AND state IN ('below','open','back')", key
+      "WHERE hub=? AND cause=? AND era IS NULL AND state IN ('below','open','back')", here, key
     );
     if (existing) {
+      if (!ownNotice(hub, existing)) continue;
       const mergedAbout = [...new Set([...(existing.about ?? []), ...about])];
       if (existing.title !== title || existing.why !== why || mergedAbout.length !== (existing.about?.length ?? 0)) {
         hub.tables.notice.set(existing.id, { title, why, detail, about: mergedAbout, changed: hub.now() });
@@ -220,8 +237,8 @@ export function syncBlockNotices(hub, entries = [], { scoped = true } = {}) {
     });
   }
   if (!scoped) return;
-  for (const n of hub.tables.notice.all("WHERE source LIKE 'dispatch:%' AND era IS NULL AND state IN ('below','open','back')")) {
-    if (groups.has(n.cause)) continue;
+  for (const n of hub.tables.notice.all("WHERE hub=? AND source LIKE 'dispatch:%' AND era IS NULL AND state IN ('below','open','back')", here)) {
+    if (!ownNotice(hub, n) || groups.has(n.cause)) continue;
     if (n.zone && !localZone(hub, n.zone)) continue;
     hub.modules.human.settle(hub, n.cause, "work can run again");
   }

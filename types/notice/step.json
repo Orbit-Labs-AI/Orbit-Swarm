@@ -30,5 +30,37 @@
       "done",
       "cant"
     ]
-  }
+  },
+  "cases": [
+    {
+      "say": "Wait silence, no standing and step cause are accepted",
+      "take": {
+        "silence": "wait",
+        "keep": "no",
+        "cause": "ask:{about}:{title}"
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Altered cause template is refused",
+      "take": {
+        "cause": "other:{about}:{title}"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Silence below wait is refused",
+      "take": {
+        "silence": "no"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Standing answer below no is refused",
+      "take": {
+        "keep": "exact"
+      },
+      "then": "refused"
+    }
+  ]
 }

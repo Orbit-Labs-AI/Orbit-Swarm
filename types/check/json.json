@@ -13,7 +13,8 @@
         "code": 0
       },
       "then": {
-        "holds": true
+        "holds": true,
+        "unknown": false
       }
     },
     {
@@ -22,7 +23,18 @@
         "code": 1
       },
       "then": {
-        "holds": false
+        "holds": false,
+        "unknown": false
+      }
+    },
+    {
+      "say": "Inherited tool error (126) is unknown",
+      "facts": {
+        "code": 126
+      },
+      "then": {
+        "holds": false,
+        "unknown": true
       }
     }
   ],

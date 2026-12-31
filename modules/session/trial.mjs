@@ -101,7 +101,7 @@ export async function tryHarness(hub, { id, model, spend = false, kit = false },
           });
         }
         return f.kind === "ended";
-      }, () => send("Run swarm me once and tell me your role."));
+      }, () => send("Run the shell command `swarm me` once and tell me your role."));
       ok = stepped;
     } else if (step === "stop") {
       log.resetTurn();

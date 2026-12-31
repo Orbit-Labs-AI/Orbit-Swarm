@@ -112,7 +112,7 @@ export const members = (all) => h("div", { class: "wide-table stacked", key: "me
   const by = Map.groupBy(person.grants.filter(({ zone }) => zone === "*" || person.id !== "user"), ({ right }) => right), n = person.deviceCount ?? 0;
   return h("tr", { key: person.id, class: person.id === chosen ? "chosen" : null }, h("th", { scope: "row" }, personHead(person), person.id !== nameOf(person) && !person.isMe && person.id !== "guest" ? h("small", null, "@" + person.id) : null),
     h("td", null, by.size ? RIGHTS.toReversed().filter((right) => by.has(right)).map((right) => h("span", { key: right, class: "right-in" }, bars(RIGHTS.indexOf(right)), h("span", null, t(NAMES[RIGHTS.indexOf(right)])), h("small", null, listing(by.get(right).map(({ zone }) => placeName(zone)))))) : h("span", { class: "soft" }, t(NAMES[0]))),
-    h("td", null, n ? t(n === 1 ? "on 1 device" : "on {n} devices", { n: count(n) }) : h("span", { class: "soft" }, person.id === "guest" ? "" : t("no device"))));
+    h("td", null, n ? t(n === 1 ? "on 1 device" : "on {n} devices", { n: count(n) }) : person.id === "user" ? t("This machine") : h("span", { class: "soft" }, person.id === "guest" ? "" : t("no device"))));
 }))));
 
 /** Inviting somebody, or a device of one's own: a name, where, what may be done there, and for how long it holds. The code comes back once and stands nowhere else. */

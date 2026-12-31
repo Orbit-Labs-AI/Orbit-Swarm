@@ -26,5 +26,29 @@
     "voices": 1,
     "climbs": true,
     "agent": true
-  }
+  },
+  "cases": [
+    {
+      "say": "Exact standing match and climbing to lead are accepted",
+      "take": {
+        "keep": "exact",
+        "climbs": true
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Looser alike standing match is refused",
+      "take": {
+        "keep": "alike"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Disabling climb to lead is refused",
+      "take": {
+        "climbs": false
+      },
+      "then": "refused"
+    }
+  ]
 }

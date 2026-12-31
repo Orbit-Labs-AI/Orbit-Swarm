@@ -14,6 +14,79 @@ import { familyOf, keyOf, resolveModel, MODELS } from "../session/models.mjs";
 import { briefing, group, judge, move, nameOf, packOf, startable } from "../task.mjs";
 import { modelLimit, hold, chosen, candidates, select, launchOffer, full, roleOf, branchOf, personOf, rateOf } from "./choice.mjs";
 
+function verifierFamily(s) {
+  return s.family ?? familyOf(s.model) ?? (s.origin === "own"
+    ? (s.harness === "claude" ? "claude" : s.harness === "codex" ? "openai" : s.harness === "gemini" ? "google" : "own")
+    : undefined);
+}
+
+function baseRoleOf(hub, role) {
+  return hub.modules.post?.baseRole?.(hub, role) ?? role;
+}
+
+function isVerifyOnly(hub, s) {
+  if (!s) return false;
+  const held = hub.tables.post?.all("WHERE session=? AND state='held' AND (until IS NULL OR until>?)", s.name, hub.now()) ?? [];
+  if (held.length) return held.every(p => baseRoleOf(hub, p.role) === "verify");
+  return baseRoleOf(hub, s.role) === "verify";
+}
+
+function hasOpenProofInvite(hub, name) {
+  if (!hub.tables.proof) return false;
+  return hub.tables.proof.all("WHERE state='asking' AND ended IS NULL").some(p =>
+    p.asked?.some(a => !a.void && a.agent === name && a.names?.some(n => !a.done?.includes(n))));
+}
+
+function independentOk(hub, task, s) {
+  if (!task || !hub.modules.post?.independent) return true;
+  const ind = hub.modules.post.independent(hub, task, s);
+  const m = /^submission author @(\S+) has ambiguous lineage$/.exec(ind.why ?? "");
+  return Boolean(ind.ok || /submission authorship is unknown/.test(ind.why ?? "") || (m && !hub.tables.session.get(m[1])));
+}
+
+function canVerify(hub, s, zone, { person, isPrivate = false, task, proof, exclude = [] } = {}) {
+  if (!s || s.ended != null || s.after || s.era || !localZone(hub, zone)) return false;
+  try { within(hub, s, zone); } catch { return false; }
+  const held = hub.tables.post?.all("WHERE session=? AND state='held' AND (until IS NULL OR until>?)", s.name, hub.now()) ?? [];
+  if (held.length) {
+    if (!held.some(p => p.zone === zone && baseRoleOf(hub, p.role) === "verify")) return false;
+  } else if (s.zone !== zone || baseRoleOf(hub, s.role) !== "verify") return false;
+  if ((isPrivate || s.person) && person !== (s.person || "user")) return false;
+  if (exclude.includes(s.name)) return false;
+  if (task && !independentOk(hub, task, s)) return false;
+  if (proof) {
+    if (proof.ended != null || proof.state !== "asking") return false;
+    if (proof.asked?.some(a => !a.void && a.agent === s.name && a.names?.every(n => a.done?.includes(n)))) return false;
+  }
+  return Boolean(verifierFamily(s));
+}
+
+function idleOwnVerifiers(hub, p, d, zone, task) {
+  const rows = hub.tables.session.all("WHERE era IS NULL AND ended IS NULL AND after IS NULL AND origin='own' AND state IN ('idle','working') ORDER BY since, name");
+  const apart = [], same = [];
+  for (const s of rows) {
+    if (hub.tables.task.count("era IS NULL AND ((owner=? AND state='doing') OR (verifier=? AND state='verify'))", s.name, s.name)) continue;
+    if (hasOpenProofInvite(hub, s.name)) continue;
+    if (!canVerify(hub, s, zone, { person: p.person, isPrivate: Boolean(d.private || p.sheet.private), task, proof: p, exclude: d.exclude })) continue;
+    const fam = verifierFamily(s);
+    if (d.apart?.includes(fam)) same.push(s);
+    else apart.push(s);
+  }
+  return { apart, same };
+}
+
+export function releaseIdleOwnVerifiers(hub, taskId) {
+  const rows = taskId
+    ? hub.tables.session.all("WHERE era IS NULL AND ended IS NULL AND after IS NULL AND origin='own' AND state='working' AND task=?", taskId)
+    : hub.tables.session.all("WHERE era IS NULL AND ended IS NULL AND after IS NULL AND origin='own' AND state='working'");
+  for (const s of rows) {
+    if (!isVerifyOnly(hub, s)) continue;
+    if (hub.tables.task.count("era IS NULL AND ((owner=? AND state='doing') OR (verifier=? AND state='verify'))", s.name, s.name)) continue;
+    if (hasOpenProofInvite(hub, s.name)) continue;
+    change(hub, s.name, { state: "idle", task: null });
+  }
+}
+
 function idleIn(hub, task, key) {
   return hub.tables.session.all(`AS s WHERE era IS NULL AND ended IS NULL AND after IS NULL AND state = 'idle' AND zone IS ? AND role = ? AND context < ?
     AND NOT EXISTS (SELECT 1 FROM task WHERE task.id = s.task AND era IS NOT NULL)
@@ -101,12 +174,14 @@ export function assign(hub, task, name, caller, { transfer, opening, syncPlace }
         for (const a of proof.asked) if (!a.void && a.agent === t.verifier) hub.modules.check.cancel(hub, proof.id, a.invite, "reassigned");
       }
       const epoch = hub.modules.task.give(hub, { task: t.id, what: "verify", person: t.person }, { session: name });
+      if (t.waits || t.lacks) hub.modules.task.waits(hub, t, null);
       if (proof && proof.ended == null && proof.state === "asking" &&
           !proof.asked.some(a => !a.void && a.agent === name && a.names.some(n => !a.done.includes(n)))) {
         hub.modules.check.invite(hub, proof.id, {
-          agent: name, person: s.person ?? proof.person, family: s.family ?? familyOf(s.model),
+          agent: name, person: s.person ?? proof.person, family: verifierFamily(s),
           class: s.model ? s.model + (s.effort ? ":" + s.effort : "") : undefined, epoch
         });
+        hub.live.waitingProofs?.delete(proof.id);
       }
     }
     const branch = task.branch ?? pack.find(t => t.branch)?.branch;
@@ -132,15 +207,16 @@ export function assign(hub, task, name, caller, { transfer, opening, syncPlace }
     else if (!opening && caller.name !== name) tell(hub, name, `${summary}. Use swarm proof show T${task.number}.`, { task: task.id, urgent: true });
     return summary;
   }
+  const running = transfer && task.state === "doing";
+  const first = running ? task : startable(hub).find(t => t.members.includes(task.id));
+  if (!first) fail("state", `T${task.number} is not ready or another author has its files`);
   if (!transfer && !opening) {
+    if (isVerifyOnly(hub, s)) fail("right", "verify sessions only take tasks in verification; use swarm next to find verification work");
     for (const [who, offer] of hub.live.offers ?? []) {
       if (who !== name && offer.ids?.has(task.id) && offer.until > hub.clock.steady()) fail("clash", "offered to another worker");
     }
     if (!permitted(hub, name, task, s.zone)) fail("right", "this task needs a different worker");
   }
-  const running = transfer && task.state === "doing";
-  const first = running ? task : startable(hub).find(t => t.members.includes(task.id));
-  if (!first) fail("state", `T${task.number} is not ready or another author has its files`);
   const pack = packOf(hub, first);
   if (running && pack.some(t => t.state !== "doing")) fail("state", "finish the verification before passing this pack on");
   if (running) {
@@ -263,9 +339,45 @@ export function needed(hub, { data: d, zone }) {
     task: task?.id,
     epoch: p.epoch, agent: { apart: { names: d.exclude, must: true, families: d.apart } } };
   const member = p.person !== hub.modules.resource.owner(hub);
-  if (hold(hub, claim) || !member && full(hub)) return;
+  if (hold(hub, claim)) return;
+  const inviteOwn = (s, sameFamily) => {
+    const epoch = task ? hub.modules.task.give(hub, claim, { session: s.name }) : p.epoch;
+    if (task && (task.waits || task.lacks)) hub.modules.task.waits(hub, task, null);
+    const branch = task?.branch ?? null;
+    change(hub, s.name, { task: task?.id ?? s.task, zone: s.zone ?? zone, branch: branch ?? s.branch ?? null, title: "Verify P" + p.id, state: "working" });
+    hub.modules.check.invite(hub, p.id, { names, agent: s.name, person: s.person ?? p.person,
+      family: verifierFamily(s), class: s.model ? s.model + (s.effort ? ":" + s.effort : "") : undefined, epoch, sameFamily });
+    const label = task ? `P${p.id} for T${task.number}` : `P${p.id}`;
+    const needsPlace = Boolean(task && branch && (branch !== s.branch || !s.cwd));
+    if (needsPlace) {
+      const placeSpec = { ...s, task: task.id, session: s.name, role: "verify", branch, zone, cwd: null,
+        ...(task.spec?.subject?.commit && { commit: task.spec.subject.commit }) };
+      hub.after(async () => {
+        if (hub.closing) return;
+        if (hub.modules.repo?.configured?.(hub, task)) {
+          const place = await hub.modules.repo.place(hub, placeSpec);
+          if (hub.closing || hub.tables.session.get(s.name)?.branch !== branch) return;
+          change(hub, s.name, { cwd: place.cwd });
+          tell(hub, s.name, `Invited to verify ${label}: ${names.join(", ")}. Your checkout is ${place.cwd}. Use swarm proof show P${p.id}.`, { task: task.id, urgent: true });
+          return;
+        }
+        tell(hub, s.name, `Invited to verify ${label}: ${names.join(", ")}. Use swarm proof show P${p.id}.`, { task: task.id, urgent: true });
+      });
+    } else {
+      tell(hub, s.name, `Invited to verify ${label}: ${names.join(", ")}. Use swarm proof show P${p.id}.`, { ...(task && { task: task.id }), urgent: true });
+    }
+    pending.delete(d.proof);
+    return true;
+  };
+  const manual = idleOwnVerifiers(hub, p, d, zone, task);
+  if (manual.apart.length) return inviteOwn(manual.apart[0], false);
+  if (!member && full(hub)) {
+    if (manual.same.length && !d.security && !(p.kind === "trial" && p.about?.startsWith("file/")))
+      return inviteOwn(manual.same[0], true);
+    return;
+  }
   const machines = member ? hub.tables.resource.all("WHERE kind='machine' AND person=?", p.person)
-    .filter(r => hub.tables.device.get(r.node)?.person === p.person) : [];
+    .filter(r => { const d = hub.tables.device.get(r.node); return d?.person === p.person && d.state !== "cut"; }) : [];
   const eligible = new Set(member ? machines.map(m => m.node) : [node]);
   if (task) claim.epoch = nextEpoch(hub, task);
   const estimates = history(hub), levels = scope(hub, claim);
@@ -281,8 +393,18 @@ export function needed(hub, { data: d, zone }) {
     return !o.waitBudget || allot(settled, cost, claim);
   });
   const apart = pool.filter(o => !d.apart.includes(o.family));
+  if (!apart.length && manual.same.length && !d.security && !(p.kind === "trial" && p.about?.startsWith("file/")))
+    return inviteOwn(manual.same[0], true);
   const single = !apart.length && pool.length > 0;
   if (!pool.length || single && p.kind === "trial" && p.about?.startsWith("file/")) {
+    if (bound && task && task.state === "verify" && !pool.length) {
+      const lacks = !available.length ? "signin" : "policy";
+      const waits = !available.length
+        ? "Waiting for a verifier: connect a model (swarm connect) or enter a tester (swarm enter --role verify --zone " + zone + ")."
+        : "No verifier fits the model rules and budget.";
+      if (task.waits !== waits || task.lacks !== lacks) hub.modules.task.waits(hub, task, { for: lacks, say: waits });
+      return;
+    }
     pending.delete(d.proof);
     hub.modules.check.decide(hub, p.id, !available.length ? "harness" : !pool.length ? "policy" : "family");
     return;
@@ -300,9 +422,10 @@ export function needed(hub, { data: d, zone }) {
   const input = { ...claim, proof: p.id, account: offer.account, expected: expected(estimates.estimate(sample, offer)) };
   const lease = member ? null : hub.modules.resource.reserve(hub, input);
   if (!member && !lease.held) return;
-  const s = open(hub, { role: "verify", task: claim.task, zone, person: p.person, ...launch,
+  const s = open(hub, { role: "verify", task: claim.task, proof: p.id, zone, person: p.person, ...launch,
     epoch: lease?.epoch ?? claim.epoch, slot: "verify", lease: lease?.id, title: "Verify P" + p.id, text: "Check P" + p.id + ": " + names.join(", ") });
   const epoch = claim.task ? hub.modules.task.give(hub, claim, { session: s.name }) : lease?.epoch ?? claim.epoch;
+  if (task && (task.waits || task.lacks)) hub.modules.task.waits(hub, task, null);
   if (member) sendAgent(hub, s, input, claim.task ? [claim.task] : []);
   else hub.tables.lease.set(lease.id, { session: s.name });
   hub.modules.check.invite(hub, p.id, { names, agent: s.name, person: p.person,
@@ -346,6 +469,7 @@ function permitted(hub, name, task, zone) {
   if (!localZone(hub, task.zone)) return false;
   const worker = hub.tables.session.get(name);
   if (!worker || worker.ended != null || worker.after || worker.era) return false;
+  if (isVerifyOnly(hub, worker)) return false;
   const held = hub.tables.post.all("WHERE session=? AND state='held' AND (until IS NULL OR until>?)", name, hub.now());
   if (held.length) {
     if (!held.some(p => p.zone === task.zone)) return false;
@@ -361,21 +485,53 @@ function permitted(hub, name, task, zone) {
   });
 }
 
+function verifiable(hub, name, zone) {
+  const worker = hub.tables.session.get(name);
+  if (!worker || worker.ended != null || worker.after || worker.era) return [];
+  const rows = hub.tables.task.all("WHERE era IS NULL AND state='verify' AND verifier IS NULL AND proof IN ('agent','sheet') ORDER BY priority, number");
+  const seen = new Set(), out = [];
+  for (const t of rows) {
+    const key = t.pack ? t.zone + "/" + t.pack : t.id;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const members = packOf(hub, t);
+    if (members.some(m => m.state === "doing")) continue;
+    const pack = members.filter(m => m.state === "verify");
+    if (!pack.length || pack.some(m => m.verifier && !hub.tables.session.get(m.verifier)?.ended)) continue;
+    if (pack.some(m => m.proof === "checks" || m.proof === "human")) continue;
+    const ok = pack.every(m => {
+      const proof = m.spec?.proof ? hub.tables.proof.get(m.spec.proof) : undefined;
+      if (m.proof === "sheet" && (!proof || proof.ended != null || proof.state !== "asking")) return false;
+      return canVerify(hub, worker, m.zone, {
+        person: personOf(hub, m), isPrivate: Boolean(m.private || m.spec?.private),
+        task: m, proof, exclude: proof?.sheet?.participants ?? []
+      }) && (!zone || hub.tables.post?.count("session=? AND state='held' AND (until IS NULL OR until>?)", name, hub.now()) || m.zone === zone);
+    });
+    if (ok) out.push({ ...t, members: pack.map(m => m.id), verify: true });
+  }
+  return out;
+}
+
 export function offerReady(hub, list) {
   const offers = hub.live.offers;
   if (!offers?.size) return;
   list ??= startable(hub);
+  const eligibleFor = (name, zone) => {
+    const worker = hub.tables.session.get(name);
+    if (isVerifyOnly(hub, worker)) return verifiable(hub, name, zone);
+    return list.filter(t => permitted(hub, name, t, zone));
+  };
   const reserved = new Set();
   for (const [name, offer] of offers) {
     if (!offer.ids) continue;
-    const eligible = new Set(list.filter(t => permitted(hub, name, t, offer.zone)).flatMap(t => t.members));
+    const eligible = new Set(eligibleFor(name, offer.zone).flatMap(t => t.members));
     for (const id of offer.ids) if (!eligible.has(id)) offer.ids.delete(id);
     if (!offer.ids.size || offer.until <= hub.clock.steady()) release(hub, name);
     else for (const id of offer.ids) reserved.add(id);
   }
   for (const [name, offer] of offers) {
     if (offer.ids) continue;
-    const choices = list.filter(t => !t.members.some(id => reserved.has(id)) && permitted(hub, name, t, offer.zone)).slice(0, 3);
+    const choices = eligibleFor(name, offer.zone).filter(t => !t.members.some(id => reserved.has(id))).slice(0, 3);
     if (!choices.length) continue;
     offer.ids = new Set(choices.flatMap(t => t.members));
     for (const id of offer.ids) reserved.add(id);
@@ -383,6 +539,10 @@ export function offerReady(hub, list) {
     offer.until = hub.clock.steady() + span;
     hub.later("next " + name, span, () => release(hub, name));
     offer.finish(choices.map(t => {
+      if (t.verify) {
+        const proofLabel = t.spec?.proof ? ` (P${t.spec.proof})` : "";
+        return `${nameOf(t)} — priority ${t.priority}, waiting for verification${proofLabel}. Take it with swarm task take T${t.number}`;
+      }
       const n = hub.store.value("SELECT count(*) FROM edge JOIN task ON id = task WHERE needs = ? AND edge.state = 'valid' AND era IS NULL AND task.state = 'waiting'", t.id);
       const why = n ? `unblocks ${some(n, "task")}` : t.members.length > 1 ? `pack of ${t.members.length}` : "its files are free";
       return `${nameOf(t)} — priority ${t.priority}, ${why}. Take it with swarm task take T${t.number}`;

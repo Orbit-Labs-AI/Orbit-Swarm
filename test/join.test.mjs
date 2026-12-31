@@ -1356,10 +1356,14 @@ test("S3-07 denied commands report 403 right (not typo guesses), wildcard rights
   t.after(() => cli.close());
 
   // 1. Existing commands denied by right return 403 right naming whom to ask, never unknown/near guesses
-  await assert.rejects(invoke(cli, ["set", "dayBudget", "$20"]), err => err.error === "right" && /admin/i.test(err.say));
+  await assert.rejects(invoke(cli, ["set", "dayBudget", "$20"]), err => err.error === "right" && /admin/i.test(err.say) && /swarm member budget/i.test(err.say));
   await assert.rejects(invoke(cli, ["task", "give", "T1", "@bot"]), err => err.error === "right" && /lead/i.test(err.say));
   await assert.rejects(invoke(cli, ["member", "invite", "bob", "--zone", "docs"]), err => err.error === "right" && /admin/i.test(err.say));
-  await assert.rejects(invoke(cli, ["zone", "open", "lab"]), err => err.error === "right" && /admin/i.test(err.say) && !/no zone \*/i.test(err.say));
+  await assert.rejects(invoke(cli, ["zone", "open", "lab"]), err => err.error === "right" && /lead on the whole board/i.test(err.say) && /admin/i.test(err.say) && !/no zone \*/i.test(err.say));
+  // Colleague can manage own personal daily budget over the member line
+  assert.equal((await cli.do("member.budget", { amount: "$20" })).budget, "$20");
+  assert.equal((await cli.do("member.budget", {})).budget, "$20");
+  assert.equal((await cli.do("member.budget", { off: true })).budget, "");
 
   // Real typos still report unknown + near; confined agents still see unknown (no table leak)
   await assert.rejects(invoke(cli, ["task", "shwo", "T1"]), err => err.error === "unknown" && err.near?.includes("task.show"));
@@ -1450,4 +1454,106 @@ test("S6-01 server leave allows rejoin in same SWARM_ROOT after connect/harness 
     dispatchProgram(["join", await invite("nora", false), "--name", "mac", "--store", "file"], { root: soloDir }),
     err => err.status === 409 && /SWARM_ROOT/.test(err.message)
   );
+});
+
+test("S6-04 swarm me reports waits/cut/offline with since & reason, member cut purges cut machine resources, and public off ends live SSE stream with event: again", { timeout: 20000 }, async t => {
+  const { hub: server, invite } = await board(t);
+
+  // 1. Waiting (--confirm) device: swarm me reports waiting state, never "You are user (user)."
+  const waitDir = mkdtempSync(join(root, "s604-wait-"));
+  await dispatchProgram(["join", await invite("nora", true), "--name", "mac", "--store", "file"], { root: waitDir });
+  const waitHub = kernel(t, join(waitDir, "state", "board.db"));
+  await waitHub.modules.node.start(waitHub);
+  t.after(() => waitHub.modules.node.stop(waitHub));
+  const waitDoor = join(root, "s604-wait.sock"), waitSrv = commandServer(waitHub);
+  waitSrv.listen(waitDoor);
+  await once(waitSrv, "listening");
+  t.after(() => { waitSrv.closeAllConnections(); waitSrv.close(); });
+  const waitCli = await connect({ door: waitDoor });
+  t.after(() => waitCli.close());
+
+  const waitMeEn = await invoke(waitCli, ["me"], { lang: "en" });
+  assert.match(waitMeEn, /Waiting for confirmation/i);
+  assert.doesNotMatch(waitMeEn, /You are user/);
+  const waitMeZh = await invoke(waitCli, ["me"], { lang: "zh" });
+  assert.match(waitMeZh, /正在等待确认/);
+  const waitMeJson = JSON.parse(await invoke(waitCli, ["me", "--json"]));
+  assert.equal(waitMeJson.state, "waits");
+  assert.equal(waitMeJson.role, "member");
+
+  // 2. Joined colleague Mara: publishes machine resource, then Host cuts Mara -> resource purged and swarm me reports cut + reason + since
+  const maraDir = mkdtempSync(join(root, "s604-mara-"));
+  await dispatchProgram(["join", await invite("mara", false), "--name", "laptop", "--store", "file"], { root: maraDir });
+  const mara = kernel(t, join(maraDir, "state", "board.db"));
+  await mara.modules.resource.report(mara, { cores: 4, cpu: 0, memory: 8, free: 6, disk: 40, totalDisk: 50 }, []);
+  await mara.modules.node.start(mara);
+  t.after(() => mara.modules.node.stop(mara));
+  for (let i = 0; i < 40 && !mara.live.memberClient.online; i++) await new Promise(r => setTimeout(r, 30));
+  for (let i = 0; i < 40 && !server.tables.resource.get("mara.laptop"); i++) await new Promise(r => setTimeout(r, 30));
+  assert.ok(server.tables.resource.get("mara.laptop"));
+
+  const mDoor = join(root, "s604-mara.sock"), mSrv = commandServer(mara);
+  mSrv.listen(mDoor);
+  await once(mSrv, "listening");
+  t.after(() => { mSrv.closeAllConnections(); mSrv.close(); });
+  const mCli = await connect({ door: mDoor });
+  t.after(() => mCli.close());
+
+  await server.do("member.cut", { args: { who: "mara", why: "The survey is over" } }, local);
+  for (let i = 0; i < 50 && mara.tables.node_line.get(1)?.state !== "cut"; i++) await new Promise(r => setTimeout(r, 30));
+
+  // Cut machine resource is purged from server resource table, usable(), and Overview machines
+  assert.equal(server.tables.resource.get("mara.laptop"), undefined);
+  assert.equal(server.read("boot", {}, local).machines.some(m => m.id === "mara.laptop"), false);
+  assert.equal(server.modules.resource.usable(server, { person: "mara", zone: "docs" }).some(r => r.resource.node === "mara.laptop"), false);
+
+  // swarm me after cut reports cut state, reason, since, and swarm down && swarm server leave (EN & ZH)
+  const cutMeEn = await invoke(mCli, ["me"], { lang: "en" });
+  assert.match(cutMeEn, /Cut off/);
+  assert.match(cutMeEn, /The survey is over/);
+  assert.match(cutMeEn, /swarm down && swarm server leave/);
+  assert.doesNotMatch(cutMeEn, /You are user/);
+  const cutMeZh = await invoke(mCli, ["me"], { lang: "zh" });
+  assert.match(cutMeZh, /已与.*断开/);
+  assert.match(cutMeZh, /The survey is over/);
+  assert.match(cutMeZh, /swarm down && swarm server leave/);
+  const cutMeJson = JSON.parse(await invoke(mCli, ["me", "--json"]));
+  assert.equal(cutMeJson.state, "cut");
+  assert.equal(cutMeJson.why, "The survey is over");
+  assert.equal(typeof cutMeJson.since, "number");
+
+  // 3. Joined colleague Claire: opens live SSE /api/stream, then Host runs public off -> stream ends immediately with event: soon
+  const claireDir = mkdtempSync(join(root, "s604-claire-"));
+  await dispatchProgram(["join", await invite("claire", false), "--name", "laptop", "--store", "file"], { root: claireDir });
+  const claire = kernel(t, join(claireDir, "state", "board.db"));
+  await claire.modules.resource.report(claire, { cores: 4, cpu: 0, memory: 8, free: 6, disk: 40, totalDisk: 50 }, []);
+  await claire.modules.node.start(claire);
+  t.after(() => claire.modules.node.stop(claire));
+  for (let i = 0; i < 40 && !claire.live.memberClient.online; i++) await new Promise(r => setTimeout(r, 30));
+  assert.equal(claire.live.memberClient.online, true);
+
+  const cSrv = commandServer(claire);
+  await new Promise(r => cSrv.listen(0, "127.0.0.1", r));
+  t.after(() => { cSrv.closeAllConnections(); return new Promise(r => cSrv.close(r)); });
+  const cPort = cSrv.address().port;
+
+  const sseBody = await new Promise((resolve, reject) => {
+    let buf = "", triggered = false;
+    const req = http.get({ host: "127.0.0.1", port: cPort, path: "/api/stream" }, res => {
+      res.setEncoding("utf8");
+      res.on("data", chunk => {
+        buf += chunk;
+        if (!triggered && buf.includes("event: hello")) {
+          triggered = true;
+          server.do("public.off", { args: {} }, local).catch(reject);
+        }
+      });
+      res.on("end", () => resolve(buf));
+      res.on("error", reject);
+    });
+    req.on("error", reject);
+    setTimeout(() => { req.destroy(); reject(new Error("SSE stream did not close on public off: " + buf)); }, 4000).unref();
+  });
+  assert.match(sseBody, /event: hello/);
+  assert.match(sseBody, /event: (?:soon|again)/);
 });

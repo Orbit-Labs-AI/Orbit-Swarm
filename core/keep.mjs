@@ -13,7 +13,9 @@ import { boardActive, boardActiveState, canonicalRoot, checkFiles, ensurePrivate
 import { inspectCopyDb } from "./picture.mjs";
 import { decideRecovery, detectWakeJump, resolveBootId } from "./keep-policy.mjs";
 import { LOG_MAX_BYTES, LOG_MAX_FILES, openRotatingLog, rotateLogFile } from "./log-rotate.mjs";
-import { DB, LOGS, PORT, ROOT, STATE, SWARM_HOME, shiftFolderPath } from "./paths.mjs";
+import { DB, LOGS, PORT, ROOT, STATE, SWARM_HOME } from "./paths.mjs";
+import { sweepShiftFolders, sweepShiftFoldersSync } from "../host/shift-folder.mjs";
+import { bootID, occupiedShiftFolders } from "../host/identity.mjs";
 import { readJsonSafe, writeJsonAtomic } from "./release.mjs";
 import { lastCompleteStep } from "./steps.mjs";
 import { freeze, isManagedShift } from "../host/freeze.mjs";
@@ -63,26 +65,16 @@ export function runningAgents(root = ROOT) {
   return Array.from(rows.iterate()).filter(host.alive);
 }
 
-function cleanShiftFolders(root) {
-  const stateDir = path.join(root, "state");
-  const file = path.join(stateDir, path.basename(DB));
-  if (!fs.existsSync(file)) return;
+export function cleanShiftFolders(root = ROOT) {
   try {
-    const dirs = new Set([stateDir]);
-    try { dirs.add(fs.realpathSync(stateDir)); } catch {}
-    using db = new DatabaseSync(file, { readOnly: true });
-    if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='shift'").get()) return;
-    const row = db.prepare("SELECT value FROM setting WHERE name='board.id'").get();
-    if (!row) return;
-    let board;
-    try { board = JSON.parse(row.value); } catch { board = String(row.value); }
-    for (const s of db.prepare("SELECT session,n,key,began,lease FROM shift WHERE lease IS NOT NULL").all()) {
-      for (const sd of dirs) {
-        const folder = shiftFolderPath(board, sd, { session: { name: s.session }, shift: s, lease: s.lease });
-        try { fs.rmSync(folder, { recursive: true, force: true }); } catch {}
-      }
-    }
-  } catch {}
+    let occupied, boot;
+    try { occupied = occupiedShiftFolders(); } catch { occupied = new Set(); }
+    try { boot = bootID(); } catch { boot = null; }
+    return sweepShiftFoldersSync({
+      root, occupied, bootId: boot,
+      includeOpen: true, includeUnspawned: true, includeForeignDead: false, includeLegacy: false, graceMs: 0
+    });
+  } catch { return { removed: [], remaining: 0, active: 0, more: false }; }
 }
 
 export async function stopAgents(root = ROOT) {
@@ -91,7 +83,9 @@ export async function stopAgents(root = ROOT) {
     host.stop(path.join(root, "state/live", row.session, String(row.n)), row)));
   const failed = results.find(r => r.status === "rejected");
   if (failed) throw failed.reason;
-  cleanShiftFolders(root);
+  await sweepShiftFolders({
+    root, includeOpen: true, includeUnspawned: true, includeForeignDead: false, includeLegacy: false, graceMs: 0
+  }).catch(() => cleanShiftFolders(root));
   return active.length;
 }
 

@@ -24,7 +24,7 @@ export function diagnostic(hub, session, task) {
   const offer = hub.modules.dispatch.diagnosticOffer(hub, task, session, JUDGE_MAX_TOKENS, REVIEW_MS);
   if (!offer) return;
   const { harness, account, model } = offer, row = hub.tables.harness.get(harness);
-  if (!row || row.dir || row.path !== (row.good.path ?? null)) return;
+  if (!row || row.path !== (row.good.path ?? null)) return;
   const key = JSON.stringify([harness, account, model]);
   const brakes = hub.live.effortFailures ??= new Map();
   let brake = brakes.get(key);
@@ -45,7 +45,8 @@ export function diagnostic(hub, session, task) {
     let result;
     brake.pending++;
     try {
-      result = await ask(hub, { harness, model: harness === "pi" ? offer.id : offer.id.slice(account.length + 1), system: instruction,
+      const name = harness !== "pi" && offer.id.startsWith(account + "/") ? offer.id.slice(account.length + 1) : offer.id;
+      result = await ask(hub, { harness, model: name, system: instruction,
         input: checked.text, most, timeoutMs: REVIEW_MS, signal: hub.signal });
     } catch {
       if (hub.closing) return "unsure";
@@ -246,7 +247,7 @@ export class EffortTracker {
       const tool = String(fact.tool ?? "").toLowerCase(), input = mask(String(fact.text ?? ""));
       const isWrite = /^(?:edit|write|filechange|apply_patch|multiedit|write_file|edit_file)$/.test(tool);
       s.pending.set(fact.id, { tool, inputSum: hash("sha256", input), isWrite,
-        file: isWrite ? input.slice(0, 500) : null });
+        file: isWrite && !/^\s*(?:\[|\{)|[\r\n]/.test(input) ? input.slice(0, 500) : null });
       if (s.pending.size > RING_SIZE) s.pending.delete(s.pending.keys().next().value);
     }
     if (fact.kind !== "stepped") return;
@@ -328,11 +329,16 @@ export class EffortTracker {
       return { action: "record-only", reason: "cooldown", signal: signal.signal };
     }
     s.lastJudgeAt = now;
+    // A harness may put a tool title, arguments or patch in place of a path. Only local equality matters here.
+    const names = new Map(), { files, ...detail } = signal.detail ?? {};
     const excerpt = {
-      task: taskId ?? null, signal: signal.signal,
-      detail: signal.detail && { ...signal.detail, files: undefined },
+      task: taskId ?? null, signal: signal.signal, detail,
       sheet: mask(String(sheet)).slice(0, 1200),
-      steps: s.ring.map(({ tool, file, filesChanged }) => ({ tool, file, filesChanged }))
+      steps: s.ring.map(({ tool, file, filesChanged }) => {
+        if (!file) return { tool: READ_ONLY_TOOLS.has(tool) ? "read" : "other" };
+        if (!names.has(file)) names.set(file, names.size + 1);
+        return { tool: "edit", file: names.get(file), outside: files?.includes(file), filesChanged };
+      })
     };
     const verdict = await ask({ maxTokens: JUDGE_MAX_TOKENS, tools: false, cwd: null, input: excerpt });
     if (current && !current()) return { action: "none" };

@@ -10,6 +10,7 @@ import { backup, createBackupKeyStore } from "../core/backup.mjs";
 import { checkIntegrityChild, keep, kept, lives } from "../core/keep.mjs";
 import { begin } from "../core/main.mjs";
 import { Objects } from "../core/object.mjs";
+import { Store } from "../core/store.mjs";
 import { DB, socketAt } from "../core/paths.mjs";
 import { completeAccessReview, isAccessReviewPending, restoreBackup } from "../core/restore.mjs";
 import { checkDisk, watch } from "../modules/watch.mjs";
@@ -150,6 +151,32 @@ describe("K8 §4.9 operational failure drills (Drills 1–5)", { timeout: 25_000
     assert.equal(next.hub.read("health").blockedBy, undefined);
   });
 
+  test("S44 a power cut during reserve creation resumes only an intact prefix of the board's spare", async () => {
+    const state = fs.mkdtempSync(path.join(root, "reserve-"));
+    const file = path.join(state, DB_NAME), spare = path.join(state, "spare");
+    const reserve = async () => {
+      const db = new Store(file);
+      try { await db.reserve(); }
+      finally { db.close(); }
+    };
+    await reserve();
+    const size = fs.statSync(spare).size;
+    assert.equal(size, 64 * 1024 ** 2);
+    fs.truncateSync(spare, 1024 ** 2 + 7);
+    const second = path.join(state, "second");
+    fs.linkSync(spare, second);
+    await assert.rejects(reserve(), /reserve path/);
+    assert.equal(fs.statSync(second).size, 1024 ** 2 + 7);
+    fs.unlinkSync(second);
+    await reserve();
+    assert.equal(fs.statSync(spare).size, size);
+    fs.truncateSync(spare, 1024 ** 2);
+    fs.appendFileSync(spare, "Not reserve data");
+    const before = fs.readFileSync(spare);
+    await assert.rejects(reserve(), /reserve path/);
+    assert.ok(fs.readFileSync(spare).equals(before));
+  });
+
   test("Drill 3 (S44): full disk triggers all three scaled thresholds, refuses false commit on SQLITE_FULL, releases and replenishes spare", async t => {
     const dir = fs.mkdtempSync(path.join(root, "drill3-"));
     const stateDir = path.join(dir, "state");
@@ -158,10 +185,8 @@ describe("K8 §4.9 operational failure drills (Drills 1–5)", { timeout: 25_000
     const hub = kernel(t, dbFile);
     await hub.start();
 
-    // Create a real spare file to exercise release & replenish lifecycle.
     const spareFile = path.join(stateDir, "spare");
-    fs.writeFileSync(spareFile, Buffer.alloc(4096, 1));
-    assert.equal(fs.existsSync(spareFile), true);
+    assert.equal(fs.statSync(spareFile).size, 64 * 1024 ** 2);
 
     const now = hub.now();
     // Threshold 1: warn (<= 20 GiB)
@@ -194,10 +219,10 @@ describe("K8 §4.9 operational failure drills (Drills 1–5)", { timeout: 25_000
     assert.equal(fs.existsSync(spareFile), false, "spare reserve must be released on SQLITE_FULL");
 
     // Recover disk space + replenish spare -> member writes resume cleanly.
-    fs.writeFileSync(spareFile, Buffer.alloc(4096, 2));
     const r4 = await checkDisk(hub, { now: now + 180_000, stateDir, freeBytes: 80 * 1024 ** 3, stateBytes: 100 * 1024 ** 2 });
     assert.equal(r4.status.level, 0);
     assert.equal(r4.status.blockWrites, false);
+    assert.equal(fs.statSync(spareFile).size, 64 * 1024 ** 2);
     assert.doesNotThrow(() => watch.check(hub, "message.send", {}, { name: "alice", role: "member" }));
   });
 

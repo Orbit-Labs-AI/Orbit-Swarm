@@ -1,3 +1,4 @@
+import "./log-words.js";
 import { steps } from "./axis.js";
 import { asked as askedFor, conditions, judged } from "./conditions.js";
 import { deed } from "./deed.js";
@@ -7,9 +8,9 @@ import { hours, shares, stretch } from "./hours.js";
 import { receivedBy, requestPoints } from "./points.js";
 import { goesOn, oneMore, taskDeeds } from "./task-acts.js";
 import { asOf, zoneName } from "./parts.js";
-import { gist, isHollow, isSame, plain } from "./plain.js";
+import { gist, isHollow, isSame, localTitle, plain } from "./plain.js";
 import { hasRounds, limitsOf, loopOf, roundsChart } from "./rounds.js";
-import { language, learn, moves, t, translated } from "./say.js";
+import { heard, language, learn, moves, t, translated } from "./say.js";
 import { present, state, use } from "./store.js";
 import { actor, bare, columns, find, fold, go, href, lines, lookup, nameOf, prose, some, spent, sums, tells, testCounts, titleOf, whoIs } from "./tell.js";
 import { track } from "./track.js";
@@ -164,10 +165,12 @@ const word = m => go("message/" + m.id, gist(m.text, { find, room: 150 })[0], "s
 const reply = (m, answer) => answer?.text ? h("p", { class: "reply" }, h("small", null, t("{who} after {span}", { who: nameOf(answer.from), span: span(answer.at - m.at) })), gist(wordsOf(answer), { find, room: 150 })[0]) : null;
 
 /** What stands in a row: its name, the tone of it, and what one learns from it. */
+const hubNote = (text) => (text && heard(text) ? ofHub(text) : text);
 const TOLD = {
   attempt({ attempt: a, again, task }) {
     const files = (a.conflicts?.files ?? []).map(file => plain(file)).filter(Boolean).slice(0, 3).join(", "), n = a.conflicts && times(a.conflicts.n);
-    return [t(stageOf(task, again)), "", [a.note && !isHollow(plain(a.note)) ? tells(a.note, { room: 200 }) : h("p", { class: "soft" }, hands(a)), a.conflicts && small(files ? t("Clashed {n} with the work of others: {files}", { n, files }) : t("Clashed {n} with the work of others", { n })), !a.landing && failure(a.failed)]];
+    const note = hubNote(a.note);
+    return [t(stageOf(task, again)), "", [note && !isHollow(plain(note)) ? tells(note, { room: 200 }) : h("p", { class: "soft" }, hands(a)), a.conflicts && small(files ? t("Clashed {n} with the work of others: {files}", { n, files }) : t("Clashed {n} with the work of others", { n })), !a.landing && failure(a.failed)]];
   },
   test({ review: r }) {
     const said = (language() === "zh" && r.zh) || translated(r.text), points = (r.points ?? []).filter(p => p.text);
@@ -233,7 +236,8 @@ const LABELS = /^(?:(?:session |final |independent )?(?:report|review|result|han
 /** A file by its own title when that says something, a report otherwise by the first thing it says. */
 export function paperTitle(a) {
   const own = plain(a.title, find), says = own && !isHollow(own) && !LABELS.test(own) && !(a.session && own.includes(a.session));
-  return gist(translated(says || !a.lead ? a.title : a.lead), { find, room: 110 })[0].replace(/[.。]$/, "") || t(a.held ? "Held back" : "File");
+  const raw = gist(translated(says || !a.lead ? a.title : a.lead), { find, room: 110 })[0].replace(/[.。]$/, "");
+  return (raw && localTitle(raw, t)) || t(a.held ? "Held back" : "File");
 }
 export const paper = a => go("artifact/" + a.id, [h("span", null, paperTitle(a)), h("small", null, FILE[a.kind])], "paper-link");
 
@@ -254,7 +258,7 @@ export function taskPage(task) {
   const priority = { 0: "At once", 1: "Before others", 3: "When there is time" }[task.priority], files = (task.files ?? []).filter(a => a.kind !== "brief").sort((a, b) => RANK[a.kind] - RANK[b.kind] || b.at - a.at);
   const reveal = piece => { const row = rows.findLast(row => row.at <= piece.at + 5000) ?? rows[0], node = document.getElementById(row?.key); node?.scrollIntoView({ block: "center", behavior: moves() ? "smooth" : "instant" }); node?.classList.add("found"); setTimeout(() => node?.classList.remove("found"), 1200); };
   const wish = ["Asked for", isRequest ? requestPoints(task) : (asked.length || spec.points?.length) && [asked.map(value => prose(value, { room: 240 })), spec.points?.length ? h("ol", null, some(spec.points, p => h("li", { value: p.n }, prose(p.text)), 8)) : null], asked.reduce((n, text) => n + lines(text), 0) + Math.min(9, spec.points?.length ?? 0) + (isRequest ? 6 : 0), undefined, 0, "messages"];
-  const result = spec.answer || translated(isOver && (spec.said || attempts.findLast(a => a.note && !TALKS.test(plain(a.note)))?.note)), parts = (task.children ?? []).map(id => task.related?.find(one => one.id === id)).filter(Boolean);
+  const rawResult = isOver && (spec.said || attempts.findLast(a => a.note && !TALKS.test(plain(a.note)))?.note), result = spec.answer || (rawResult && (heard(rawResult) ? ofHub(rawResult) : translated(rawResult))), parts = (task.children ?? []).map(id => task.related?.find(one => one.id === id)).filter(Boolean);
   const { steps: way, ahead } = wayOf(task), held = list.filter(one => one.is).length;
   return {
     facts: [sign(task.state), listing([TASK[task.state], isRequest ? KIND.request + " T" + task.n : KIND[task.type], task.zone && zoneName(task.zone), priority && !isOver && t(priority), ...(isRequest && !isOver ? receivedBy(task) : [])]), asOf(task.zone)], title: titleOf(task), tools: [taskDeeds(task), came.length + goes.length ? toChain(task) : null],

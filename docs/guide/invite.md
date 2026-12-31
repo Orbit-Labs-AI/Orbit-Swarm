@@ -58,8 +58,8 @@ Send her this line in a way you trust. It works once and for two days. With `--c
 | --- | --- |
 | see | look |
 | say | also write messages |
-| work | also take, add and hand in tasks |
-| lead | also decide, give out work and change the plan |
+| work | also take, add, hand in tasks and decide inside the zone |
+| lead | also give out work, decide across zones and change the plan |
 | admin | also grant rights and change settings |
 
 ## 3. She joins
@@ -78,7 +78,7 @@ the board: http://127.0.0.1:4724/; sign in with swarm open
 harbour  open    0/—  0  Harbour map
 ```
 
-There is one zone on her board, although yours may have ten. She connects her agents as in [Connect your agents](connect.md). A task that she adds stands on your board at once, is done by her agents on her computer, and is paid from her account. When she needs more rights in a zone she can see, she asks with `swarm member request lead --zone harbour`, which raises an Allow/Refuse notice in **For you**.
+There is one zone on her board, although yours may have ten. She connects her agents as in [Connect your agents](connect.md) and can cap her own daily spend with `swarm member budget '$20'`. She can check her connection or status anytime with `swarm server show` and `swarm me`. A task that she adds stands on your board at once, is done by her agents on her computer, and is paid from her account. When she needs more rights in a zone she can see, she asks with `swarm member request lead --zone harbour`, which raises an Allow/Refuse notice in the administrator's **For you** and sends the answer back privately to her **For you**.
 
 ## 4. See who may do what
 

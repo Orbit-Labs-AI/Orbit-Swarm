@@ -314,3 +314,20 @@ test("S3 S43 resuming a restored shift whose live directory does not exist close
   assert.ok(row.ended != null);
   assert.ok(row.released != null);
 });
+
+test("Day-2: closing a shift without output after a non-final report finalizes reportedFinal so shift n+1 has no report gap", async t => {
+  const { receive } = await import("../modules/session/report.mjs");
+  const { hub, shifts } = runner(t, ":memory:", []);
+  const s = person(hub, "partial", { harness: "play", origin: "hub", state: "working", shift: 1, reported: [1, 2], reportedFinal: 0 });
+  const ref = { session: s.name, n: 1 };
+  hub.store.run(`INSERT INTO shift(session,n,kind,state,request,harness,writer,pid,born,boot,"group",wire,outbox,began,opened)
+    VALUES(?,1,'program','running','{}','play','w-partial',99998,1,'00000000-0000-0000-0000-000000000001',99998,?,'[]',1,1)`, s.name, JSON.stringify({ v: 1, phase: "ready" }));
+  assert.equal(await shifts.resume(ref), true);
+  const updated = hub.tables.session.get(s.name);
+  assert.deepEqual(updated.reported, [1, 2]);
+  assert.equal(updated.reportedFinal, 1);
+  // Shift 2's first report [2, 1] is now accepted cleanly instead of returning a gap.
+  const cursor = { ...updated, shift: 2, lease: "L2", slot: "work", task: "T1", epoch: [1, 1] };
+  const got = receive(cursor, { v: 1, session: s.name, lease: "L2", slot: "work", task: "T1", epoch: [1, 1], shift: 2, lo: 1, n: 1, final: false }, "here", () => {});
+  assert.deepEqual(got.ack, [2, 1]);
+});

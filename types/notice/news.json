@@ -24,5 +24,38 @@
     "voices": 1,
     "climbs": false,
     "agent": true
-  }
+  },
+  "cases": [
+    {
+      "say": "14-day due with wait silence and news cause is accepted",
+      "take": {
+        "due": "14d",
+        "silence": "wait",
+        "keep": "no",
+        "cause": "read:{file}"
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Altered cause template is refused",
+      "take": {
+        "cause": "other:{file}"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "13-day due below 14-day floor is refused",
+      "take": {
+        "due": "13d"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Silence below wait is refused",
+      "take": {
+        "silence": "no"
+      },
+      "then": "refused"
+    }
+  ]
 }

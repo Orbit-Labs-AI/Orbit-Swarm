@@ -54,7 +54,7 @@ function ofHub(text) {
   const own = translated(text), { say, values } = (own === text && heard(text)) || {};
   return say ? t(say, { ...values, ...(values.zone && { zone: zoneName(values.zone) }) }) : own;
 }
-learn({ "{who} asks for the right “{right}” in {zone}": "{who}申请{zone}的“{right}”权限", "With it {who} can {what}.": "获准后，{who}可以{what}。", "the whole swarm": "整个 Swarm" });
+learn({ "{who} asks for the right “{right}” in {zone}": "{who}申请{zone}的“{right}”权限", "With it {who} can {what}.": "获准后，{who}可以{what}。", "the whole swarm": "整个 Swarm", "Review the completed work": "请验收刚完成的工作", "Review {what}": "请验收{what}" });
 /** Somebody asks for a right. The hub wrote that in the language which the board had just then, so it is said anew from what the notice knows, with what follows from a yes. */
 function access({ type, zone, data: { who, right } = {} }) {
   const level = RIGHTS.indexOf(right);
@@ -64,11 +64,29 @@ function access({ type, zone, data: { who, right } = {} }) {
 }
 /** What the hub wrote out of the words that the type of a notice has in both languages is written again in the language of the page. */
 const filled = (text, { data = {} }) => text?.replace(/\{([\w.-]+)\}/g, (_, name) => data[name] ?? "");
+function finishedTitle(n) {
+  if (n.type !== "finished" || typeof n.title !== "string") return undefined;
+  const lang = language(), req = n.data?.request && taskAt(n.data.request);
+  if (lang === "zh" && n.title.startsWith("Review ")) {
+    const rest = n.title.slice(7);
+    if (rest === "the completed work") return t("Review the completed work");
+    const subject = req?.zh || translated(rest);
+    return t("Review {what}", { what: (/^[A-Za-z0-9]/.test(subject) ? " " : "") + subject });
+  }
+  if (lang === "en" && n.title.startsWith("请验收")) {
+    const rest = n.title.slice(3).trim();
+    if (rest === "刚完成的工作") return t("Review the completed work");
+    const subject = (req?.title && !/\p{Script=Han}/u.test(req.title) ? req.title : translated(rest));
+    return t("Review {what}", { what: subject });
+  }
+}
 export function saidIn(n, key) {
   const own = access(n)[key];
   if (own) return own;
   const says = typesOf("notice").find(({ id }) => id === n.type)?.rules?.says;
-  return says?.[language()] && Object.values(says).some((one) => filled(one[key], n) === n[key]) ? filled(says[language()][key], n) : said(n, n[key]);
+  if (says?.[language()] && Object.values(says).some((one) => filled(one[key], n) === n[key])) return filled(says[language()][key], n);
+  if (key === "title") { const fin = finishedTitle(n); if (fin) return fin; }
+  return said(n, n[key]);
 }
 /** Who wants the answer: what the hub raises for an agent comes from that agent, and what it raises for itself from nobody. */
 export const askerOf = (n) => (n.source?.startsWith("session/") ? n.source.slice(8) : n.by === "hub" ? undefined : n.by);

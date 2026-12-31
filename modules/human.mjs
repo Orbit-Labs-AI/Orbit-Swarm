@@ -96,6 +96,14 @@ function noticeWords(n, lang) {
     const text = [a.choice, a.text].filter(Boolean).join(" ");
     lines.push(`${a.by}: ${text}`);
   }
+  const withdrawn = n.did?.correction?.withdrawn;
+  if (withdrawn) {
+    const item = withdrawn.thing ? `${withdrawn.case} (${withdrawn.thing})` : withdrawn.case;
+    const readers = withdrawn.readers?.length ? withdrawn.readers.join(", ") : (zh ? "无人读取" : "none");
+    lines.push(zh ? `已撤回：${item}；已读：${readers}` : `withdrawn: ${item}; readers: ${readers}`);
+  } else if (!open && n.state === "settled" && n.type === "held" && n.may?.includes("drop")) {
+    lines.push(zh ? `撤回放行: swarm settle N${n.id} drop --instead` : `withdraw: swarm settle N${n.id} drop --instead`);
+  }
   if (open) {
     if (n.type === "finished") {
       lines.push(zh

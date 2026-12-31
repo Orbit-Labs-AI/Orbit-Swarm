@@ -12,17 +12,17 @@ import { language, learn, t } from "./say.js";
 import { isPast, isWork, present, slice, state, use } from "./store.js";
 import { CLASS } from "./trouble-page.js";
 import { typeName } from "./types.js";
-import { amount, clock, count, day, MESSAGE, money, percent, machineName, ROLE, span } from "./words.js";
+import { amount, clock, count, day, MESSAGE, money, percent, machineName, ROLE, some, span } from "./words.js";
 
 learn({
   Statistics: "统计", Flow: "进度", "Tokens and value": "用量与费用", Models: "模型", "Machines and troubles": "机器与故障", "1 h": "1小时", "6 h": "6小时", "24 h": "24小时", "7 days": "7天", All: "全部", "Time range": "时间范围", "Selected time": "选定时段",
-  "Split by": "拆分", "Not split": "不拆分", None: "无", "By zone": "按分区", "By model": "按模型", "By role": "按角色", "By machine": "按机器", "By account": "按账户", Other: "其他", "Not recorded": "未记录",
+  "Split by": "分组", "Not split": "不分组", None: "无", "By zone": "按分区", "By model": "按模型", "By role": "按角色", "By machine": "按机器", "By account": "按账户", Other: "其他", "Not recorded": "未记录",
   "Statistics are unavailable.": "暂时无法读取统计数据。", "No observations in this interval.": "该时段暂无记录。", "Nothing to count yet": "暂无统计", "The first finished task, message and test begin the pictures here.": "第一个任务完成、第一条消息发出或第一次测试之后，图表从这里开始。",
   "Compared with the previous {span}": "与前{span}相比", "No change": "持平", "Each point covers {span}; drag to zoom.": "每点代表{span}，拖动可放大。", "It rests on {n} records.": "依据 {n} 条记录。", "Between {low} and {high} with 95% certainty.": "95% 的把握在{low}到{high}之间。", "no price known for {n} answers": "{n} 次回答价格未知",
-  "Tasks finished": "任务完成", "Passed first time": "一次通过", "Time to finish": "完成用时", "Agents at work": "工作中的 Agent", "Where the time goes": "用时构成", Rounds: "轮次", "API value": "等效 API 金额", "Tokens used": "Token用量", "Cache hits": "缓存命中率", "Value per task": "每个任务的费用", "Full contexts": "上下文占用",
-  "Messages sent": "消息", "Questions answered": "提问得到回答", "Time to read": "送达与阅读", "Messages held back": "拦下的消息", "Missed by the checks": "漏拦", "Machine load": "机器负载", Troubles: "故障", "Time to mend": "修复用时",
-  Total: "总数", Finished: "已完成", Reopened: "重新打开", Dropped: "已取消", Working: "工作中", Waits: "等待", Blocked: "受阻", Idle: "空闲", Input: "输入", "Read from cache": "读取缓存", "Written to cache": "写入缓存", Output: "输出", "Half within": "半数", "95% within": "95%以内",
-  "Finished by zone": "各分区完成情况", "Value by zone": "各分区费用", "Messages by zone": "各分区消息", "Troubles by zone": "各分区故障", "Most at {clock}: {n}": "最忙{clock}，{n}", "Modules and requests": "模块与需求", "Unfinished tasks": "未完成的任务", "Models compared": "模型对比", "Who tests how well": "测试员对比", "Zones compared": "分区对比",
+  "Tasks finished": "任务完成", "Passed first time": "一次通过", "Time to finish": "完成用时", "Agents at work": "工作中的 Agent", "Where the time goes": "用时构成", Rounds: "轮次", "API value": "等效 API 金额", "Tokens used": "Token用量", "Cache hits": "缓存命中率", "Value per task": "每任务等效 API 金额", "Full contexts": "上下文占用",
+  "Messages sent": "消息", "Questions answered": "提问得到回答", "Time to read": "送达与阅读", "Messages held back": "拦下的消息", "Missed by the checks": "漏拦", "Machine load": "机器负载", Troubles: "故障", "New troubles": "新增故障", "Time to mend": "修复用时",
+  Total: "总数", Finished: "已完成", Reopened: "重新打开", Dropped: "已取消", Working: "工作中", Waits: "等待", Blocked: "受阻", Idle: "空闲", Input: "输入", "Read from cache": "读取缓存", "Written to cache": "写入缓存", Output: "输出", Median: "中位数", "95% within": "95%以内",
+  "Finished by zone": "各分区完成情况", "Value by zone": "各分区等效 API 金额", "Messages by zone": "各分区消息", "Troubles by zone": "各分区故障", "Most at {clock}: {n}": "最忙 {clock}，{n}", "Modules and requests": "模块与需求", "Unfinished tasks": "未完成的任务", "Models compared": "模型对比", "Who tests how well": "测试员对比", "Zones compared": "分区对比",
   Checks: "检查", "By kind of message": "按消息类型", "{n} rounds": "{n} 轮", "1 round": "1 轮", "{n} more": "另有 {n} 项",
 });
 
@@ -60,12 +60,12 @@ const VIEWS = {
 /** What is particular to a figure: its name on the page, the place AT which one finds what it counts when the hub names none, how its values become a picture, what its lines are called and how they look. What isn't here is drawn all the same, with the names that the hub gives. */
 const LOOKS = {
   accepted: { title: "Tasks finished", adds: true, lines: { accepted: ["Finished", tone("good")], added: ["Total", tone("soft")] }, main: "accepted" }, first: { title: "Passed first time", fixed: 1, lines: { all: ["Passed first time", tone("good")] } },
-  flow: { title: "Time to finish", shape: "band", lines: { half: ["Half within", tone("ai")], p95: ["95% within", tone("ai-pale")] }, main: "half", parts: "Where the time goes", partsTip: "How long a finished task took on average, by what it was doing or waiting for." }, rounds: { title: "Rounds", nameOf: (key) => (key === "1" ? t("1 round") : t("{n} rounds", { n: key })), tone: tone("good") },
+  flow: { title: "Time to finish", shape: "band", lines: { half: ["Median", tone("ai")], p95: ["95% within", tone("ai-pale")] }, main: "half", parts: "Where the time goes", partsTip: "How long a finished task took on average, by what it was doing or waiting for." }, rounds: { title: "Rounds", nameOf: (key) => (key === "1" ? t("1 round") : t("{n} rounds", { n: key })), tone: tone("good") },
   agents: { title: "Agents at work", at: "team", lines: { working: ["Working", tone("ai")], waiting: ["Waits", tone("warn")], blocked: ["Blocked", tone("bad")], idle: ["Idle", mixed("soft", 45)] } }, cost: { title: "API value", at: "team?who=all", lines: { all: ["API value", tone("ai")] } },
   tokens: { title: "Tokens used", at: "team?who=all", lines: { read: ["Read from cache", mixed("soft", 45)], input: ["Input", tone("ai")], write: ["Written to cache", tone("ai-pale")], output: ["Output", tone("good")] } }, hit: { title: "Cache hits", at: "team?who=all", fixed: 1, lines: { all: ["Cache hits", tone("ai")] } },
   "cost.task": { title: "Value per task", at: "tasks?only=done" }, context: { title: "Full contexts", at: "team" }, messages: { title: "Messages sent", table: "By kind of message", nameOf: (key) => MESSAGE[key] ?? typeName("message", key) }, answers: { title: "Questions answered", fixed: 1, lines: { all: ["Questions answered", tone("ai")] } },
-  delivery: { title: "Time to read", at: "messages", shape: "band", lines: { half: ["Half within", tone("ai")], p95: ["95% within", tone("ai-pale")] }, main: "half" }, guard: { title: "Messages held back", at: "messages?tab=held" }, missed: { title: "Missed by the checks" }, load: { title: "Machine load", at: "operations?show=machines", fixed: 1, nameOf: (key) => machineName(key) }, faults: { title: "Troubles", nameOf: (key) => CLASS[key] ?? key, tones: ["bad"] }, mended: { title: "Time to mend" },
-  modules: { title: "Modules and requests" }, open: { title: "Unfinished tasks", isPlain: true }, models: { title: "Models compared", heads: { standardized: "On the same kinds of work", hours: "Hours at work" } }, testers: { title: "Who tests how well" }, checks: { title: "Checks" },
+  delivery: { title: "Time to read", at: "messages", shape: "band", lines: { half: ["Median", tone("ai")], p95: ["95% within", tone("ai-pale")] }, main: "half" }, guard: { title: "Messages held back", at: "messages?tab=held" }, missed: { title: "Missed by the checks" }, load: { title: "Machine load", at: "operations?show=machines", fixed: 1, nameOf: (key) => machineName(key) }, faults: { title: "New troubles", nameOf: (key) => CLASS[key] ?? key, tones: ["bad"] }, mended: { title: "Time to mend" },
+  modules: { title: "Modules and requests" }, open: { title: "Unfinished tasks", isPlain: true }, models: { title: "Models compared", heads: { standardized: "Same-mix pass rate", hours: "Hours at work" } }, testers: { title: "Who tests how well" }, checks: { title: "Checks" },
 };
 /** Kinds of messages in the colors that such things have everywhere: a question waits, a result is done, an answer is at work. */
 const KINDS = { result: tone("good"), answer: tone("ai"), decision: tone("series-1"), question: tone("warn"), notice: tone("ai-pale"), note: mixed("soft", 45) };
@@ -143,9 +143,9 @@ function loose(figures, data) {
 function byZone(data, [name, title, color], { last, wide, plot }) {
   const figure = data?.figures.find((one) => one.name === name), rows = (figure?.lines ?? []).filter((one) => data.split?.keys.includes(one.key)).map((one) => ({ key: one.key, name: splitName(one.key, "zone"), values: one.points.map(num), end: num(one.value) }));
   if (rows.flatMap(({ values }) => values.filter(Boolean)).length < FEW) return null;
-  const format = formatOf(figure.unit), busiest = (cells, at) => {
+  const COUNTED = { accepted: "task", messages: "message", faults: "trouble" }, format = formatOf(figure.unit), peakOf = (n) => (COUNTED[name] ? some(n, COUNTED[name]) : format(n)), busiest = (cells, at) => {
     const sums = cells[0].values.map((_, i) => cells.reduce((n, { values }) => n + (values[i] ?? 0), 0)), high = Math.max(...sums), when = at(sums.indexOf(high));
-    return { says: t("Most at {clock}: {n}", { clock: day(when) === day(present()) ? clock(when) : labelAt(when), n: format(high) }) };
+    return { says: t("Most at {clock}: {n}", { clock: day(when) === day(present()) ? clock(when) : labelAt(when), n: peakOf(high) }) };
   };
   return heat("zones " + name, t(title), data.series, rows, format, { tone: color, wide, high: plot, lead: busiest, across: last });
 }
@@ -164,7 +164,7 @@ function placeOf(more) {
 function tableOf({ name, title, zh, rows: all = [], columns: given = [] }) {
   const own = LOOKS[name] ?? {}, counted = given.filter(({ unit }) => unit), rows = all.filter((row) => (name !== "open" || isWork(row)) && (!counted.length || counted.some(({ key }) => num(row[key])))), shown = rows.slice(0, MOST), isFar = given.some(({ key }) => key === "done") && given.some(({ key }) => key === "all");
   if (!rows.length) return null;
-  const heads = given.filter(({ key, unit }) => !(isFar && key === "all") && !(unit === "count" && rows.every((row) => !num(row[key])))).map((one) => (isFar && one.key === "done" ? { key: "far", title: t("How far") } : one));
+  const heads = given.filter(({ key, unit }) => !(isFar && key === "all") && !(unit === "count" && rows.every((row) => !num(row[key]))) && !(unit === "share" && rows.every((row) => num(row[key]) === null))).map((one) => (isFar && one.key === "done" ? { key: "far", title: t("How far") } : one));
   const tops = Object.fromEntries(heads.filter((one) => one.unit && !own.isPlain).map(({ key, unit }) => [key, unit === "share" ? 1 : Math.max(...shown.map((row) => num(row[key]) ?? 0))]));
   const cell = (row, { key, unit }, i) => {
     const value = row[key], href = i === 0 ? placeOf(row.more) : null, text = unit ? (num(value) === null ? "—" : set(formatOf(unit)(num(value)))) : key === "model" ? splitName(value, "model") : key === "type" ? (name === "messages" ? MESSAGE[value] ?? typeName("message", value) : typeName("task", value)) : key === "part" ? figurePart(value) : value;
@@ -175,7 +175,7 @@ function tableOf({ name, title, zh, rows: all = [], columns: given = [] }) {
   return h("section", { key: "table " + name, class: "sc-table" }, group(own.table ?? own.title ? t(own.table ?? own.title) : said({ title, zh }, name), rows.length > MOST ? t("{n} more", { n: count(rows.length - MOST) }) : null), h("div", { class: "scroll", tabindex: 0 }, h("table", null, h("thead", null, h("tr", null, heads.map((one) => h("th", { key: one.key, scope: "col" }, own.heads?.[one.key] ? t(own.heads[one.key]) : said(one, one.key).replace(/^[a-z]/, (first) => first.toUpperCase()))))), h("tbody", null, shown.map((row, i) => h("tr", { key: i }, heads.map((one, j) => cell(row, one, j))))))));
 }
 const parts = new Map(), figurePart = (key) => parts.get(key) ?? key;
-learn({ "On the same kinds of work": "同类任务下", "Hours at work": "工作小时", "How far": "进度", Slow: "偏慢", "It has stood there longer than 85 of 100 finished tasks of its kind.": "停留时间超过同类任务的 85%。" });
+learn({ "Same-mix pass rate": "同口径通过率", "Hours at work": "工作小时", "How far": "进度", Slow: "偏慢", "It has stood there longer than 85 of 100 finished tasks of its kind.": "停留时间超过同类任务的 85%。" });
 
 const labelAt = (at) => day(at) + " " + clock(at), timeOf = ({ since, until }) => labelAt(since) + " – " + (day(since) === day(until) ? clock(until) : labelAt(until));
 /** An answer ready to be drawn: its slots as one even scale, of which the first and the last may be cut short by the time that was asked for, and each model under one key, whether an account or a session named it. */
@@ -211,7 +211,7 @@ export function stats(params) {
     opening("Statistics", [data && timeOf(data)], {
       cuts: [tabs("Time range", isCustom ? { ...TIMES, range: "Selected time" } : TIMES, time, (choice) => refine({ time: choice, from: undefined, to: undefined })), clusterChoice(params.of), zoneChoice(amounts("tasks", undefined, { cluster: params.of }).filter(isWork))],
       views: ["Statistics", Object.fromEntries(Object.entries(views).map(([id, { name }]) => [id, name])), tab, pick("tab")],
-      how: select("Split by", { "": { name: "Not split", shown: t("None") }, ...Object.fromEntries(Object.entries(SPLITS).filter(([key]) => data?.choices?.[key] > 1 || key === by).map(([key, name]) => [key, { name, note: data?.choices?.[key] ? count(data.choices[key]) : undefined }])) }, by ?? "", (value) => refine({ by: value || (view.by ? "none" : undefined) })) }),
+      how: select("Split by", { "": { name: "Not split", shown: t("None") }, ...Object.fromEntries(Object.entries(SPLITS).filter(([key]) => data?.choices?.[key] > 1 || key === by).map(([key, name]) => [key, { name, shown: t(name), note: data?.choices?.[key] ? count(data.choices[key]) : undefined }])) }, by ?? "", (value) => refine({ by: value || (view.by ? "none" : undefined) })) }),
     answer.error ? empty("Statistics are unavailable.") : data && !bare && !tables.length && !drawn.length ? (time === "all" ? blank("Nothing to count yet", "The first finished task, message and test begin the pictures here.") : empty("No observations in this interval.")) : h("div", { class: "sc-body", key: tab, "aria-busy": answer.data ? null : "true" },
       looks && h("div", { class: "sc-parts", key: "parts", role: "group", "aria-label": t(SPLITS[data.split.by] ?? "Split by") }, [...looks.values()].map((look) => keyOf({ ...look, id: "part/" + look.key, isArea: true }))),
       bare, h("div", { class: "sc-charts", key: "charts", style: "--across: " + place.across }, drawn, zones && !looks && byZone(zones, view.zones, grid(drawn.length, room))), tables.length > 0 && h("div", { class: "sc-tables", key: "tables" }, tables)),

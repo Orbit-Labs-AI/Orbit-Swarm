@@ -11,10 +11,10 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 `type` | 2 | 4 | 3 | 7 | 0 | 5 | 2
 `peer` | 6 | 7 | 1 | 6 | 0 | 0 | 0
 `node` | 8 | 0 | 0 | 0 | 0 | 1 | 3
-`lead` | 1 | 4 | 0 | 0 | 0 | 0 | 2
+`lead` | 1 | 4 | 0 | 0 | 0 | 0 | 3
 `member` | 7 | 9 | 7 | 9 | 0 | 10 | 4
 `zone` | 6 | 6 | 2 | 7 | 2 | 4 | 5
-`session` | 11 | 26 | 9 | 27 | 12 | 12 | 14
+`session` | 11 | 26 | 9 | 27 | 12 | 15 | 14
 `guard` | 16 | 10 | 8 | 13 | 0 | 8 | 4
 `post` | 3 | 3 | 2 | 4 | 1 | 6 | 4
 `surface` | 3 | 25 | 7 | 1 | 3 | 4 | 1
@@ -29,17 +29,17 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 `stats` | 14 | 3 | 1 | 4 | 0 | 3 | 3
 `allowance` | 2 | 0 | 0 | 9 | 1 | 2 | 1
 `machine` | 1 | 0 | 0 | 15 | 0 | 2 | 0
-`resource` | 13 | 5 | 3 | 7 | 4 | 3 | 2
+`resource` | 14 | 6 | 3 | 7 | 4 | 4 | 2
 `share` | 2 | 2 | 2 | 5 | 2 | 4 | 0
 `run` | 2 | 4 | 3 | 10 | 5 | 8 | 6
 `check` | 3 | 7 | 5 | 18 | 3 | 8 | 8
 `repo` | 11 | 8 | 5 | 21 | 8 | 11 | 6
-`dispatch` | 0 | 6 | 1 | 4 | 11 | 16 | 14
+`dispatch` | 0 | 6 | 1 | 4 | 11 | 17 | 14
 `search` | 2 | 0 | 1 | 0 | 1 | 1 | 0
-`board` | 6 | 2 | 6 | 4 | 15 | 3 | 6
-`human` | 21 | 27 | 9 | 28 | 6 | 8 | 11
-`trouble` | 13 | 9 | 2 | 11 | 12 | 7 | 6
-`watch` | 7 | 11 | 2 | 15 | 9 | 5 | 8
+`board` | 6 | 2 | 6 | 4 | 15 | 4 | 6
+`human` | 21 | 27 | 9 | 28 | 6 | 9 | 11
+`trouble` | 13 | 9 | 2 | 11 | 13 | 8 | 7
+`watch` | 7 | 12 | 2 | 15 | 9 | 5 | 9
 `learn` | 0 | 0 | 0 | 0 | 0 | 4 | 1
 `translate` | 1 | 1 | 0 | 1 | 2 | 0 | 0
 
@@ -62,7 +62,7 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 - **Uses of others:** tables: `zone` (zone); modules: none
 
 ## `type`
-- **Files:** `modules/type.mjs` and 12 files under `modules/type/`
+- **Files:** `modules/type.mjs` and 13 files under `modules/type/`
 - **Needs:** none
 - **Tables:** `type`, `type_held`
 - **Verbs:** `type.add`, `type.allow`, `type.drop`, `type.try`
@@ -95,7 +95,7 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 - **Verbs:** `lead.mode`, `lead.pass`, `lead.show`, `lead.vote`
 - **Reads:** none
 - **Events:** none
-- **Uses of others:** tables: none; modules: `dispatch`, `zone`
+- **Uses of others:** tables: none; modules: `dispatch`, `resource`, `zone`
 
 ## `member`
 - **Files:** `modules/member.mjs` and 5 files under `modules/member/`
@@ -121,8 +121,8 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 - **Tables:** `ask`, `external`, `harness`, `permit`, `session`, `session_body`, `session_budget`, `session_call`, `shift`, `spoken`, `talk_boundary`
 - **Verbs:** `agent.adopt`, `agent.allow`, `agent.back`, `agent.close`, `agent.find`, `agent.go`, `agent.hold`, `agent.refuse`, `agent.register`, `agent.resume`, `agent.set`, `agent.start`, `agent.visit`, `attach`, `enter`, `harness.add`, `harness.check`, `harness.drop`, `harness.set`, `harness.try`, `key.add`, `key.drop`, `leave`, `note`, `permit.drop`, `watch`
 - **Reads:** `agent.asks` (`asks`), `agent.list` (`sessions`), `agent.said` (`said`), `agent.show` (`session`), `harness.list` (`harnesses`), `key.list` (`keys`), `me` (`me`), `model.list` (`offers`), `permit.list` (`permits`)
-- **Events:** `session.allowed`, `session.asleep`, `session.back`, `session.blocked`, `session.ceiling`, `session.closed`, `session.compacted`, `session.ended`, `session.failed`, `session.free`, `session.gone`, `session.held`, `session.idle`, `session.lost`, `session.moved`, `session.opened`, `session.progress`, `session.refused`, `session.rescued`, `session.starting`, `session.still`, `session.stopped`, `session.stuck`, `session.succeeded`, `session.visited`, `session.waiting`, `session.working`; listens to `halt.off`, `hub.away`, `kit.allowed`, `limit.back`, `post.ended`, `post.held`, `resource.free`, `task.doing`, `task.done`, `task.dropped`, `task.held`, `task.verify`
-- **Uses of others:** tables: `device` (member), `lease` (resource), `message` (message), `node_line` (node), `notice` (human), `place` (repo), `receipt` (message), `repo` (repo), `repo_local` (repo), `task` (task), `unread` (message), `zone` (zone); modules: `allowance`, `context`, `dispatch`, `env`, `human`, `message`, `post`, `repo`, `resource`, `surface`, `task`, `telemetry`, `trouble`, `usage`
+- **Events:** `session.allowed`, `session.asleep`, `session.back`, `session.blocked`, `session.ceiling`, `session.closed`, `session.compacted`, `session.ended`, `session.failed`, `session.free`, `session.gone`, `session.held`, `session.idle`, `session.lost`, `session.moved`, `session.opened`, `session.progress`, `session.refused`, `session.rescued`, `session.starting`, `session.still`, `session.stopped`, `session.stuck`, `session.succeeded`, `session.visited`, `session.waiting`, `session.working`; listens to `context.changed`, `context.dropped`, `context.moved`, `halt.off`, `hub.away`, `kit.allowed`, `limit.back`, `post.ended`, `post.held`, `resource.free`, `task.doing`, `task.done`, `task.dropped`, `task.held`, `task.verify`
+- **Uses of others:** tables: `artifact` (context), `device` (member), `lease` (resource), `message` (message), `node_line` (node), `notice` (human), `place` (repo), `proof` (check), `receipt` (message), `repo` (repo), `repo_local` (repo), `resource` (resource), `task` (task), `unread` (message), `zone` (zone); modules: `allowance`, `context`, `dispatch`, `env`, `human`, `message`, `post`, `repo`, `resource`, `surface`, `task`, `telemetry`, `trouble`, `usage`
 
 ## `guard`
 - **Files:** `modules/guard.mjs` and 10 files under `modules/guard/`
@@ -166,7 +166,7 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 - **Tables:** `edge`, `edge_need`, `edge_ok`, `tagged`, `task`
 - **Verbs:** `condition.add`, `condition.drop`, `plan.load`, `task.accept`, `task.add`, `task.drop`, `task.fail`, `task.free`, `task.hand`, `task.hold`, `task.pass`, `task.reopen`, `task.set`
 - **Reads:** `module.list` (`modules`), `plan.check` (`plan`), `task.chain` (`chain`), `task.graph` (`graph`), `task.list` (`tasks`), `task.show` (`task`)
-- **Events:** `edge.asked`, `edge.decided`, `edge.marked`, `edge.refused`, `edge.valid`, `plan.loaded`, `task.added`, `task.changed`, `task.doing`, `task.done`, `task.dropped`, `task.held`, `task.landing`, `task.late`, `task.orphaned`, `task.ready`, `task.round`, `task.saved`, `task.spent`, `task.stuck`, `task.verify`, `task.waiting`, `task.waits`, `task.wanted`; listens to `edge.*`, `plan.loaded`, `session.failed`, `task.*`, `task.dropped`
+- **Events:** `edge.asked`, `edge.decided`, `edge.marked`, `edge.refused`, `edge.valid`, `plan.loaded`, `task.added`, `task.changed`, `task.doing`, `task.done`, `task.dropped`, `task.held`, `task.landing`, `task.late`, `task.orphaned`, `task.ready`, `task.round`, `task.saved`, `task.spent`, `task.stuck`, `task.verify`, `task.waiting`, `task.waits`, `task.wanted`; listens to `edge.*`, `plan.loaded`, `session.failed`, `task.*`, `task.dropped`, `zone.moved`
 - **Uses of others:** tables: `artifact` (context), `lease` (resource), `place` (repo), `point` (human), `proof` (check), `repo` (repo), `session` (session), `trouble` (trouble), `zone` (zone); modules: `check`, `context`, `dispatch`, `env`, `human`, `log`, `post`, `repo`, `resource`, `trouble`
 
 ## `message`
@@ -253,11 +253,11 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 ## `resource`
 - **Files:** `modules/resource.mjs`
 - **Needs:** `machine`, `allowance`, `task`, `type`
-- **Tables:** `dispatch_pause`, `lease`, `lease_cancel`, `lease_counter`, `lease_fence`, `lease_renew`, `lease_report`, `lease_send`, `lease_turn`, `peak`, `resource`, `share_revoked`, `slice`
-- **Verbs:** `resource.add`, `resource.drop`, `resource.off`, `resource.on`, `resource.set`
+- **Tables:** `dispatch_pause`, `lease`, `lease_cancel`, `lease_counter`, `lease_fence`, `lease_renew`, `lease_report`, `lease_send`, `lease_turn`, `peak`, `person_budget`, `resource`, `share_revoked`, `slice`
+- **Verbs:** `member.budget`, `resource.add`, `resource.drop`, `resource.off`, `resource.on`, `resource.set`
 - **Reads:** `lease.list` (`leases`), `resource.list` (`resources`), `resource.show` (`resource`)
-- **Events:** `lease.lapsed`, `resource.away`, `resource.empty`, `resource.free`, `resource.here`, `resource.off`, `resource.on`; listens to `limit.back`, `limit.empty`, `limit.observed`, `session.*`, `share.*`
-- **Uses of others:** tables: `harness` (session), `node_line` (node), `share` (share); modules: `allowance`, `machine`
+- **Events:** `lease.lapsed`, `resource.away`, `resource.empty`, `resource.free`, `resource.here`, `resource.off`, `resource.on`; listens to `limit.back`, `limit.empty`, `limit.observed`, `member.cut`, `session.*`, `share.*`
+- **Uses of others:** tables: `device` (member), `harness` (session), `node_line` (node), `share` (share); modules: `allowance`, `machine`
 
 ## `share`
 - **Files:** `modules/share.mjs`
@@ -301,8 +301,8 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 - **Tables:** none
 - **Verbs:** `next`, `prefer.add`, `prefer.drop`, `task.give`, `task.split`, `task.take`
 - **Reads:** `dispatch.show` (`choice`)
-- **Events:** `dispatch.aside`, `dispatch.chosen`, `dispatch.impossible`, `dispatch.possible`; listens to `board.cut`, `board.join`, `lease.lapsed`, `limit.back`, `limit.hit`, `machine.free`, `machine.full`, `prefer.*`, `price.set`, `proof.needed`, `resource.*`, `session.asleep`, `session.closed`, `session.free`, `session.idle`, `session.succeeded`, `session.waiting`, `session.working`, `setting.changed`, `share.*`, `task.*`, `zone.*`
-- **Uses of others:** tables: `attached` (node), `device` (member), `gate` (trouble), `harness` (session), `lease` (resource), `node_line` (node), `notice` (human), `person` (member), `post` (post), `proof` (check), `resource` (resource), `run` (run), `session` (session), `share` (share), `task` (task), `zone` (zone); modules: `check`, `context`, `human`, `learn`, `post`, `repo`, `resource`, `run`, `session`, `share`, `stats`, `task`, `trouble`, `usage`
+- **Events:** `dispatch.aside`, `dispatch.chosen`, `dispatch.impossible`, `dispatch.possible`; listens to `board.cut`, `board.join`, `lease.lapsed`, `limit.back`, `limit.hit`, `machine.free`, `machine.full`, `prefer.*`, `price.set`, `proof.met`, `proof.needed`, `proof.undecided`, `proof.unmet`, `resource.*`, `session.asleep`, `session.closed`, `session.free`, `session.idle`, `session.opened`, `session.succeeded`, `session.waiting`, `session.working`, `setting.changed`, `share.*`, `task.*`, `zone.*`
+- **Uses of others:** tables: `attached` (node), `device` (member), `gate` (trouble), `harness` (session), `lease` (resource), `node_line` (node), `notice` (human), `person` (member), `person_budget` (resource), `post` (post), `proof` (check), `resource` (resource), `run` (run), `session` (session), `share` (share), `task` (task), `zone` (zone); modules: `check`, `context`, `human`, `learn`, `post`, `repo`, `resource`, `run`, `session`, `share`, `stats`, `task`, `trouble`, `usage`
 
 ## `search`
 - **Files:** `modules/search.mjs`
@@ -320,7 +320,7 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 - **Verbs:** `chapter.close`, `chapter.reopen`
 - **Reads:** `chapter.list` (`periods`), `page.boot` (`boot`), `page.counts` (`counts`), `page.names` (`names`), `page.parts` (`pyramid`), `sky.replay` (`replay`)
 - **Events:** `board.cut`, `board.cut.hub`, `board.join`, `board.join.hub`; listens to `board.cut`, `board.cut.hub`, `board.join`, `board.join.hub`
-- **Uses of others:** tables: `device` (member), `post` (post), `session` (session); modules: `allowance`, `dispatch`, `human`, `machine`, `message`, `watch`
+- **Uses of others:** tables: `device` (member), `post` (post), `session` (session), `zone` (zone); modules: `allowance`, `dispatch`, `human`, `machine`, `message`, `watch`
 
 ## `human`
 - **Files:** `modules/human.mjs` and 25 files under `modules/human/`
@@ -328,26 +328,26 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 - **Tables:** `away_stamp`, `bell`, `bell_log`, `bell_state`, `bell_urgent`, `halt`, `halt_live`, `halt_meta`, `human_asking`, `human_echo`, `human_hint`, `human_passkey`, `human_refusal`, `notice`, `notice_seen`, `point`, `standing`, `standing_use`, `wipe`, `wipe_done`, `wipe_need`
 - **Verbs:** `away.off`, `away.on`, `away.seen`, `bell.set`, `erase`, `halt`, `member.hand`, `member.request`, `need`, `notice.back`, `notice.drop`, `notice.follow`, `notice.later`, `notice.notyou`, `notice.pass`, `notice.seen`, `notice.step`, `notice.undo`, `order`, `passkey.begin`, `point.add`, `point.drop`, `point.mark`, `point.reopen`, `point.set`, `settle`, `standing.drop`
 - **Reads:** `away.show` (`away`), `bell.show` (`bell`), `erase.status` (`wipes`), `halt.list` (`halts`), `notice.figures` (`asking`), `notice.list` (`notices`), `notice.show` (`notice`), `point.list` (`points`), `standing.list` (`standing`)
-- **Events:** `away.seen`, `halt.off`, `halt.on`, `halt.reached`, `human.carried`, `human.rang`, `notice.back`, `notice.called`, `notice.changed`, `notice.corrected`, `notice.disputed`, `notice.echoed`, `notice.gone`, `notice.overload`, `notice.passed`, `notice.raised`, `notice.settled`, `point.added`, `point.agreed`, `point.changed`, `point.dropped`, `point.marked`, `point.reopened`, `request.accepted`, `request.taken`, `standing.ended`, `standing.made`, `standing.used`; listens to `halt.off`, `halt.on`, `halt.reached`, `human.carried`, `human.rang`, `kit.allowed`, `kit.changed`, `member.cut`, `member.joined`, `member.waits`, `notice.*`, `notice.back`, `notice.gone`, `notice.raised`, `notice.settled`, `plan.loaded`, `point.added`, `point.agreed`, `point.changed`, `point.dropped`, `point.marked`, `point.reopened`, `repo.reverted`, `setting.changed`, `standing.ended`, `standing.made`, `task.changed`, `task.doing`, `task.done`, `task.dropped`, `task.held`, `task.landing`, `task.ready`, `task.spent`, `task.stuck`, `task.verify`, `task.waiting`
-- **Uses of others:** tables: `device` (member), `message` (message), `person` (member), `session` (session), `share` (share), `task` (task), `trouble` (trouble), `zone` (zone); modules: `board`, `check`, `context`, `guard`, `message`, `post`, `resource`, `session`, `task`, `type`, `zone`
+- **Events:** `away.seen`, `halt.off`, `halt.on`, `halt.reached`, `human.carried`, `human.rang`, `notice.back`, `notice.called`, `notice.changed`, `notice.corrected`, `notice.disputed`, `notice.echoed`, `notice.gone`, `notice.overload`, `notice.passed`, `notice.raised`, `notice.settled`, `point.added`, `point.agreed`, `point.changed`, `point.dropped`, `point.marked`, `point.reopened`, `request.accepted`, `request.taken`, `standing.ended`, `standing.made`, `standing.used`; listens to `halt.off`, `halt.on`, `halt.reached`, `human.carried`, `human.rang`, `kit.allowed`, `kit.changed`, `member.changed`, `member.cut`, `member.joined`, `member.waits`, `notice.*`, `notice.back`, `notice.gone`, `notice.raised`, `notice.settled`, `plan.loaded`, `point.added`, `point.agreed`, `point.changed`, `point.dropped`, `point.marked`, `point.reopened`, `repo.reverted`, `setting.changed`, `standing.ended`, `standing.made`, `task.changed`, `task.doing`, `task.done`, `task.dropped`, `task.held`, `task.landing`, `task.ready`, `task.spent`, `task.stuck`, `task.verify`, `task.waiting`
+- **Uses of others:** tables: `device` (member), `hold` (guard), `message` (message), `person` (member), `session` (session), `share` (share), `task` (task), `trouble` (trouble), `zone` (zone); modules: `board`, `check`, `context`, `guard`, `message`, `post`, `resource`, `session`, `task`, `type`, `zone`
 
 ## `trouble`
 - **Files:** `modules/trouble.mjs` and 14 files under `modules/trouble/`
-- **Needs:** `log`, `human`, `task`, `message`, `zone`, `post`, `type`, `session`, `dispatch`, `allowance`, `member`, `usage`
+- **Needs:** `log`, `human`, `task`, `message`, `zone`, `post`, `type`, `session`, `dispatch`, `allowance`, `member`, `usage`, `resource`
 - **Tables:** `audit_history`, `expect_deadline`, `gate`, `intake_group`, `intake_receipt`, `intake_sample`, `report_delivery`, `report_preview`, `silence`, `trace_budget`, `trouble`, `trouble_changes`, `trouble_priority`
 - **Verbs:** `trouble.add`, `trouble.close`, `trouble.fix`, `trouble.join`, `trouble.note`, `trouble.part`, `trouble.quiet`, `trouble.retry`, `trouble.send`
 - **Reads:** `trouble.list` (`troubles`), `trouble.show` (`trouble`)
 - **Events:** `trouble.behind`, `trouble.helped`, `trouble.human`, `trouble.left`, `trouble.open`, `trouble.opened`, `trouble.quiet`, `trouble.reported`, `trouble.retrying`, `trouble.solved`, `trouble.watched`; listens to `*`, `machine.level`, `peer.filled`
-- **Uses of others:** tables: `harness` (session), `lease` (resource), `rest` (extension), `run` (run), `session` (session), `task` (task), `zone` (zone); modules: `allowance`, `dispatch`, `human`, `repo`, `session`, `usage`
+- **Uses of others:** tables: `harness` (session), `lease` (resource), `resource` (resource), `rest` (extension), `run` (run), `session` (session), `task` (task), `zone` (zone); modules: `allowance`, `dispatch`, `human`, `repo`, `resource`, `session`, `usage`
 
 ## `watch`
 - **Files:** `modules/watch.mjs` and 6 files under `modules/watch/`
 - **Needs:** `zone`, `machine`, `trouble`, `peer`, `context`, `task`, `message`, `member`, `human`
 - **Tables:** `board`, `drill_schedule`, `housekeeping`, `key_ack`, `server_key_state`, `server_move`, `zone_fence`
-- **Verbs:** `server.backup`, `server.check`, `server.drill`, `server.export`, `server.fetch`, `server.handoff`, `server.inherit`, `server.key`, `server.move`, `server.rest`, `server.retire`
+- **Verbs:** `demo.clock`, `server.backup`, `server.check`, `server.drill`, `server.export`, `server.fetch`, `server.handoff`, `server.inherit`, `server.key`, `server.move`, `server.rest`, `server.retire`
 - **Reads:** `server.backups` (`backups`), `server.show` (`health`)
 - **Events:** `audit.made`, `audit.repeated`, `backup.made`, `drill.made`, `hub.backup`, `hub.corrupt`, `hub.custody`, `hub.exported`, `hub.front`, `hub.key`, `hub.overdue`, `hub.rest`, `hub.stopped`, `hub.wal`, `store.checked`; listens to `backup.made`, `hub.clock`, `store.checked`
-- **Uses of others:** tables: `device` (member), `rest` (extension), `session` (session), `trouble` (trouble), `zone` (zone); modules: `context`, `human`, `message`, `session`, `stats`, `task`, `trouble`, `zone`
+- **Uses of others:** tables: `device` (member), `rest` (extension), `session` (session), `trouble` (trouble), `zone` (zone); modules: `context`, `env`, `human`, `message`, `session`, `stats`, `task`, `trouble`, `zone`
 
 ## `learn`
 - **Files:** `modules/learn.mjs`

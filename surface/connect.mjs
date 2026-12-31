@@ -7,11 +7,11 @@ import { native } from "./attach.mjs";
 
 const run = promisify(execFile);
 const harnesses = [
-  { id: "claude", name: "Claude Code", model: "claude-sonnet", estCost: "~$0.002", hint: "Run 'claude login' to sign in.",
+  { id: "claude", name: "Claude Code", model: "claude-sonnet", estCost: "~$0.002", hint: "Run 'claude login' to sign in.", configEnv: "CLAUDE_CONFIG_DIR",
     probe: ["auth", "status"], trial: ["-p", "--output-format", "stream-json", "--no-session-persistence"] },
-  { id: "codex", name: "Codex CLI", model: "gpt-5-codex", estCost: "~$0.002", hint: "Run 'codex login' to sign in.",
+  { id: "codex", name: "Codex CLI", model: "gpt-5-codex", estCost: "~$0.002", hint: "Run 'codex login' to sign in.", configEnv: "CODEX_HOME",
     probe: ["login", "status"], trial: ["exec", "--skip-git-repo-check"] },
-  { id: "pi", name: "Pi", hint: "Configure a provider key with 'swarm key add'.",
+  { id: "pi", name: "Pi", hint: "Configure a provider key with 'swarm key add'.", configEnv: "PI_CODING_AGENT_DIR",
     probe: ["--list-models", "--no-mcp"], trial: ["-p", "--no-mcp"] },
   { id: "agy", name: "Antigravity", hint: "Sign in to Antigravity.", acp: ["acp"] },
   { id: "dsh", name: "DeepSeek Harness", model: "deepseek-v4-flash", hint: "Set your DeepSeek credentials in dsh.", acp: ["acp"] },
@@ -57,6 +57,31 @@ function probeAcp(executable, args, timeout = 8000, env = process.env) {
   });
 }
 
+function parseDirSpecs(raw) {
+  const map = {};
+  for (const item of [raw].flat().filter(Boolean)) {
+    const text = String(item);
+    const eq = text.indexOf("=");
+    const [id, dir] = eq > 0 ? [text.slice(0, eq).trim(), text.slice(eq + 1).trim()] : ["claude", text.trim()];
+    if (!harnesses.some(h => h.id === id && h.configEnv)) throw failure(`--dir expects <harness>=<folder> for claude, codex, or pi`, 2);
+    if (!path.isAbsolute(dir)) throw failure(`--dir requires an absolute folder path: ${dir}`, 2);
+    if (!fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) throw failure(`configuration folder does not exist: ${dir}`, 3);
+    map[id] = fs.realpathSync(dir);
+  }
+  return map;
+}
+
+function findClaudeExtraDirs(homeDir) {
+  if (!homeDir) return [];
+  try {
+    return fs.readdirSync(homeDir, { withFileTypes: true })
+      .filter(e => e.isDirectory() && e.name.startsWith(".claude-"))
+      .map(e => path.join(homeDir, e.name))
+      .filter(d => fs.existsSync(path.join(d, ".claude.json")) || fs.existsSync(path.join(d, "settings.json")))
+      .sort();
+  } catch { return []; }
+}
+
 function acpModels(result) {
   const opt = result?.configOptions?.find(o => o.category === "model" || o.id === "model");
   const flat = (opt?.options ?? []).flatMap(o => Array.isArray(o?.options) ? o.options : [o]).filter(Boolean);
@@ -84,10 +109,17 @@ async function probeOpencodeStandalone(executable, options) {
 
 async function probe(harness, executable, { env = process.env } = {}) {
   const options = { timeout: 8000, maxBuffer: 1024 * 1024, env };
-  let version = "unknown";
+  let version;
   try {
     const info = await run(executable, ["--version"], options);
-    version = info.stdout.trim().split("\n")[0] || version;
+    version = info.stdout.trim().split("\n")[0] || null;
+  } catch (error) {
+    return { version: null, signedIn: false, unavailable: true, probeError: error.killed ? "probe timed out" : "probe failed" };
+  }
+  if (!version) {
+    return { version: null, signedIn: false, unavailable: true, probeError: "probe failed" };
+  }
+  try {
     if (harness.acp) {
       if (harness.id === "opencode") {
         const standalone = await probeOpencodeStandalone(executable, options);
@@ -121,13 +153,15 @@ async function probe(harness, executable, { env = process.env } = {}) {
   }
 }
 
-async function trial(harness, { timeoutMs }) {
-  const args = harnesses.find(h => h.id === harness.id).trial;
+async function trial(harness, { timeoutMs, env = process.env }) {
+  const spec = harnesses.find(h => h.id === harness.id);
+  const args = spec.trial;
   if (!args) return { ok: false, unavailable: true, error: `live trial unavailable for ${harness.id}` };
+  const runEnv = harness.configDir && spec.configEnv ? { ...env, [spec.configEnv]: harness.configDir } : env;
   const start = performance.now();
   let error = null;
   try {
-    const { stdout } = await run(harness.path, [...args, "Reply with OK"], { timeout: timeoutMs, maxBuffer: 1024 * 1024 });
+    const { stdout } = await run(harness.path, [...args, "Reply with OK"], { timeout: timeoutMs, maxBuffer: 1024 * 1024, env: runEnv });
     if (!stdout.trim()) error = `${harness.id} trial returned empty output`;
   } catch (cause) {
     error = cause.killed ? `${harness.id} trial exceeded ${timeoutMs / 1000} s limit` : `${harness.id} trial failed`;
@@ -135,29 +169,56 @@ async function trial(harness, { timeoutMs }) {
   return { ok: !error, latencyMs: Math.max(1, Math.round(performance.now() - start)), error };
 }
 
-export async function discoverHarnesses({ pathEnv = process.env.PATH ?? "", probeFn = probe } = {}) {
+export function installedHarnesses({ pathEnv = process.env.PATH ?? "" } = {}) {
   const dirs = pathEnv.split(path.delimiter).filter(Boolean);
-  const rows = await Promise.all(harnesses.map(async h => {
+  return harnesses.map(h => {
     const file = dirs.map(dir => path.join(dir, h.id)).find(file => {
       const stat = fs.statSync(file, { throwIfNoEntry: false });
       return stat?.isFile() && (stat.mode & 0o111);
     });
-    if (!file) return;
-    const { version = null, signedIn = false, model = h.model ?? "configured default", estCost = h.estCost ?? null, probeError } =
-      await probeFn(h, file);
-    return { id: h.id, name: h.name, path: file, version, signedIn, model, estCost, signInHint: signedIn ? null : h.hint,
+    return file ? { id: h.id, name: h.name, path: file } : null;
+  }).filter(Boolean);
+}
+
+export async function discoverHarnesses({ pathEnv = process.env.PATH ?? "", env = process.env, dirs = {}, probeFn = probe } = {}) {
+  const found = installedHarnesses({ pathEnv });
+  const rows = await Promise.all(found.map(async item => {
+    const h = harnesses.find(entry => entry.id === item.id);
+    const rawDir = dirs[h.id] || (h.configEnv && env?.[h.configEnv]) || null;
+    let configDir = rawDir && fs.statSync(rawDir, { throwIfNoEntry: false })?.isDirectory() ? fs.realpathSync(rawDir) : rawDir;
+    const probeEnv = configDir && h.configEnv ? { ...env, [h.configEnv]: configDir } : env;
+    let info = await probeFn(h, item.path, { env: probeEnv, configDir });
+    let extraConfigDirs;
+    if (h.id === "claude" && !configDir && env?.HOME) {
+      const extras = findClaudeExtraDirs(env.HOME);
+      if (extras.length) {
+        extraConfigDirs = extras;
+        if (!info.signedIn && !info.unavailable) {
+          for (const cand of extras) {
+            const alt = await probeFn(h, item.path, { env: { ...env, CLAUDE_CONFIG_DIR: cand }, configDir: cand });
+            if (alt.signedIn) { info = alt; configDir = fs.realpathSync(cand); break; }
+          }
+        }
+      }
+    }
+    const { version = null, signedIn = false, unavailable = false, model = h.model ?? "configured default", estCost = h.estCost ?? null, probeError } = info;
+    return { id: h.id, name: h.name, path: item.path, version, signedIn, model, estCost,
+      signInHint: signedIn || unavailable ? null : h.hint,
+      ...(unavailable && { unavailable: true }),
+      ...(configDir && { configDir }), ...(extraConfigDirs && { extraConfigDirs }),
       ...(probeError && { probeError }) };
   }));
   return rows.filter(Boolean);
 }
 
 export async function connectHarnesses({
-  tryFlag, noTry, interactive, pathEnv, probeFn, askConsent, runTrial = trial, piInstalled, offerPiInstall, syncHub, lang = "en"
+  tryFlag, noTry, interactive, pathEnv, env = process.env, dir, probeFn, askConsent, runTrial = trial, piInstalled, offerPiInstall, syncHub, lang = "en"
 } = {}) {
   const zh = lang === "zh";
   if (tryFlag && noTry) throw failure(zh ? "--try 与 --no-try 不能同时使用" : "--try and --no-try are mutually exclusive", 2);
+  const dirs = parseDirSpecs(dir);
   const checked = harnesses.map(h => h.id);
-  const found = await discoverHarnesses({ pathEnv, probeFn });
+  const found = await discoverHarnesses({ pathEnv, env, dirs, probeFn });
   if (!found.length) {
     const piOffer = !piInstalled && offerPiInstall ? await offerPiInstall() : null;
     const next = ["swarm pi install", "swarm key add anthropic", "swarm demo"];
@@ -180,7 +241,11 @@ export async function connectHarnesses({
   }
   const trials = [];
   for (const harness of found) {
-    const { id, name, signedIn, version, model, estCost, signInHint } = harness;
+    const { id, name, signedIn, unavailable, probeError, version, model, estCost, signInHint } = harness;
+    if (unavailable) {
+      trials.push({ id, skipped: true, why: probeError ?? "unavailable" });
+      continue;
+    }
     if (!signedIn) {
       trials.push({ id, skipped: true, why: "not signed in", hint: signInHint });
       continue;
@@ -196,7 +261,7 @@ export async function connectHarnesses({
     else if (!(askConsent ? await askConsent({ harness, model, estCost, costKnown, timeoutSec: 20, disclosure }) : tryFlag)) why = "declined";
     if (why) trials.push({ id, skipped: true, why, disclosure });
     else {
-      const { ok, unavailable = false, latencyMs = null, error = null } = await runTrial(harness, { timeoutMs: 20_000 });
+      const { ok, unavailable = false, latencyMs = null, error = null } = await runTrial(harness, { timeoutMs: 20_000, env });
       trials.push({ id, skipped: false, ok, unavailable, disclosure, latencyMs, error });
     }
   }
@@ -206,18 +271,38 @@ export async function connectHarnesses({
   const next = primary
     ? ['swarm agent start "Inspect this repo"', ...(native.has(primary.id) ? [`swarm ${primary.id}`] : [])]
     : ["swarm connect", "swarm demo"];
-  const lines = found.map(h => zh
-    ? `  ${h.id}（${h.version}）—— ${h.signedIn ? "已登录" : "未登录：" + h.signInHint}`
-    : `  ${h.id} (${h.version}) — ${h.signedIn ? "signed in" : "not signed in: " + h.signInHint}`);
+  const lines = found.map(h => {
+    if (h.unavailable) {
+      const reason = h.probeError === "probe timed out"
+        ? (zh ? "探测超时" : "probe timed out")
+        : (zh ? "探测失败" : "probe failed");
+      return zh ? `  ${h.id} —— 不可用（${reason}）` : `  ${h.id} — unavailable (${reason})`;
+    }
+    const dirTag = h.configDir ? (zh ? `，配置目录 ${h.configDir}` : `, config ${h.configDir}`) : "";
+    return zh
+      ? `  ${h.id}（${h.version ?? "未知"}${dirTag}）—— ${h.signedIn ? "已登录" : "未登录：" + h.signInHint}`
+      : `  ${h.id} (${h.version ?? "unknown"}${dirTag}) — ${h.signedIn ? "signed in" : "not signed in: " + h.signInHint}`;
+  });
+  for (const h of found) {
+    const others = (h.extraConfigDirs ?? []).filter(d => d !== h.configDir);
+    if (others.length) lines.push(zh
+      ? `  发现其他 ${h.id} 配置目录：${others.join("、")}（可用 swarm harness set ${h.id} --dir <目录> 切换）`
+      : `  Other ${h.id} config folders found: ${others.join(", ")} (switch with: swarm harness set ${h.id} --dir <folder>)`);
+  }
   const ran = trials.filter(t => !t.skipped);
   if (ran.length) {
     lines.push("", zh ? "试用结果：" : "Trials:");
     for (const t of ran) lines.push(`  ${t.id}: ${t.ok ? (zh ? `通过（${t.latencyMs} ms）` : `ok (${t.latencyMs} ms)`) : (t.error || (zh ? "失败" : "failed"))}`);
   }
   if (!primary) {
-    lines.push("", zh
-      ? "找到的 Agent 均尚未登录。请按上面的提示先登录，再运行 swarm connect（或先运行 swarm demo 体验）。"
-      : "No found agent is signed in yet. Sign in using the hint above, then run swarm connect again (or try swarm demo).");
+    const anyUsable = found.some(h => !h.unavailable);
+    lines.push("", anyUsable
+      ? (zh
+        ? "找到的 Agent 均尚未登录。请按上面的提示先登录，再运行 swarm connect（或先运行 swarm demo 体验）。"
+        : "No found agent is signed in yet. Sign in using the hint above, then run swarm connect again (or try swarm demo).")
+      : (zh
+        ? "找到的 Agent 均无法探测。请检查安装状态后重试 swarm connect（或先运行 swarm demo 体验）。"
+        : "No found agent responded to its version check. Check the installation and run swarm connect again (or try swarm demo)."));
   } else {
     lines.push("", zh ? "接下来：" : "Next:", ...next.map(cmd => "  " + cmd));
   }

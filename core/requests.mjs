@@ -344,8 +344,9 @@ async function memberStream(hub, client, who, req, res, filters, send, signal, h
     }
     fail("away", "the member stream reset repeatedly; wait for a change before retrying");
   }
-  const source = client.follow({ name: who.session, filters, since, pageVisit: Boolean(who.csrf), rows: filters.rows !== "0", translations: filters.translations === "1", ...(filters.once === "1" && { once: true }), ...(who.as && { as: who.as }), ...(programEnd && { programEnd }) }, signal);
-  let first = true, delivered = false;
+  const once = filters.once === "1";
+  const source = client.follow({ name: who.session, filters, since, pageVisit: Boolean(who.csrf), rows: filters.rows !== "0", translations: filters.translations === "1", ...(once && { once: true }), ...(who.as && { as: who.as }), ...(programEnd && { programEnd }) }, signal);
+  let first = true, delivered = false, sentAgain = false;
   try { for await (const data of source) {
     if (res.writableEnded || res.destroyed) break;
     const kind = data.again ? "again" : data.beat ? "beat" : data.erase ? "erase" : data.translations ? "translations" : data.figures ? "figures" : first ? "hello" : null;
@@ -366,6 +367,7 @@ async function memberStream(hub, client, who, req, res, filters, send, signal, h
       res.write(prefix + "data: " + JSON.stringify(payload) + "\n\n");
     });
     if (data.again) {
+      sentAgain = true;
       if (!delivered) {
         const prev = map.get(brakeKey);
         const count = (prev && hub.now() - prev.at <= STREAM_BRAKE_WINDOW ? prev.count : 0) + 1;
@@ -375,7 +377,13 @@ async function memberStream(hub, client, who, req, res, filters, send, signal, h
     }
   } } catch (error) {
     if (!res.headersSent || res.destroyed || res.writableEnded) throw error;
-    res.write(SOON); // the line between the two machines has ended, or this hub goes: the page asks again, and hears then how things stand
+    if (!sentAgain) {
+      sentAgain = true;
+      res.write(SOON); // the line between the two machines has ended, or this hub goes: the page asks again, and hears then how things stand
+    }
+  }
+  if (!once && res.headersSent && !res.destroyed && !res.writableEnded && !sentAgain && !signal?.aborted) {
+    res.write(SOON);
   }
   if (!res.writableEnded && !res.destroyed) res.end();
 }

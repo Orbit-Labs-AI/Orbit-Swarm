@@ -7,7 +7,7 @@ import { slice, use } from "./store.js";
 import { count, listing, percent, ROLE, some } from "./words.js";
 
 learn({
-  "used {n}": "用过{n}", Instructions: "指令", Tools: "工具", Skills: "Skills", "System prompt": "系统提示", "MCP servers": "MCP 服务", Plugins: "插件", "Left out": "没有给出", "always read": "始终阅读", "read when needed": "需要时阅读",
+  "used {n}": "用过{n}", Instructions: "指令", Tools: "工具", Skills: "技能", "System prompt": "系统提示", "MCP servers": "MCP 服务", Plugins: "插件", "Left out": "没有给出", "always read": "始终阅读", "read when needed": "需要时阅读",
   "comes with the program": "程序自带", "in place of what the program brings": "替换了程序自带的", "in place of the one of {place}": "替换了{place}的", "taken out by {place}": "被{place}去掉", "waits until somebody allows it on this machine": "等人在这台机器上允许", "runs code": "会运行代码", "Nothing is given here.": "这里没有配置。",
   "Read files": "阅读文件", "Change files": "修改文件", "Run commands": "运行命令", "Search the web": "查网页", "Use a browser": "操作浏览器", "Start helpers": "启动帮手", "All commands of the swarm": "Swarm 的全部命令",
   "No skill of its own yet": "还没有自己的 Skill", "A skill is written once and read by whoever needs it. Agents propose one when a lesson has helped three times; those that come with the program stand under “What agents are given”.": "Skill 写一次，需要的 Agent 自己去读。一条经验帮上三次忙之后，Agent 会提议把它写成 Skill；程序自带的在“给 Agent 的配置”里。",

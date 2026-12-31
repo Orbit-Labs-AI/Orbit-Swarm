@@ -163,6 +163,7 @@ export async function detach(hub, row) {
 
 export class MemberClient {
   #line;
+  #lineAbort;
   #connecting;
   #closed = false;
   #delay = 500;
@@ -225,6 +226,9 @@ export class MemberClient {
     const closed = () => {
       if (!line || line !== this.#line) return;
       this.#line = undefined;
+      const abort = this.#lineAbort;
+      this.#lineAbort = undefined;
+      abort?.abort();
       this.#offlineSince = hub.now();
       this.#commands.clear();
       void this.syncPrograms([]);
@@ -287,6 +291,7 @@ export class MemberClient {
       const node = hub.live.node ?? hub.modules.node.attach(hub, status);
       from = { end: status.server, person: status.person, trust: "swarm" };
       this.#line = line;
+      this.#lineAbort = new AbortController();
       this.#epoch++;
       this.#refreshStreak = { cause: null, count: 0, at: 0 };
       this.#openStreak = { cause: null, count: 0, told: false };
@@ -399,7 +404,7 @@ export class MemberClient {
     const line = this.lineStatus();
     if (line?.state === "cut") {
       const reason = line.why ? ` (${line.why})` : "";
-      return problemOf("right", `this device was cut off from the server${reason}; run swarm server leave to unlink this board`, { case: "cut", line });
+      return problemOf("right", `this device was cut off from the server${reason}; run swarm down && swarm server leave to unlink this board`, { case: "cut", line });
     }
     if (line?.state === "waits") {
       return problemOf("away", "this device is waiting for confirmation; give your six-digit code to the inviter to run swarm member allow", { case: "waits", line });
@@ -500,11 +505,12 @@ export class MemberClient {
 
   async *follow(body, signal) {
     if (this.#connecting) await this.#connecting.catch(() => {});
-    const line = this.#line;
+    const line = this.#line, lineAbort = this.#lineAbort;
     if (!line) throw this.unavailable();
-    const source = await line.stream("stream", body, signal);
+    const combined = signal && lineAbort ? AbortSignal.any([signal, lineAbort.signal]) : (lineAbort?.signal ?? signal);
+    const source = await line.stream("stream", body, combined);
     for await (const { entry } of records(source)) {
-      if (line !== this.#line) throw this.unavailable();
+      if (line !== this.#line || lineAbort?.signal.aborted) throw this.unavailable();
       yield entry;
     }
   }
@@ -560,6 +566,9 @@ export class MemberClient {
       this.hub.later("member projection");
       this.hub.later("member session report");
     }
+    const abort = this.#lineAbort;
+    this.#lineAbort = undefined;
+    abort?.abort();
     this.#line?.close();
     return Promise.allSettled([this.#connecting, this.syncPrograms([])]);
   }

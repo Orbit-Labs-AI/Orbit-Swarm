@@ -4,7 +4,7 @@ export const LIFE_PARTS = [
   { key: "plan", title: "Planning", zh: "规划" },
   { key: "need", title: "Waiting for a prerequisite", zh: "等前置" },
   { key: "model", title: "Waiting for a model", zh: "等模型" },
-  { key: "place", title: "Waiting for a place", zh: "等位置" },
+  { key: "place", title: "Waiting for a slot", zh: "排队等名额" },
   { key: "repair", title: "Repair", zh: "返修" },
   { key: "work", title: "Work", zh: "开发" },
   { key: "test", title: "Testing", zh: "测试" },

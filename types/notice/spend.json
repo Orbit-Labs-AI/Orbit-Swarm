@@ -45,5 +45,41 @@
         "why": "预算已用完，工作已暂停等待您决定是否追加。"
       }
     }
-  }
+  },
+  "cases": [
+    {
+      "say": "Spend notice with task and numeric amounts is accepted",
+      "set": {
+        "task": "T1",
+        "spent": 12.5,
+        "estimate": 20
+      },
+      "take": {
+        "keep": "no",
+        "proof": "device",
+        "agent": false
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Missing required task is refused",
+      "set": {},
+      "then": "refused"
+    },
+    {
+      "say": "Non-numeric spent amount is refused",
+      "set": {
+        "task": "T1",
+        "spent": "lots"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Terminal proof below device is refused",
+      "take": {
+        "proof": "terminal"
+      },
+      "then": "refused"
+    }
+  ]
 }

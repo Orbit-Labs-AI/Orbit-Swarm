@@ -189,7 +189,7 @@ function raise(hub, input, caller, batch) {
   const exactOpen = hub.tables.notice.first(`WHERE hub=? AND cause=? AND era IS NULL AND state IN ('below','open','back')`,
     here, cause);
   const inhibitedBy = !exactOpen && type.id !== "signin" && data.account && hub.tables.notice.first(
-    `WHERE type='signin' AND state IN ('below','open','back') AND era IS NULL AND data->>'account'=?`, data.account);
+    `WHERE hub=? AND type='signin' AND state IN ('below','open','back') AND era IS NULL AND data->>'account'=?`, here, data.account);
   const priorSettled = fromAgent && priorAnswer(hub, cause);
   const requiredRight = input.requiredRight ?? (type.form === "allow" ? "lead" : "work");
   const { recipients: to, delegatedFrom, pendingReason } = eligibleRecipients(hub, type, {
@@ -307,7 +307,7 @@ export function raiseNotice(hub, input, caller = { name: "hub", role: "hub" }) {
     const task = taskOf(hub, input), { options, recommend, because, propose, silence, due } = task.spec;
     return raiseNotice(hub, {
       type: "question", source: "task/" + task.id, zone: task.zone, for: [task.id], title: task.title,
-      why: task.why || "This planned decision is ready to be settled.", options, recommend, because, propose, silence, due
+      why: task.why || (hub.setting("userLanguage") === "zh" ? "这项待定决策已就绪，可以做出决定。" : "This planned decision is ready to be settled."), options, recommend, because, propose, silence, due
     }, { name: task.by ?? "hub", role: "hub", zone: task.zone });
   }
   return hub.tx(() => {

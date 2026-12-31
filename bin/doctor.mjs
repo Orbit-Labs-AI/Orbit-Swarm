@@ -9,6 +9,7 @@ import { groupCrashesBySignature } from "../core/crash.mjs";
 import { checkIntegrityChild } from "../core/doctor.mjs";
 import { runningAgents } from "../core/keep.mjs";
 import { STATE } from "../core/paths.mjs";
+import { inspectShiftFolders, sweepShiftFolders } from "../host/shift-folder.mjs";
 import { mask } from "../core/scrub.mjs";
 import { answer, installChecks } from "../surface/doctor-install.mjs";
 import { currentVersion } from "../surface/installation.mjs";
@@ -112,11 +113,33 @@ function repositories({ repos = [], now }) {
 const hook = (key, why, external = false) => env =>
   env[key] && !(external && env.offline) ? env[key](env) : missing(why);
 
+function formatLeftovers(strayCount, folderCount, { offline = false } = {}) {
+  const parts = [];
+  if (strayCount > 0) parts.push(`${strayCount} stray agent process(es)`);
+  if (folderCount > 0) parts.push(`${folderCount} leftover shift folder(s)`);
+  if (parts.length) {
+    return answer("look", parts.join(", "), folderCount > 0 ? "swarm doctor --fix" : "swarm down --agents");
+  }
+  return offline ? missing("offline (no process sweep)") : answer("ok", "no stray agent processes or leftover shift folders");
+}
+
+async function leftovers(env) {
+  if (env.checkLeftovers) return env.checkLeftovers(env);
+  const root = env.rootDir ?? path.dirname(env.stateDir);
+  const report = await inspectShiftFolders({
+    root, stateDir: env.stateDir,
+    sharedDirs: env.sharedShiftDirs ?? [],
+    now: env.now,
+    ...(env.shiftGraceMs != null && { graceMs: env.shiftGraceMs })
+  });
+  return formatLeftovers(0, report.stale.length, { offline: true });
+}
+
 const checks = [
   ["machine", "machine", machine], ...installChecks.slice(0, 4), ["hub", "hub", hub, HUB_HEALTHZ_TIMEOUT_MS],
   ["crashes", "hub", crashes], ["board", "data", board, BOARD_CHECK_TIMEOUT_MS],
   ["contents", "data", contents], ["backup", "data", backup],
-  ["leftovers", "machine", hook("checkLeftovers", "offline (no process sweep)")],
+  ["leftovers", "machine", leftovers],
   ["loose.ends", "hub", hook("checkLooseEnds", "offline (hub not running)")],
   ["net", "network", hook("checkNet", "offline (external network not probed)", true)],
   ["way.in", "network", hook("checkWayIn", "public entry not configured or offline", true)],
@@ -354,9 +377,21 @@ function readOnlySetting(options, defaults) {
   return { setting, close };
 }
 
+async function cleanShiftLeftoversFor(env) {
+  const root = env.rootDir ?? path.dirname(env.stateDir);
+  const swept = await sweepShiftFolders({
+    root, stateDir: env.stateDir,
+    sharedDirs: env.sharedShiftDirs ?? [],
+    now: env.now,
+    ...(env.shiftGraceMs != null && { graceMs: env.shiftGraceMs })
+  });
+  return { ok: true, say: swept.removed.length ? `cleaned ${swept.removed.length} leftover shift folder(s)` : "no leftover shift folders" };
+}
+
 export async function runDoctor(options = {}) {
   const env = { stateDir: STATE, now: Date.now(), ...options };
   if (env.fix && !env.fixFolder) env.fixFolder = () => fixStateFolder(env);
+  if (env.fix && !env.cleanLeftovers) env.cleanLeftovers = () => cleanShiftLeftoversFor(env);
   if (env.agent && !env.containmentAvailable) throw Error("refusing doctor --agent: isolated containment is unavailable");
   const deadline = performance.now() + (env.deadlineMs ?? DOCTOR_DEADLINE_MS);
   const remaining = () => Math.ceil(deadline - performance.now());
@@ -389,12 +424,12 @@ export async function runDoctor(options = {}) {
         ? missing("offline (hub not running)")
         : await within(ms, () => ask(env, ms));
       const [action, message] = repairs[id] ?? [];
-      const safeOffline = id === "folder";
+      const safeOffline = id === "folder" || id === "leftovers";
       const canMutateOnline = !["read", "trial", "rest"].includes(env.mode) && !marked(env, "hub.down") && !marked(env, "rest");
       if (env.fix && ["look", "broken"].includes(result.state)) {
         if (action && env[action] && !(id === "board" && result.state === "broken") && (safeOffline || canMutateOnline)) {
           const done = await within(remaining(), () => env[action]());
-          if (done.ok) result = { state: "ok", fixed: true, say: message };
+          if (done.ok) result = { state: "ok", fixed: true, say: done.say || message };
           else if (done.say) result.say += "; " + done.say;
         } else if (typeof customFix === "function" && (offline !== false || canMutateOnline)) {
           const done = await within(remaining(), () => customFix(env));
@@ -423,12 +458,24 @@ async function containment() {
   return (await probeLinuxWall()).ok;
 }
 
-export async function diagnose(paths, { agent, fix, port, containmentAvailable, scratchRoot }) {
+export async function diagnose(paths, { agent, fix, port, containmentAvailable, scratchRoot, sharedShiftDirs, shiftGraceMs }) {
   const { state, boardDb, socket } = paths;
   const installed = currentVersion(paths);
   const installedRelease = installed && fs.existsSync(path.join(paths.versions, installed, "MANIFEST")) ? installed : null;
+  const sharedDirs = sharedShiftDirs ?? (process.platform === "darwin" ? ["/private/tmp"] : []);
+  const cleanShiftLeftovers = async (checkStray) => {
+    const swept = await sweepShiftFolders({
+      root: paths.root, stateDir: state, sharedDirs,
+      ...(shiftGraceMs != null && { graceMs: shiftGraceMs })
+    });
+    const stray = checkStray ? checkStray() : 0;
+    const say = swept.removed.length ? `cleaned ${swept.removed.length} leftover shift folder(s)` : "no leftover shift folders";
+    return stray > 0 ? { ok: false, say: swept.removed.length ? say : undefined } : { ok: true, say };
+  };
   const options = { stateDir: state, dbFile: boardDb, socketPath: socket, homeDir: paths.home, rootDir: paths.root,
     port, fix, agent, scratchRoot, installedRelease, sourceCheckout: !installedRelease,
+    sharedShiftDirs: sharedDirs, ...(shiftGraceMs != null && { shiftGraceMs }),
+    cleanLeftovers: () => cleanShiftLeftovers(),
     containmentAvailable: agent && (containmentAvailable ?? await containment()), offline: true };
   if (!fs.existsSync(socket)) return runDoctor(options);
   const { connect } = await import("../surface/client.mjs");
@@ -448,8 +495,13 @@ export async function diagnose(paths, { agent, fix, port, containmentAvailable, 
     probeHub: async () => ({ ok: true, version: (await health).version, rest: current.mode === "rest" }),
     checkLeftovers: async () => {
       const stray = runningAgents(paths.root).filter(row => !activeSessions.has(row.session));
-      return stray.length ? answer("look", `${stray.length} stray agent process(es)`) : answer("ok", "no stray agent processes");
+      const report = await inspectShiftFolders({
+        root: paths.root, stateDir: state, sharedDirs,
+        ...(shiftGraceMs != null && { graceMs: shiftGraceMs })
+      });
+      return formatLeftovers(stray.length, report.stale.length);
     },
+    cleanLeftovers: () => cleanShiftLeftovers(() => runningAgents(paths.root).filter(row => !activeSessions.has(row.session)).length),
     checkLooseEnds: async () => summary((await health).housekeeping.overdue.length, "overdue maintenance jobs"),
     checkNet: async () => summary(Object.values((await health).line.peers).filter(p => !p.online).length, "offline peer links"),
     checkWayIn: async () => {
@@ -504,8 +556,13 @@ function zhDoctorSay(raw) {
     [/^no backups found$/, "尚未生成备份"],
     [/^latest backup is (\d+) h old( \(> 26 h\))?$/, (_, h, old) => `最近一次备份在 ${h} 小时前${old ? "（超过 26 小时）" : ""}`],
     [/^created fresh backup$/, "已创建新的备份"],
+    [/^no stray agent processes or leftover shift folders$/, "无残留 Agent 进程或会话目录"],
     [/^no stray agent processes$/, "无残留 Agent 进程"],
+    [/^(\d+) stray agent process\(es\), (\d+) leftover shift folder\(s\)$/, "发现 $1 个残留 Agent 进程、$2 个残留会话目录"],
     [/^(\d+) stray agent process\(es\)$/, "发现 $1 个残留 Agent 进程"],
+    [/^(\d+) leftover shift folder\(s\)$/, "发现 $1 个残留会话目录"],
+    [/^cleaned (\d+) leftover shift folder\(s\)$/, "已清理 $1 个残留会话目录"],
+    [/^cleaned verified owner leftovers$/, "已清理残留项"],
     [/^offline \(no process sweep\)$/, "离线（未扫描进程）"],
     [/^(\d+) overdue maintenance jobs$/, "$1 项逾期维护任务"],
     [/^offline \(hub not running\)$/, "离线（调度服务未运行）"],

@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fail } from "../core/answer.mjs";
@@ -12,9 +13,15 @@ import descriptions from "./acp.json" with { type: "json" };
 import models from "./models.json" with { type: "json" };
 
 export { models };
+export const CONFIG_ENV = Object.freeze({ claude: "CLAUDE_CONFIG_DIR", codex: "CODEX_HOME", pi: "PI_CODING_AGENT_DIR" });
+export function configEnv(id, dir, base = process.env) {
+  const key = CONFIG_ENV[id];
+  if (!key || !dir) return base;
+  return { ...base, [key]: dir };
+}
 export const harnessSQL = `
 CREATE TABLE IF NOT EXISTS harness (
-  id TEXT PRIMARY KEY, path TEXT, version TEXT, state TEXT NOT NULL DEFAULT 'new', good TEXT, proof TEXT, accounts TEXT, models TEXT,
+  id TEXT PRIMARY KEY, path TEXT, dir TEXT, version TEXT, state TEXT NOT NULL DEFAULT 'new', good TEXT, proof TEXT, accounts TEXT, models TEXT,
   use INTEGER NOT NULL DEFAULT 1, most INTEGER, trust TEXT, home INTEGER NOT NULL DEFAULT 1, about TEXT, why TEXT, checked INTEGER
 );`;
 
@@ -81,6 +88,16 @@ export function settings(hub, id, opts, caller) {
     if (!path.isAbsolute(opts.path)) fail("usage", "an absolute path is required");
     Object.assign(row, { path: opts.path, state: "new", proof: null, version: null });
   }
+  if (opts.dir != null) {
+    if (opts.dir === "" || opts.dir === "default") {
+      Object.assign(row, { dir: null, state: "new", proof: null, version: null, accounts: [] });
+    } else {
+      if (!path.isAbsolute(opts.dir)) fail("usage", "an absolute folder path is required");
+      const st = fs.statSync(opts.dir, { throwIfNoEntry: false });
+      if (!st?.isDirectory()) fail("missing", "configuration folder does not exist");
+      Object.assign(row, { dir: fs.realpathSync(opts.dir), state: "new", proof: null, version: null, accounts: [] });
+    }
+  }
   if (opts.most != null) {
     if (!Number.isSafeInteger(opts.most) || opts.most < 1) fail("usage", "--most requires a positive session limit");
     row.most = opts.most;
@@ -117,6 +134,7 @@ export function list(hub, { all = false } = {}, view = {}) {
     rows.push({ id, name: a.name, can: a.can, state: row?.state ?? "new", version: row?.version,
       why: row?.why, use: !!row?.use, speaks: d?.speaks, install: all ? d?.install : undefined,
       machine: hub.ledger?.id ?? "here", checked: row?.checked ?? null,
+      ...(view.owner && row?.dir ? { dir: row.dir } : {}),
       accounts: (row?.accounts ?? []).filter(account => (account.person ?? "user") ===
         (view.person ?? (view.owner ? "user" : null))).length,
       models: (row?.models ?? []).map(model => model.name ?? model.id ?? model),
@@ -126,9 +144,9 @@ export function list(hub, { all = false } = {}, view = {}) {
   return rows;
 }
 
-function probeProcess([program, ...args], { input, until, ms = 15000 } = {}) {
+function probeProcess([program, ...args], { input, until, ms = 15000, env } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(program, args, { timeout: Math.min(ms, 15000), killSignal: "SIGKILL" });
+    const child = spawn(program, args, { timeout: Math.min(ms, 15000), killSignal: "SIGKILL", ...(env && { env }) });
     let out = "", err = "", done = false, from = 0;
     child.on("error", reject);
     child.on("close", code => resolve({ code: done ? 0 : code ?? 1, out, err }));
@@ -164,7 +182,8 @@ export async function check(hub, id, { probe } = {}) {
     }
   }
   const runProbe = probe ?? adapter(hub, id).probe;
-  const run = ([command, ...args], options) => probeProcess([before?.path ?? command, ...args], options);
+  const env = configEnv(id, before?.dir);
+  const run = ([command, ...args], options) => probeProcess([before?.path ?? command, ...args], { ...options, env });
   let found;
   try { found = await runProbe(run); }
   catch (error) {
@@ -176,7 +195,7 @@ export async function check(hub, id, { probe } = {}) {
   }
   const { version, accounts, models, signed, why } = found;
   const current = harness.get(id);
-  if (before?.path !== current?.path || before?.about && !current) return;
+  if (before?.path !== current?.path || before?.dir !== current?.dir || before?.about && !current) return;
   const changed = current?.version !== version;
   const state = !version ? "gone" : signed === "no" ? "bad" : changed ? "new" :
     current?.why === "not signed in" ? current.good?.version === version ? "good" : "new" : current?.state ?? "new";
@@ -320,17 +339,22 @@ export function credentials(until, now) {
   return !usable ? "wait" : warn ? "warn" : "ready";
 }
 
-export function offers(hub, { harness, model, needs = [], not = [], apart, person, zone, reports, machines, trial = false, native = false } = {}) {
+export function offers(hub, { harness, model, needs = [], not = [], apart, person, zone, reports, machines, trial = false, native = false, includeUntried = false } = {}) {
   const rows = trial || native ? [hub.tables.harness.get(harness)] : reports ?? [
-    ...hub.tables.harness.all("WHERE state='good' AND use=1"),
+    ...hub.tables.harness.all(includeUntried ? "WHERE state IN ('good','new') AND use=1" : "WHERE state='good' AND use=1"),
     ...[...(hub.live.remoteHarnesses?.values() ?? [])].flat()
   ];
   const choices = [], off = hub.setting("offAccounts");
   for (const row of rows) {
     if (!row?.use || harness && harness !== row.id) continue;
+    const ready = row.state === "good" && row.good?.version === row.version;
     if (native) {
       if (!row.version || !["new", "good"].includes(row.state)) continue;
-    } else if (trial ? row.state !== "trying" : row.state !== "good" || row.good?.version !== row.version) continue;
+    } else if (trial) {
+      if (row.state !== "trying") continue;
+    } else if (includeUntried) {
+      if (!row.version || !["new", "good"].includes(row.state)) continue;
+    } else if (!ready) continue;
     const machine = row.machine ?? hub.ledger?.id ?? "here";
     const localWho = hub.tables.node_line?.get(1)?.person || "user";
     const owner = row.person ?? localWho;
@@ -352,7 +376,8 @@ export function offers(hub, { harness, model, needs = [], not = [], apart, perso
           account: account.id, same: account.same ?? null, model: id, name: m.name ?? data.name ?? id,
           family, window: m.window ?? data.window,
           levels: m.levels ?? data.levels ?? (data.level ? [data.level] : []),
-          price: m.price ?? null, hour: m.hour ?? null, room: row.most ?? null, sessions: row.sessions ?? [] });
+          price: m.price ?? null, hour: m.hour ?? null, room: row.most ?? null, sessions: row.sessions ?? [],
+          ...(includeUntried && { ready }) });
       }
     }
   }

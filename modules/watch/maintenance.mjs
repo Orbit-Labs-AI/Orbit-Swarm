@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import { pruneReports } from "../../core/crash.mjs";
+import { sweepShiftFolders } from "../../host/shift-folder.mjs";
 import path from "node:path";
 import { scheduler } from "node:timers/promises";
 import { mask } from "../../core/scrub.mjs";
@@ -197,10 +198,12 @@ function nextRun(hub, row, now) {
   return row.every_ms === DAY_MS ? schedule(hub, now, schedule(hub, now).localDate).at : now + row.every_ms;
 }
 
-function failure(hub, job, message, now = hub.now()) {
+const PROBE_RETRY_MS = [MINUTE_MS, 2 * MINUTE_MS];
+
+function failure(hub, job, message, now = hub.now(), delayMs = null) {
   const table = hub.tables.housekeeping, row = table.get(job);
   if (!row) return;
-  const retry_at = nextRun(hub, row, now);
+  const retry_at = delayMs != null ? now + Math.min(delayMs, row.every_ms) : nextRun(hub, row, now);
   table.set(job, { last_err: now, err_text: message, retry_at, check_at: Math.min(row.check_at ?? Infinity, retry_at) });
 }
 
@@ -230,7 +233,10 @@ export async function runProbe(hub, options = {}) {
   try {
     const result = await probeFront(hub, options);
     if (result.ok) recordHousekeepingOk(hub, "public-probe", options.now);
-    else failure(hub, "public-probe", result.error, options.now);
+    else {
+      const retryMs = result.retrying ? (PROBE_RETRY_MS[(result.fails ?? 1) - 1] ?? PROBE_RETRY_MS.at(-1)) : null;
+      failure(hub, "public-probe", result.error, options.now, retryMs);
+    }
     return result;
   } catch (error) {
     failure(hub, "public-probe", "Public check failed.");
@@ -386,7 +392,17 @@ export async function runPrune(hub, { now = hub.now(), stateDir = stateDirOf(hub
       db.run("DELETE FROM intake_receipt WHERE at < ?", now - 400 * DAY_MS);
     }
   }
-  return { samplesThinned, crashPruned, fleetSealed, fleetPruned };
+  let shiftFoldersPruned = 0;
+  try {
+    const swept = await sweepShiftFolders({
+      root: path.dirname(stateDir), stateDir, db: hub.store, now,
+      activeFolders: hub.modules.env?.active?.(hub),
+      sharedDirs: hub.store.file === ":memory:" ? [] : undefined,
+      shouldStop: () => hub.closing
+    });
+    shiftFoldersPruned = swept.removed.length;
+  } catch {}
+  return { samplesThinned, crashPruned, fleetSealed, fleetPruned, shiftFoldersPruned };
 }
 
 export async function makeBackup(hub, why, { key, skipBoot, signal } = {}) {

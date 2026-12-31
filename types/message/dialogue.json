@@ -8,11 +8,11 @@
   "differs": "A question ends with the answer. Here each reply wakes the others, and the number of rounds is limited.",
   "cases": [
     {
-      "say": "Unfinished dialogue within rounds stays open",
+      "say": "Final round before limit stays open",
       "facts": {
         "done": 1,
         "people": 2,
-        "round": 2,
+        "round": 6,
         "rounds": 6,
         "replies": [
           {
@@ -21,7 +21,8 @@
         ]
       },
       "then": {
-        "closes": false
+        "closes": false,
+        "result.agreed": false
       }
     },
     {
@@ -60,6 +61,34 @@
         "closes": true,
         "result.agreed": false
       }
+    },
+    {
+      "say": "Minimum 1 round is accepted",
+      "set": {
+        "rounds": 1
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Maximum 20 rounds is accepted",
+      "set": {
+        "rounds": 20
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Zero rounds is refused",
+      "set": {
+        "rounds": 0
+      },
+      "then": "refused"
+    },
+    {
+      "say": "21 rounds exceeds maximum",
+      "set": {
+        "rounds": 21
+      },
+      "then": "refused"
     }
   ],
   "fields": {

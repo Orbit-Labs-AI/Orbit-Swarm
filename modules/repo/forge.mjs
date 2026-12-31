@@ -30,8 +30,8 @@ export function github(remote, { endpoint = githubApi, now = Date.now, authorize
   if (!/^[\w-]+\/[\w.-]+$/.test(remote) || remote.split("/").some(s => s === "." || s === "..")) throw new Error("Invalid GitHub repository");
   if (endpoint !== githubApi && !/^http:\/\/127\.0\.0\.1:\d+$/.test(endpoint)) throw new Error("Untrusted forge endpoint");
   return async function request(path, { method = "GET", body, etag, match } = {}) {
-    const url = new URL(path === "graphql" ? "/graphql" : "/repos/" + remote + "/" + path, endpoint);
-    if (url.origin !== endpoint || path !== "graphql" && !url.pathname.startsWith("/repos/" + remote + "/")) throw new Error("Invalid forge operation");
+    const url = new URL(path === "graphql" ? "/graphql" : "/repos/" + remote + (path ? "/" + path : ""), endpoint);
+    if (url.origin !== endpoint || path !== "graphql" && url.pathname !== "/repos/" + remote && !url.pathname.startsWith("/repos/" + remote + "/")) throw new Error("Invalid forge operation");
     const headers = { accept: "application/vnd.github+json", "content-type": "application/json" };
     if (authorize) headers.authorization = await authorize();
     if (!headers.authorization && endpoint === githubApi) throw signInRequired();

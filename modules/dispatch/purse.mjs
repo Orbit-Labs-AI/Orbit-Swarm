@@ -68,11 +68,14 @@ export function budgetWait(hub, claim, levels, needs, offers = []) {
   if (zeroDay) {
     const { until } = calendar(hub);
     const isTokens = value(zeroDay.limit, "tokens") === 0 && value(zeroDay.limit, "dollars") == null;
+    const cmd = zeroDay.personal
+      ? (isTokens ? "swarm member budget '5M tokens'" : "swarm member budget '$20'")
+      : (isTokens ? "swarm set dayBudget '5M tokens'" : "swarm set dayBudget '$20'");
     return {
-      for: "day", until, zero: true, lasting: false,
+      for: "day", until, zero: true, personal: Boolean(zeroDay.personal), lasting: false,
       say: isTokens
-        ? "the day's budget is 0 tokens; raise it with swarm set dayBudget '5M tokens'"
-        : "the day's budget is $0; raise it with swarm set dayBudget '$20'"
+        ? `the day's budget is 0 tokens; raise it with ${cmd}`
+        : `the day's budget is $0; raise it with ${cmd}`
     };
   }
   if (levels.some(l => l.daily && l.unknown?.dollars)) {
@@ -93,7 +96,9 @@ export function budgetWait(hub, claim, levels, needs, offers = []) {
   }
   if (own.length < levels.length && needs.some(need => allot(own, need, claim))) {
     const { until } = calendar(hub);
-    return { for: "day", until, lasting: false, say: "the day's budget is used up until " + moment(until, hub.setting("tz")) };
+    const boardDays = dayLevels.filter(l => !l.personal);
+    const personal = dayLevels.some(l => l.personal) && (!boardDays.length || needs.some(need => allot([...own, ...boardDays], need, claim)));
+    return { for: "day", until, ...(personal && { personal: true }), lasting: false, say: "the day's budget is used up until " + moment(until, hub.setting("tz")) };
   }
   return { for: "budget", lasting: false, say: "no priced offer fits the remaining budget" };
 }

@@ -41,5 +41,38 @@
         "why": "检查拦下了这段内容，只有你放行才会发出。"
       }
     }
-  }
+  },
+  "cases": [
+    {
+      "say": "Guard held notice with device proof is accepted",
+      "set": {
+        "case": "G1"
+      },
+      "take": {
+        "keep": "no",
+        "proof": "device",
+        "agent": false
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Missing required case is refused",
+      "set": {},
+      "then": "refused"
+    },
+    {
+      "say": "Standing guard pass is refused",
+      "take": {
+        "keep": "exact"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Terminal proof below device is refused",
+      "take": {
+        "proof": "terminal"
+      },
+      "then": "refused"
+    }
+  ]
 }

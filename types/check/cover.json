@@ -8,20 +8,30 @@
   "differs": "Only executed changed lines count.",
   "cases": [
     {
-      "say": "Coverage at or above 80% holds",
+      "say": "Coverage at 80% holds",
       "facts": {
         "code": 0,
-        "changed": 0.85
+        "changed": 0.8
       },
       "then": {
         "holds": true
       }
     },
     {
-      "say": "Coverage below 80% fails",
+      "say": "Coverage at 79% fails",
       "facts": {
         "code": 0,
-        "changed": 0.5
+        "changed": 0.79
+      },
+      "then": {
+        "holds": false
+      }
+    },
+    {
+      "say": "Non-zero exit fails even with full coverage",
+      "facts": {
+        "code": 1,
+        "changed": 0.9
       },
       "then": {
         "holds": false

@@ -214,6 +214,10 @@ test("S1-09(1) help and nativeHelp render localized Chinese when lang=zh while p
   const enDemo = help(table, ["demo"]);
   assert.match(enDemo, /start an isolated zero-account demo swarm/);
   assert.match(enDemo, /Right: own/);
+  assert.match(enDemo, /demo\s+clock/);
+  assert.match(help(table, ["demo", "clock"]), /swarm demo clock <by> --jump/);
+  assert.match(help(table, ["demo", "clock"]), /SWARM_DEMO=1/);
+  assert.match(help(table, ["demo", "clock"], { lang: "zh" }), /演示看板.*SWARM_DEMO=1/);
 
   assert.throws(() => help(table, ["nonexistent"], { lang: "zh" }), /没有命令 nonexistent/);
   assert.match(nativeHelp("codex", "zh"), /原生交互界面/);

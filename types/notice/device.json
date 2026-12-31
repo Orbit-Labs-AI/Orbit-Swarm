@@ -41,5 +41,45 @@
         "why": "有一台新设备请求接入，需要核对六位确认码。请在终端运行：swarm member allow {end} <6位数字>"
       }
     }
-  }
+  },
+  "cases": [
+    {
+      "say": "Device confirmation with device proof is accepted",
+      "set": {
+        "end": "ada.laptop"
+      },
+      "take": {
+        "keep": "no",
+        "proof": "device",
+        "agent": false
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Missing required end is refused",
+      "set": {},
+      "then": "refused"
+    },
+    {
+      "say": "Standing device approval is refused",
+      "take": {
+        "keep": "exact"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Terminal proof below device is refused",
+      "take": {
+        "proof": "terminal"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Allowing agents to raise device notice is refused",
+      "take": {
+        "agent": true
+      },
+      "then": "refused"
+    }
+  ]
 }

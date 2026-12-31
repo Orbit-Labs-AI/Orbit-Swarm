@@ -1,7 +1,64 @@
 {
-  "board": "context", "id": "doc", "base": "file", "format": 1, "title": "Doc", "zh": "文档",
+  "board": "context",
+  "id": "doc",
+  "base": "file",
+  "format": 1,
+  "title": "Doc",
+  "zh": "文档",
   "about": "A document people read as Markdown.",
   "differs": "Use data for a program to read.",
-  "fields": {"status":{"type":"text"},"owner":{"type":"address"},"covers":{"type":"list"},"due":{"type":"text"},"replaces":{"type":"ref"}},
-  "rules": {"place":"/{title}.md"}
+  "fields": {
+    "status": {
+      "type": "text"
+    },
+    "owner": {
+      "type": "address"
+    },
+    "covers": {
+      "type": "list"
+    },
+    "due": {
+      "type": "text"
+    },
+    "replaces": {
+      "type": "ref"
+    }
+  },
+  "rules": {
+    "place": "/{title}.md"
+  },
+  "cases": [
+    {
+      "say": "Valid owner address, ref and covers list are accepted",
+      "set": {
+        "owner": "@core/build",
+        "replaces": "A12",
+        "covers": [
+          "src/**"
+        ]
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Owner without @ address prefix is refused",
+      "set": {
+        "owner": "ada"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Malformed replaces reference is refused",
+      "set": {
+        "replaces": "not-a-ref"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Non-list covers is refused",
+      "set": {
+        "covers": 42
+      },
+      "then": "refused"
+    }
+  ]
 }

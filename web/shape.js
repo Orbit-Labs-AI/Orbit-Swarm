@@ -17,7 +17,7 @@ learn({
   "Everybody has voted.": "全部投完。", "It ended early: {n} ahead, and the {missing} missing votes can't change that.": "提前结束：领先 {n} 票，剩余 {missing} 票改变不了结果。", "Its time was up.": "时间已到。", "Enough have voted.": "票数已足够。", "At {when} it closes, whoever has voted by then.": "{when}截止，以届时的投票为准。", "Without an answer by {when} it counts as not approved.": "{when}前没有答复，视为不批准。",
   "It closes {when} at the latest.": "最迟{when}结束。", "Each station has {span}; whoever is late is skipped and named in the result.": "每站最多 {span}，超时会被跳过，并在结果中注明。", "It ends when everybody says that he has nothing to add.": "所有人都表示谈完后结束。",
   "back to {who}": "返回{who}", "with everything": "包含全部内容", "not its turn yet": "尚未轮到", "is skipped": "已跳过", "needs {need}, has {n}": "需要 {need} 人，已有 {n} 人", "after {span}": "{span}后",
-  "Read {n} / {all}": "已读 {n} / {all}", "Handed {n} / {all}": "送达 {n} / {all}", "Answered {n} / {all}": "答复 {n} / {all}", Read: "已读", Handed: "已送达", Answered: "已答复", "On its way": "发送中", "nobody gets it": "没有收件人",
+  "Read {n} / {all}": "已读 {n} / {all}", "Handed {n} / {all}": "送达 {n} / {all}", "Answered {n} / {all}": "答复 {n} / {all}", Read: "已读", Handed: "已送达", Answered: "已答复", "On its way": "待送达", "nobody gets it": "没有收件人",
   "How far a message has come": "消息的送达情况", "Dark: answered. Pale: read. Gray: handed over. Empty: not there yet.": "深色为已答复，浅色为已读，灰色为已送达，空白为尚未送达。"
 });
 

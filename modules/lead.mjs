@@ -578,7 +578,7 @@ class Helm {
 
 export const lead = {
   name: "lead", skill: "swarm-team", needs: [],
-  join(hub) { if (hub.peer) hub.live.helm ??= new Helm(hub); },
+  join(hub) { if (hub.peer) { hub.live.helm ??= new Helm(hub); if (!hub.live.successor && !hub.ledger?.picture?.dirty) hub.modules.resource?.syncSupplies?.(hub); } },
   verbs: {
     "lead.show": { right: "see", place: "*", say: "Show the lead, term, voters and waiting decisions",
       eg: ["swarm lead show"], at: "here",

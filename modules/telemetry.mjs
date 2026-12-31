@@ -111,9 +111,12 @@ export function autoSuppressionReason(hub, { env = process.env, endpoint, makers
 function mergeClientEnv(baseEnv, clientEnv) {
   if (!clientEnv || typeof clientEnv !== "object") return baseEnv;
   const merged = { ...baseEnv };
-  for (const key of ENV_FLAGS) {
-    if (clientEnv[key] != null && String(clientEnv[key]).trim() !== "") merged[key] = clientEnv[key];
-  }
+  if (isDoNotTrack(clientEnv)) merged.DO_NOT_TRACK = "1";
+  if (isTelemetryEnvOff(clientEnv)) merged.SWARM_TELEMETRY = "0";
+  if (isCiEnv(clientEnv)) merged.CI = String(clientEnv.CI).trim();
+  if (String(clientEnv.SWARM_DEMO ?? "").trim() === "1") merged.SWARM_DEMO = "1";
+  if (Boolean(clientEnv.NODE_TEST_CONTEXT)) merged.NODE_TEST_CONTEXT = String(clientEnv.NODE_TEST_CONTEXT);
+  if (String(clientEnv.SWARM_TEST ?? "").trim() === "1") merged.SWARM_TEST = "1";
   return merged;
 }
 

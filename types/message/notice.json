@@ -8,5 +8,21 @@
   "differs": "Only the hub sends it, so nobody answers it.",
   "rules": {
     "may": "hub"
-  }
+  },
+  "cases": [
+    {
+      "say": "Hub sender is accepted",
+      "take": {
+        "may": "hub"
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Admin sender below hub is refused",
+      "take": {
+        "may": "admin"
+      },
+      "then": "refused"
+    }
+  ]
 }

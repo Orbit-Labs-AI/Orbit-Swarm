@@ -299,3 +299,111 @@ test("reclaimIdle keeps planners of open requests and idle sessions with unread 
   assert.equal(h.tables.session.get(planner.name).state, "idle");
   assert.equal(h.tables.session.get(editor.name).state, "idle");
 });
+
+test("S103 manual agent start runs while load.there=true, refuses cleanly when impossible, dispatch show explains S103 wait, and LEASE_UNAVAILABLE never files a trouble", async t => {
+  const { choiceWords } = await import("../modules/dispatch/choice.mjs");
+  const { reconsider } = await import("../modules/dispatch/lease.mjs");
+  const { jobs: sessionJobs, runtime } = await import("../modules/session/runtime.mjs");
+  const h = kernel(t);
+  let now = Date.UTC(2026, 11, 31, 16, 0, 0);
+  h.now = () => now;
+  h.setTo("dispatch", true);
+  h.setTo("giveWay", "laptops");
+  await testOffers(h, { ...look, there: true });
+  h.tables.zone.put({ id: "clean", title: "Clean", opened: now, state: "open" });
+
+  // 1. Two ready tasks while load.there=true: T1 begins immediately; T2 waits on S103 and dispatch show names it.
+  const t1 = addTask(h, { id: "clean-1", title: "First task", state: "ready", zone: "clean" }, "user");
+  const t2 = addTask(h, { id: "clean-2", title: "Second task", state: "ready", zone: "clean" }, "user");
+  dispatch(h);
+  assert.equal(h.tables.task.get(t1.id).state, "doing");
+  assert.equal(h.tables.task.get(t2.id).state, "ready");
+  const firstLease = h.tables.lease.first("WHERE task = ? AND state = 'held'", t1.id);
+  assert.ok(firstLease);
+
+  // Immediately within the minute, dispatch show explains S103 instead of waits:null.
+  now += 4_000;
+  const shown = h.read("choice", { id: t2.id });
+  assert.equal(shown.waits?.for, "there");
+  assert.equal(shown.waits?.lasting, false);
+  assert.equal(shown.waits?.until, firstLease.began + 60_000);
+  assert.match(shown.waits?.say, /^a person is using the machine until /);
+  assert.ok(shown.offers.length > 0 && shown.offers.every(o => o.blocked?.for === "there"));
+  assert.match(choiceWords(shown, "en"), /a person is using the machine/);
+  assert.match(choiceWords(shown, "zh"), /有人正在使用这台机器/);
+
+  // Second dispatch pass within the minute persists waits/lacks on T2 and arms dispatch.there timer.
+  dispatch(h);
+  assert.equal(h.tables.task.get(t2.id).state, "ready");
+  assert.equal(h.tables.task.get(t2.id).lacks, "there");
+  assert.match(h.tables.task.get(t2.id).waits, /a person is using the machine/);
+  assert.equal(h.dueAt("dispatch.there"), firstLease.began + 60_000);
+
+  // 2. Manual human swarm agent start within the minute succeeds immediately with a byHand lease and 0 troubles.
+  const started = await h.do("agent.start", {
+    words: ["manual within 1m"], options: { zone: "clean", harness: "pi", model: "opus" }
+  }, local);
+  const manualSession = h.tables.session.get(started.name);
+  assert.ok(manualSession && !manualSession.ended);
+  const manualLease = h.tables.lease.first("WHERE session = ? AND state = 'held'", started.name);
+  assert.ok(manualLease, "manual human start must hold its lease immediately");
+  assert.equal(manualLease.request.byHand, true);
+  assert.equal(h.tables.trouble.count(), 0);
+
+  // 3. Automatic/non-human start within the minute still respects the S103 brake; queued claim waits until +60s.
+  const autoBlocked = reserve(h, { what: "work", person: "user", zone: "clean", queue: false });
+  assert.equal(autoBlocked.held, undefined);
+  assert.equal(autoBlocked.no, "a person is using the machine");
+  const queued = reserve(h, { what: "agent", person: "user", zone: "clean", queue: 65_000 });
+  assert.equal(queued.wait, true);
+  assert.equal(h.tables.lease.get(queued.id).why, "a person is using the machine");
+  assert.equal(h.dueAt("lease.there/here"), manualLease.began + 60_000);
+
+  // Advance past +60s from the last agent lease -> queued lease becomes held and T2 dispatches cleanly.
+  now = manualLease.began + 60_001;
+  reconsider(h);
+  assert.equal(h.tables.lease.get(queued.id).state, "held");
+  await release(h, queued.id, { clean: true });
+  now += 60_001;
+  dispatch(h);
+  assert.equal(h.tables.task.get(t2.id).state, "doing");
+
+  // 4. When manual start cannot run (machine off or low battery), refuse cleanly in one sentence with 0 sessions/troubles.
+  const beforeSessions = h.tables.session.count();
+  h.tables.resource.set("here", { state: "off" });
+  await assert.rejects(
+    h.do("agent.start", { words: ["on off machine"], options: { zone: "clean", harness: "pi", model: "opus" } }, local),
+    err => err.code === "state" && /here is off/.test(err.message)
+  );
+  await assert.rejects(
+    h.do("agent.start", { words: ["停用机器"], options: { zone: "clean", harness: "pi", model: "opus" } }, { ...local, lang: "zh" }),
+    err => err.code === "state" && /here 已停用/.test(err.message)
+  );
+  assert.equal(h.tables.session.count(), beforeSessions);
+  assert.equal(h.tables.trouble.count(), 0);
+
+  // 5. Defense in depth: async LEASE_UNAVAILABLE inside session.launch closes shift/session cleanly without filing a trouble.
+  h.tables.resource.set("here", { state: "ready" });
+  const failName = "launch-unavail";
+  h.tables.session.add({
+    name: failName, role: "build", zone: "clean", title: "Launch test",
+    account: "anthropic-1", model: "opus", family: "claude", harness: "pi",
+    trust: "work", origin: "hub", person: "user", root: failName,
+    state: "starting", since: now, moved: now, shift: 1, machine: "here", hub: "here", noted: {}
+  });
+  h.store.run(`INSERT INTO shift(session,n,kind,state,harness,account,model,writer,by,began,outbox,request)
+    VALUES(?,1,'program','opening','pi','anthropic-1','opus','w-unavail','user',?,'[]','{}')`, failName, now);
+  const shifts = runtime(h);
+  const origLaunch = shifts.launch.bind(shifts);
+  shifts.launch = async () => { throw Object.assign(Error("a person is using the machine"), { code: "LEASE_UNAVAILABLE" }); };
+  try {
+    const res = await sessionJobs["session.launch"].run(h, { data: { session: failName, n: 1 } });
+    assert.equal(res, false, "LEASE_UNAVAILABLE must return false rather than throwing hub.fault");
+  } finally {
+    shifts.launch = origLaunch;
+  }
+  assert.equal(h.tables.session.get(failName).state, "closed");
+  assert.equal(h.tables.session.get(failName).why, "a person is using the machine");
+  assert.equal(h.store.value("SELECT count(*) FROM event WHERE kind = 'hub.fault'"), 0);
+  assert.equal(h.tables.trouble.count(), 0);
+});

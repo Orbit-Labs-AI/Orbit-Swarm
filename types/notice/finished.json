@@ -38,5 +38,38 @@
         "why": "全部条目已完成或已商定，可以全部接受或退回指定条目。"
       }
     }
-  }
+  },
+  "cases": [
+    {
+      "say": "Finished request notice with wait and human-only is accepted",
+      "set": {
+        "request": "R1"
+      },
+      "take": {
+        "silence": "wait",
+        "keep": "no",
+        "agent": false
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Missing required request is refused",
+      "set": {},
+      "then": "refused"
+    },
+    {
+      "say": "Non-wait silence is refused",
+      "take": {
+        "silence": "no"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Allowing agents to raise finished notice is refused",
+      "take": {
+        "agent": true
+      },
+      "then": "refused"
+    }
+  ]
 }

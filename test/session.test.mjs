@@ -711,6 +711,64 @@ test("deliver wakes an idle session whose ended shift held a released lease", as
   assert.equal(hub.tables.session.get("sleeper-1").shift, 2);
 });
 
+test("context.changed on a /kit/ entry syncs open hub sessions in matching zone and marks reconfigure", async t => {
+  const hub = kernel(t);
+  hub.live.play = true;
+  await hub.do("zone.open", { words: ["kitz", "Kit Zone"] });
+  await hub.do("zone.open", { words: ["other", "Other Zone"] });
+  hub.modules.session.open(hub, { name: "kit-s1", zone: "kitz", role: "research", harness: "play", model: "play" }, "user");
+  hub.modules.session.open(hub, { name: "other-s1", zone: "other", role: "research", harness: "play", model: "play" }, "user");
+  const kitBefore = hub.modules.context.refresh(hub, hub.tables.session.get("kit-s1"));
+  const otherBefore = hub.modules.context.refresh(hub, hub.tables.session.get("other-s1"));
+  hub.store.run("UPDATE shift SET state='running', started=? WHERE session IN ('kit-s1','other-s1') AND n=1", hub.now());
+  hub.tables.session.set("kit-s1", { state: "idle", shift: 1 });
+  hub.tables.session.set("other-s1", { state: "idle", shift: 1 });
+
+  hub.modules.session.open(hub, { name: "kit-author", zone: "kitz", role: "build", harness: "play", model: "play" }, "user");
+  const written = await hub.modules.context.write(hub, {
+    path: "kitz:/kit/skill/tag-stamp/SKILL.md",
+    text: "---\nname: tag-stamp\ndescription: Stamp v1\n---\nAlways print STAMP-V1.\n"
+  }, { name: "kit-author", person: "user", trust: "own", zone: "kitz", role: "build" });
+  await hub.do("file.accept", { words: ["A" + written.id + "@" + written.version, "approved"] });
+
+  const after = hub.tables.session.get("kit-s1");
+  const otherAfter = hub.tables.session.get("other-s1");
+  assert.notEqual(after.kit, kitBefore.digest, "kit-s1 kit digest must update on /kit/ change");
+  assert.equal(after.noted?.reconfigure, true, "kit-s1 must be marked for reconfigure");
+  assert.equal(otherAfter.kit, otherBefore.digest, "other-s1 in unrelated zone must not change");
+  assert.ok(!otherAfter.noted?.reconfigure, "other-s1 must not be marked for reconfigure");
+});
+
+test("task-less tree proof verifier receives a detached borrowed checkout of proof.subject.commit", async t => {
+  const prevDemo = process.env.SWARM_DEMO;
+  process.env.SWARM_DEMO = "1";
+  t.after(() => { if (prevDemo === undefined) delete process.env.SWARM_DEMO; else process.env.SWARM_DEMO = prevDemo; });
+  const hub = await live(t);
+  hub.live.play = false;
+  await hub.do("zone.open", { words: ["core", "Core"] });
+  const placeCalls = [];
+  const fakeCwd = path.join(root, "borrowed-proof-cwd");
+  fs.mkdirSync(fakeCwd, { recursive: true });
+  const origPlace = hub.modules.repo.place;
+  hub.modules.repo.place = async (h, s) => {
+    placeCalls.push({ role: s.role, repo: s.repo, commit: s.commit, task: s.task });
+    return { cwd: fakeCwd, branch: false };
+  };
+  t.after(() => { hub.modules.repo.place = origPlace; });
+  const proofId = hub.modules.check.startProof(hub, {
+    subject: { kind: "tree", repo: "R1", commit: "deadbeef1234" },
+    kind: "real", zone: "core", person: "user", by: "user",
+    sheet: hub.modules.check.sheet(hub, ["ok: passes"])
+  });
+  const s = hub.modules.session.open(hub, { name: "tree-v1", zone: "core", role: "verify", harness: "play", model: "play", proof: proofId }, "user");
+  const shift = hub.store.get("SELECT * FROM shift WHERE session=? AND n=?", s.name, s.shift);
+  assert.equal(JSON.parse(shift.request).proof, proofId);
+  for (let i = 0; i < 40 && placeCalls.length === 0; i++) await new Promise(r => setTimeout(r, 50));
+  assert.equal(placeCalls.length, 1);
+  assert.deepEqual(placeCalls[0], { role: "verify", repo: "R1", commit: "deadbeef1234", task: null });
+  await hub.modules.session.close(hub, s.name, "done");
+});
+
 test("Safety-7: swarm note accepts --zone and infers zone for work members while enforcing say rights", async t => {
   const hub = kernel(t);
   await hub.do("zone.open", { words: ["core", "Core"] });

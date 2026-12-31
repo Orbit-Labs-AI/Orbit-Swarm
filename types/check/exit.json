@@ -27,7 +27,27 @@
       }
     },
     {
-      "say": "Command missing is unknown",
+      "say": "Exit 125 is a failure, not unknown",
+      "facts": {
+        "code": 125
+      },
+      "then": {
+        "holds": false,
+        "unknown": false
+      }
+    },
+    {
+      "say": "Non-executable command (126) is unknown",
+      "facts": {
+        "code": 126
+      },
+      "then": {
+        "holds": false,
+        "unknown": true
+      }
+    },
+    {
+      "say": "Missing command (127) is unknown",
       "facts": {
         "code": 127
       },

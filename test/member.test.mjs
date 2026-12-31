@@ -614,3 +614,137 @@ test("S6-02 access-request answers reach only the requester under For you, hide 
   assert.match(zhReply.title, /你在docs申请的lead权限未获批准/);
   assert.equal(zhReply.fixed.act, "权限申请答复");
 });
+
+test("S6-04 cutting a member closes their open access and device notices, and granting/denying closes fulfilled or unseeable access notices", async t => {
+  const h = setup(t);
+  const maraDev = join(h, (await invite(h, "mara", "docs", { right: "work" })).code, "laptop", "pin-mara");
+  const mara = who("mara", maraDev.id);
+
+  // Mara opens an access request AND starts a second --confirm device waiting for admission
+  const req = await call(h, "request", { zone: "docs", right: "lead" }, mara);
+  const secondInv = await call(h, "invite", { name: "mara", confirm: true }, mara);
+  join(h, secondInv.code, "tablet", "pin-mara2");
+  assert.equal(h.tables.notice.get(req.notice).state, "open");
+  const devNotice = h.tables.notice.first("WHERE type='device' AND source=?", "device/mara.tablet");
+  assert.equal(devNotice?.state, "open");
+
+  // Cutting Mara closes BOTH her open access request and her open device confirmation notice
+  await call(h, "cut", { who: "mara", why: "The survey is over" });
+  assert.equal(h.tables.notice.get(req.notice).state, "gone");
+  assert.equal(h.tables.notice.get(devNotice.id).state, "settled");
+
+  // Granting the requested right (or denying zone access) closes an open access notice immediately
+  const claireDev = join(h, (await invite(h, "claire", "docs", { right: "see" })).code, "desk", "pin-claire");
+  const claire = who("claire", claireDev.id);
+  const r2 = await call(h, "request", { zone: "docs", right: "work" }, claire);
+  assert.equal(h.tables.notice.get(r2.notice).state, "open");
+  await call(h, "grant", { person: "claire", zone: ["docs"], right: "work" });
+  assert.equal(h.tables.notice.get(r2.notice).state, "gone");
+
+  const r3 = await call(h, "request", { zone: "docs", right: "lead" }, claire);
+  assert.equal(h.tables.notice.get(r3.notice).state, "open");
+  await call(h, "deny", { person: "claire", zone: ["docs"] });
+  assert.equal(h.tables.notice.get(r3.notice).state, "gone");
+});
+
+test("S6-06 help zone open right, member.budget enforcement & boundaries, uppercase device error, and ZH member allow", async t => {
+  const { help } = await import("../surface/help.mjs");
+  const { declared } = await import("../core/frame.mjs");
+  const { MODULES } = await import("../core/modules.mjs");
+  const { report, reserve } = await import("../modules/resource.mjs");
+  const { daily } = await import("../modules/dispatch/day.mjs");
+  const { allot, budgetWait } = await import("../modules/dispatch/purse.mjs");
+  const { zhError } = await import("../surface/zh.mjs");
+  const { joinServer } = await import("../surface/join.mjs");
+
+  const table = declared(MODULES);
+  assert.match(help(table, ["zone", "open"]), /^Right: work$/m);
+  assert.match(help(table, ["zone", "open"], { lang: "zh" }), /^权限：协作 \(work\)$/m);
+  assert.match(help(table, ["vault", "open"]), /^Right: lead$/m);
+  assert.match(help(table, ["member", "budget"]), /daily spending limit/i);
+  assert.match(help(table, ["member", "budget"], { lang: "zh" }), /每日消费上限/);
+
+  const h = setup(t);
+  await report(h, { cores: 8, cpu: 0, memory: 32, free: 28, disk: 70, totalDisk: 80 });
+  const maraDev = join(h, (await invite(h, "mara", "docs", { right: "work" })).code, "laptop", "pin-mara");
+  const noraDev = join(h, (await invite(h, "nora", "docs", { right: "say" })).code, "desk", "pin-nora");
+  const mara = who("mara", maraDev.id), nora = who("nora", noraDev.id);
+
+  // zone.open enforces work for child zones and lead for root zones (never "see")
+  await h.do("zone.open", { args: { id: "docs.sub", title: "Sub" } }, mara);
+  assert.equal(h.tables.zone.get("docs.sub")?.state, "open");
+  await assert.rejects(h.do("zone.open", { args: { id: "rogue", title: "Rogue" } }, mara),
+    err => err.status === 403 && /requires lead on the whole board/i.test(err.say));
+  await assert.rejects(h.do("zone.open", { args: { id: "docs.nora", title: "Nora" } }, nora),
+    err => err.status === 404 || err.status === 403);
+
+  // member.budget CRUD & EN/ZH words
+  assert.deepEqual(await call(h, "budget", {}, mara), { person: "mara", budget: "" });
+  const setRes = await call(h, "budget", { amount: "$1" }, mara);
+  assert.deepEqual(setRes, { person: "mara", budget: "$1" });
+  const fn = h.verbs.get("member.budget");
+  assert.match(fn.words(setRes, "en"), /Your personal daily budget is \$1\./);
+  assert.match(fn.words(setRes, "zh"), /你的个人每日预算是 \$1。/);
+  await assert.rejects(call(h, "budget", { amount: "unlimited" }, mara), { status: 400 });
+  await assert.rejects(call(h, "budget", { amount: "$5", off: true }, mara), { status: 400 });
+
+  // Strict privacy & caller boundaries: other colleague, agent, guest, --as
+  assert.deepEqual(through(h, nora).tables.person_budget.all(), []);
+  assert.equal(through(h, mara).tables.person_budget.all().length, 1);
+  const maraAgent = { name: "mara-bot", person: "mara", role: "build", trust: "swarm", zone: "docs" };
+  await assert.rejects(call(h, "budget", { amount: "$99" }, maraAgent), { status: 403 });
+  await assert.rejects(call(h, "budget", { amount: "$99" }, { person: "guest", name: "guest", trust: "outside" }), { status: 403 });
+  await assert.rejects(call(h, "budget", { amount: "$99" }, { ...local, as: "mara" }), { status: 403 });
+
+  // Owner can manage own budget independently (and enforce it in reserve())
+  assert.equal((await call(h, "budget", { amount: "$1" }, local)).budget, "$1");
+  h.modules.usage.book(h, "user-run", [{ at: h.now(), person: "user", input: 4, write: 0, output: 2, read: 0, cost: 0.8 }]);
+  assert.equal(reserve(h, { person: "user", what: "work", expected: { dollars: 0.4 } }).why, "budget exhausted");
+  assert.equal((await call(h, "budget", { off: true }, local)).budget, "");
+  assert.ok(reserve(h, { person: "user", what: "work", expected: { dollars: 0.4 } }).held);
+
+  // Mara's personal daily budget enforcement (no board cap)
+  h.modules.usage.book(h, "mara-run", [{ at: h.now(), person: "mara", input: 4, write: 0, output: 2, read: 0, cost: 0.8 }]);
+  assert.equal(allot(daily(h, { person: "mara" }), { dollars: 0.4 }, { person: "mara", what: "work" }), null);
+  assert.ok(allot(daily(h, { person: "mara" }), { dollars: 0.1 }, { person: "mara", what: "work" }));
+
+  // Personal budget NEVER bypasses a stricter board dayBudget
+  h.setTo("dayBudget", "$1");
+  await call(h, "budget", { amount: "$50" }, mara);
+  assert.equal(allot(daily(h, { person: "mara" }), { dollars: 0.4 }, { person: "mara", what: "work" }), null);
+
+  // Personal $0 cap produces personal budgetWait pointing to swarm member budget
+  h.setTo("dayBudget", "$50");
+  await call(h, "budget", { amount: "$0" }, mara);
+  const wait = budgetWait(h, { person: "mara" }, daily(h, { person: "mara" }), [{ dollars: 0.2, tokens: 1000, hours: 0.1 }]);
+  assert.equal(wait.for, "day");
+  assert.equal(wait.zero, true);
+  assert.equal(wait.personal, true);
+  assert.match(wait.say, /swarm member budget '\$20'/);
+
+  // Clearing with --off restores capacity under board $50 dayBudget
+  assert.equal((await call(h, "budget", { off: true }, mara)).budget, "");
+  assert.ok(allot(daily(h, { person: "mara" }), { dollars: 0.4 }, { person: "mara", what: "work" }));
+
+  // ZH member.allow messages + preserved English why ("Device confirmation ended.")
+  const confirmInv = await invite(h, "iris", "docs", { right: "work", confirm: true });
+  const irisDev = join(h, confirmInv.code, "desk", "pin-iris");
+  const wrongCode = irisDev.code === "000000" ? "111111" : "000000";
+  const w1 = await call(h, "allow", { who: "iris.desk", code: wrongCode }, { ...local, lang: "zh" });
+  assert.equal(w1.allowed, false);
+  assert.match(w1.say, /确认码错误（还剩 2 次机会）/);
+  await call(h, "allow", { who: "iris.desk", code: wrongCode }, { ...local, lang: "zh" });
+  const w3 = await call(h, "allow", { who: "iris.desk", code: wrongCode }, { ...local, lang: "zh" });
+  assert.match(w3.say, /连续三次错误后该设备已断开/);
+  const cutEvt = h.events.all("WHERE kind='member.cut' ORDER BY seq DESC LIMIT 1")[0];
+  assert.equal(cutEvt.data.why, "Device confirmation ended.");
+  const okInv = await invite(h, "jules", "docs", { right: "work", confirm: true });
+  const julesDev = join(h, okInv.code, "desk", "pin-jules");
+  const okRes = await call(h, "allow", { who: "jules.desk", code: julesDev.code }, { ...local, lang: "zh" });
+  assert.equal(okRes.allowed, true);
+  assert.match(okRes.say, /已放行 jules.desk。/);
+
+  // Uppercase device name error is clear in EN and ZH
+  await assert.rejects(joinServer("/nonexistent.db", { code: okInv.code, name: "raceA", store: "file" }),
+    err => err.status === 400 && /lowercase letter/.test(err.say) && /小写字母/.test(zhError(err)));
+});

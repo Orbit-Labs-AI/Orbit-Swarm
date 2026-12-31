@@ -1,7 +1,103 @@
 {
-  "board": "context", "id": "skill", "base": "kit", "format": 1, "title": "Skill", "zh": "技能",
+  "board": "context",
+  "id": "skill",
+  "base": "kit",
+  "format": 1,
+  "title": "Skill",
+  "zh": "技能",
   "about": "How to do one kind of work well.",
   "differs": "Unlike an instruction it needs a second reader.",
-  "fields": {"name":{"type":"text","must":true,"max":64,"match":"[a-z0-9](?:-?[a-z0-9])*"},"description":{"type":"text","must":true,"max":200},"from":{"type":"list"}},
-  "rules": {"place":"/kit/skill/{name}/SKILL.md","review":true,"change":"work","most":65536,"runs":"files"}
+  "fields": {
+    "name": {
+      "type": "text",
+      "must": true,
+      "max": 64,
+      "match": "[a-z0-9](?:-?[a-z0-9])*"
+    },
+    "description": {
+      "type": "text",
+      "must": true,
+      "max": 200
+    },
+    "from": {
+      "type": "list"
+    }
+  },
+  "rules": {
+    "place": "/kit/skill/{name}/SKILL.md",
+    "review": true,
+    "change": "work",
+    "most": 65536,
+    "runs": "files"
+  },
+  "cases": [
+    {
+      "say": "64-char slug name, 200-char description and 64 KiB cap are accepted",
+      "set": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "description": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "from": [
+          "ref.md"
+        ]
+      },
+      "take": {
+        "most": 65536,
+        "runs": "files",
+        "review": true
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "65-character name exceeds maximum",
+      "set": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "description": "ok"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Uppercase or underscore name fails slug pattern",
+      "set": {
+        "name": "Bad_Skill",
+        "description": "ok"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "201-character description exceeds maximum",
+      "set": {
+        "name": "good-skill",
+        "description": "ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Missing description is refused",
+      "set": {
+        "name": "good-skill"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "65537 bytes exceeds the 64 KiB limit",
+      "take": {
+        "most": 65537
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Downgrading runs below files is refused",
+      "take": {
+        "runs": "no"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Disabling review is refused",
+      "take": {
+        "review": false
+      },
+      "then": "refused"
+    }
+  ]
 }

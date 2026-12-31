@@ -11,6 +11,7 @@ import { bind } from "../core/usage.mjs";
 import { canPreview } from "../core/table.mjs";
 import { format } from "../core/answer.mjs";
 import { board, get, types } from "../modules/type.mjs";
+import { build, registry } from "../modules/type/registry.mjs";
 
 const base = { board:"record", id:"entry", title:"Entry", about:"a record", differs:"first" };
 const file = { ...base, id:"note", base:"entry", differs:"with a condition", fields:{ cost:{ type:"number", must:true } }, rules:{ check:"cost >= 1" },
@@ -138,21 +139,145 @@ test("E9 write, file.set, and file.list accept short zone-scoped context type na
   assert.deepEqual(h.read("artifacts", { type: "memo", zone: "core" }, local).rows.map(r => r.place), ["core:/retype.md"]);
 });
 
-test("S90 every rule-bearing built-in type ships cases and mutated copies fail their cases", async t => {
+function hasCheckableConstraint(conf, type) {
+  const ownRules = type.body.rules ?? {}, ownFields = type.body.fields ?? {};
+  for (const [k, d] of Object.entries(type.rules)) {
+    if (d.rule !== undefined && (Object.hasOwn(ownRules, k) || type.parent == null)) return true;
+    if (d.type === "rules" && Object.hasOwn(ownRules, k)) return true;
+  }
+  for (const fk of Object.keys(ownFields)) {
+    const f = type.fields[fk];
+    if (f.must || f.min != null || f.max != null || f.match?.length || f.choices || f.of || f.kinds || f.type !== "text") return true;
+  }
+  for (const rk of Object.keys(ownRules)) {
+    const d = conf.keys[rk], merged = type.rules[rk];
+    if (d.type === "rule" || d.type === "rules" || d.order === "free" || d.order === "adds" || d.order === "fields") continue;
+    if (d.order === "less" && merged.max != null && (d.max == null || merged.max < d.max)) return true;
+    if (d.order === "more" && merged.min != null && (d.min == null || merged.min > d.min)) return true;
+    if (d.order === "up" && merged.choices && d.choices && merged.choices.length < d.choices.length) return true;
+    if ((d.order === "on" || d.order === "off") && merged.choices?.length === 1) return true;
+    if (d.order === "part" && merged.choices && (!d.choices || JSON.stringify(merged.choices) !== JSON.stringify(d.choices))) return true;
+    if (d.order === "fixed" && merged.fixed) return true;
+    if (d.order === "kin" && merged.only) return true;
+    if (d.order === "finer" && merged.value) return true;
+  }
+  return false;
+}
+
+test("S90 every built-in type either carries edge cases that fail on mutation or stands in types/no-cases.json with no rule to check", async t => {
   const h = kernel(t);
   await h.start();
   await h.do("zone.open", { args: { id: "core", title: "Core" } }, local);
-  const ruleKeys = ["closes", "until", "best", "check", "holds", "unknown", "when", "result"];
+  const noCases = JSON.parse(readFileSync(new URL("../types/no-cases.json", import.meta.url), "utf8"));
+  const reg = registry(h);
   const all = h.read("types", { all: true, limit: 500 }, local).rows;
-  let checked = 0;
+  const withCases = [], withoutCases = [];
+
   for (const row of all) {
-    const def = h.read("type", { type: row.board + "/" + row.id, file: true }, local);
-    const hasRule = Object.keys(def.rules ?? {}).some(k => ruleKeys.includes(k));
-    if (!hasRule) continue;
-    checked++;
-    assert.ok(Array.isArray(def.cases) && def.cases.length >= 2, `${row.board}/${row.id} must define S90 cases`);
+    const key = row.board + "/" + row.id;
+    const conf = reg.boards.get(row.board);
+    const type = conf.program.get(row.id);
+    const def = h.read("type", { type: key, file: true }, local);
+    const checkable = hasCheckableConstraint(conf, type);
+    const hasCases = Array.isArray(def.cases) && def.cases.length > 0;
+    const listedNoCases = Object.hasOwn(noCases.types, key);
+
+    assert.notEqual(hasCases, listedNoCases, `${key} must be in exactly one of cases or types/no-cases.json`);
+    if (checkable) {
+      assert.ok(hasCases && def.cases.length >= 2, `${key} has a rule, field constraint or bound and must ship at least 2 S90 cases`);
+      withCases.push(key);
+    } else {
+      assert.ok(listedNoCases, `${key} has no rule to check and must be listed in types/no-cases.json instead of filler cases`);
+      assert.ok(Object.hasOwn(noCases.reasons, noCases.types[key]), `${key} references unknown no-cases reason ${noCases.types[key]}`);
+      withoutCases.push(key);
+    }
   }
-  assert.ok(checked >= 15);
+  assert.equal(withCases.length + withoutCases.length, all.length);
+  assert.equal(Object.keys(noCases.types).length, withoutCases.length, "types/no-cases.json has no stale entries");
+  assert.ok(withCases.length >= 52 && withoutCases.length >= 50);
+
+  // notice/access-reply is added after 0.1.0; keep its cases 0.1.0-compatible (set + refused only)
+  const accessReply = h.read("type", { type: "notice/access-reply", file: true }, local);
+  for (const c of accessReply.cases) {
+    assert.equal(c.then, "refused", "notice/access-reply cases must stay 0.1.0-compatible");
+    assert.equal(c.take, undefined, "notice/access-reply cases must not require post-0.1.0 take");
+  }
+
+  // Every type with cases must fail its own cases when a sign, bound, required flag or rule is mutated
+  const mutations = [
+    ["check/cover", f => { f.rules.holds = "changed > 80%"; }],
+    ["check/cover", f => { f.rules.holds = "changed >= 79%"; }],
+    ["check/dafny", f => { f.rules.holds = f.rules.holds.replace("verified > 0", "verified >= 0"); }],
+    ["check/exit", f => { f.rules.unknown = "code == 127"; }],
+    ["check/json", f => { f.rules.holds = "code != 0"; }],
+    ["check/junit", f => { f.rules.holds = f.rules.holds.replace("passed > 0", "passed >= 0"); }],
+    ["check/lean", f => { f.rules.unknown = f.rules.unknown.replace("required <= 0", "required < 0"); }],
+    ["check/smt", f => { f.rules.holds = f.rules.holds.replace("unsat > 0", "unsat >= 0"); }],
+    ["check/tests", f => { f.rules.unknown = "passed == 0"; }],
+    ["check/tla", f => { f.rules.holds = f.rules.holds.replace("distinct > 1", "distinct >= 1"); }],
+    ["message/announcement", f => { f.rules.closes = "now > due"; }],
+    ["message/approval", f => { f.rules.closes = f.rules.closes.replace(">= need", "> need"); }],
+    ["message/decision", f => { f.rules.may = "say"; }],
+    ["message/dialogue", f => { f.rules.closes = f.rules.closes.replace("round > rounds", "round >= rounds"); }],
+    ["message/dialogue", f => { f.fields.rounds.max = 19; }],
+    ["message/notice", f => { f.rules.may = "admin"; }],
+    ["message/question", f => { f.fields.options.min = 1; }],
+    ["message/question", f => { f.fields.options.max = 8; }],
+    ["message/relay", f => { f.rules.closes = "station >= stations"; }],
+    ["message/vote", f => { f.rules.closes = f.rules.closes.replace("margin(replies.choice) > 0", "margin(replies.choice) >= 0"); }],
+    ["task/decision", f => { f.rules.judge = "agent"; }],
+    ["task/fix", f => { f.rules.most = 4; }],
+    ["task/fix", f => { f.rules.most = 2; }],
+    ["env/clean", f => { f.rules.net = { value: "none", choices: ["all", "local", "none"] }; }],
+    ["env/clean", f => { f.rules.net = { value: "none", choices: ["none"] }; }],
+    ["env/clean", f => { f.rules.sources = [...f.rules.sources, "untrusted.example"]; }],
+    ["context/brief", f => { f.rules.change = "work"; }],
+    ["context/doc", f => { f.fields.owner.type = "text"; }],
+    ["context/instruction", f => { f.rules.change = "work"; }],
+    ["context/kit", f => { f.fields.name.max = 65; }],
+    ["context/link", f => { f.fields.url.must = false; }],
+    ["context/plugin", f => { f.rules.change = "lead"; }],
+    ["context/prompt", f => { f.rules.change = "work"; }],
+    ["context/server", f => { f.rules.runs = "files"; }],
+    ["context/skill", f => { f.rules.most = 65537; }],
+    ["context/skill", f => { f.rules.most = 65535; }],
+    ["context/tools", f => { f.rules.change = "work"; }],
+    ["context/view", f => { f.fields.from.must = false; }],
+    ["notice/access", f => { f.fields.level.must = false; }],
+    ["notice/access-reply", f => { f.fields.request.must = false; }],
+    ["notice/act", f => { f.rules.silence = "no"; }],
+    ["notice/allow", f => { f.rules.proof = "terminal"; }],
+    ["notice/device", f => { f.fields.end.must = false; }],
+    ["notice/finished", f => { f.fields.request.must = false; }],
+    ["notice/held", f => { f.fields.case.must = false; }],
+    ["notice/load", f => { f.fields.digest.must = false; }],
+    ["notice/news", f => { f.rules.cause = "news:{file}"; }],
+    ["notice/permission", f => { f.rules.due = "29m"; }],
+    ["notice/permission", f => { f.rules.due = "31m"; }],
+    ["notice/plan", f => { f.fields.request.must = false; }],
+    ["notice/question", f => { f.rules.keep = "alike"; }],
+    ["notice/read", f => { f.rules.due = "13d"; }],
+    ["notice/repair", f => { f.fields.id.must = false; }],
+    ["notice/review", f => { f.rules.agent = true; }],
+    ["notice/send", f => { f.fields.what.must = false; }],
+    ["notice/signin", f => { f.fields.command.must = false; }],
+    ["notice/spend", f => { f.fields.task.must = false; }],
+    ["notice/step", f => { f.rules.cause = "step:{about}:{title}"; }],
+    ["notice/stuck", f => { f.fields.task.must = false; }],
+    ["notice/telemetry", f => { f.rules.agent = true; }]
+  ];
+  const mutatedKeys = new Set(mutations.map(([k]) => k));
+  assert.deepEqual([...mutatedKeys].sort(), [...withCases].sort(), "every built-in type with cases must be mutation-tested");
+  for (const [key, mutate] of mutations) {
+    const [b, id] = key.split("/");
+    const orig = reg.boards.get(b).program.get(id);
+    const copy = structuredClone(orig.body);
+    mutate(copy);
+    const base = copy.base ? reg.boards.get(b).program.get(copy.base) : undefined;
+    assert.throws(() => build(h, copy, base, { program: true }), /in the case "/, `mutation on ${key} must break a case`);
+  }
+
+  // Live type.add also rejects a mutated copy of vote naming the tie case
   const voteFile = structuredClone(h.read("type", { type: "message/vote", file: true }, local));
   voteFile.rules.closes = voteFile.rules.closes.replace("margin(replies.choice) > 0", "margin(replies.choice) >= 0");
   await assert.rejects(
@@ -445,4 +570,34 @@ test("S94 guard release rechecks caller rights across member, guest, agent and c
   const failed = await waitJobCleared(h, "type.release");
   assert.equal(failed?.state, "failed");
   assert.equal(h.store.value("SELECT count(*) FROM type WHERE id='revokedtype'"), 0);
+});
+
+test("upgrading a board with an older stored built-in base pins new built-in subtypes to the stored base without type.unreadable", async t => {
+  const { digest, ready, unread } = await import("../modules/type/registry.mjs");
+  const h = kernel(t);
+  await h.start();
+  // Simulate a 0.1.0 board: notice/read@1 and its 0.1.0 children lack cases (older digest) and notice/access-reply is absent
+  const readRow = h.store.get("SELECT * FROM type WHERE board='notice' AND scope='' AND id='read' AND state='valid'");
+  assert.ok(readRow);
+  const oldBody = JSON.parse(readRow.body);
+  delete oldBody.cases;
+  const oldDigest = digest(oldBody);
+  h.store.run("DELETE FROM type WHERE board='notice' AND scope='' AND id='access-reply'");
+  h.store.run("UPDATE type SET body=?, digest=? WHERE board='notice' AND scope='' AND id='read' AND version=?",
+    JSON.stringify(oldBody), oldDigest, readRow.version);
+  for (const child of h.store.all("SELECT * FROM type WHERE board='notice' AND scope='' AND base=':read'")) {
+    const childBody = JSON.parse(child.body);
+    delete childBody.cases;
+    const childDigest = digest({ ...childBody, base: oldDigest });
+    h.store.run("UPDATE type SET body=?, digest=?, parentDigest=? WHERE board='notice' AND scope='' AND id=? AND version=?",
+      JSON.stringify(childBody), childDigest, oldDigest, child.id, child.version);
+  }
+
+  ready(h);
+  types.start(h);
+  const inserted = h.store.get("SELECT * FROM type WHERE board='notice' AND scope='' AND id='access-reply' AND state='valid'");
+  assert.ok(inserted, "new built-in subtype must be inserted");
+  assert.equal(inserted.parentDigest, oldDigest, "subtype must pin to board's stored base digest");
+  assert.deepEqual(unread(h), []);
+  assert.equal(h.tables.trouble.all("WHERE code='type.unreadable'").length, 0);
 });

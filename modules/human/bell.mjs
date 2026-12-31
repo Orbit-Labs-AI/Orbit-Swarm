@@ -124,10 +124,10 @@ export function showBell(hub, person, view) {
 
 export function recordPersonLook(hub, person, { at = hub.now(), pageActive = false, returning = true } = {}) {
   const prev = hub.store.get("SELECT last_look, page_active_at, away_from FROM bell_state WHERE person=?", person);
-  const last = Math.max(prev?.last_look ?? 0, prev?.page_active_at ?? 0);
   const digested = hub.store.value(`SELECT digested->>'to' FROM bell WHERE person=? AND digested IS NOT NULL
     ORDER BY digested->>'to' DESC, digested->>'seq' DESC LIMIT 1`, person);
   const digestedTo = digested == null ? 0 : Number(digested);
+  const last = Math.max(prev?.last_look ?? 0, prev?.page_active_at ?? 0, digestedTo);
   const activeAway = prev?.away_from != null && digestedTo < prev.away_from + 2 * HOUR ? prev.away_from : null;
   const awayFrom = activeAway ?? (returning && last && at - last >= 2 * HOUR ? last : null);
   hub.store.run(`INSERT INTO bell_state(person,last_look,page_active_at,away_from) VALUES(?,?,?,?)

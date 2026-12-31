@@ -17,5 +17,37 @@
     "voices": 1,
     "climbs": false,
     "agent": true
-  }
+  },
+  "cases": [
+    {
+      "say": "14-day due with wait silence and no standing is accepted",
+      "take": {
+        "due": "14d",
+        "silence": "wait",
+        "keep": "no"
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "13-day due below 14-day floor is refused",
+      "take": {
+        "due": "13d"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Silence below wait is refused",
+      "take": {
+        "silence": "no"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Standing answer below no is refused",
+      "take": {
+        "keep": "exact"
+      },
+      "then": "refused"
+    }
+  ]
 }

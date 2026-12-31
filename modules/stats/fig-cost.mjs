@@ -128,7 +128,7 @@ export function figureCostTask(hub, ctx) {
     high: ci.high != null ? formatNano(BigInt(Math.round(ci.high))) : null,
     n: acceptances,
     all: acceptances,
-    beside: { name: "cost", title: "total booked", zh: "总花费", unit: "dollar", value: priced > 0 || unpriced === 0 ? formatNano(totalNano) : null },
+    beside: { name: "cost", title: "API value", zh: "等效 API 金额", unit: "dollar", value: priced > 0 || unpriced === 0 ? formatNano(totalNano) : null },
     parts,
     gaps,
     more: buildMoreUrl("/tasks", { state: "done", zone }, since, until)

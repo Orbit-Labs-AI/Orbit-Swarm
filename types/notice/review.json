@@ -16,5 +16,37 @@
     "voices": 1,
     "climbs": false,
     "agent": false
-  }
+  },
+  "cases": [
+    {
+      "say": "Wait silence, no standing and human-only are accepted",
+      "take": {
+        "silence": "wait",
+        "keep": "no",
+        "agent": false
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Silence below wait is refused",
+      "take": {
+        "silence": "no"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Standing answer below no is refused",
+      "take": {
+        "keep": "exact"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Allowing agents to raise review notice is refused",
+      "take": {
+        "agent": true
+      },
+      "then": "refused"
+    }
+  ]
 }

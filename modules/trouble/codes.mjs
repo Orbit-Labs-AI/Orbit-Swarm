@@ -57,6 +57,11 @@ const RAW_CODES = [
   entry("network", "line.unsteady", "The connection dropped repeatedly", "连接反复断开", { group: "transient", retryable: true, then: "person" }),
   entry("network", "net.away", "The machine lost outside network access", "机器失去外网连接", { retryable: true, then: "person" }),
   entry("network", "front.away", "The public entry did not answer", "对外入口无响应", { retryable: true, then: "person" }),
+  entry("network", "front.tunnel", "The public address did not answer", "对外公网地址无响应", { retryable: true, humanOnly: true, then: "person" }),
+  entry("network", "front.dns", "The public address could not be resolved", "对外公网地址无法解析", { retryable: true, humanOnly: true, then: "person" }),
+  entry("network", "front.tls", "The public HTTPS connection failed", "对外 HTTPS 连接失败", { retryable: true, humanOnly: true, then: "person" }),
+  entry("network", "front.cert", "The public TLS certificate needs attention", "对外 TLS 证书异常或即将到期", { humanOnly: true, then: "person", severity: 3 }),
+  entry("network", "front.handshake", "The public address returned an unexpected response", "对外公网地址返回异常响应", { retryable: true, humanOnly: true, then: "person" }),
   entry("network", "certificate.ending", "A TLS certificate is expiring soon", "证书即将到期", { humanOnly: true, then: "person" }),
   entry("network", "version.old", "The other program runs an older version", "对端程序版本过旧", { humanOnly: true, then: "person" }),
 
@@ -336,7 +341,7 @@ const NEVER_RETRY_CODES = new Set([
   "test/trunk.red", "test/tries.used",
   "data/damaged", "data/disk.lies", "data/second.writer",
   "access/refused", "access/flood", "access/held.run", "access/not.you", "access/secret.seen",
-  "network/certificate.ending", "network/version.old", "machine/port.taken"
+  "network/certificate.ending", "network/front.cert", "network/version.old", "machine/port.taken"
 ]);
 
 export function isNeverRetried(fault, { zoneHeld = false, halted = false, stepCrashes = 0 } = {}) {

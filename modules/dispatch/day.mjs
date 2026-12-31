@@ -138,22 +138,37 @@ export function divideDays(hub, offers, plan) {
 }
 
 export function daily(hub, row) {
-  const cap = budget(hub.setting("dayBudget"));
-  if (!cap || row.request?.remote) return [];
-  const { key, limit } = cap, range = calendar(hub);
-  const b = balances(hub, { ...cap, ...range }, row.person);
-  const reserved = { [key]: value(key, b.reserved) };
-  const levels = [{ daily: true, limit: { [key]: value(key, limit) }, spent: { [key]: value(key, b.spent) }, reserved, unknown: { [key]: b.unknown } }];
-  if (!clustered(hub)) return levels;
-  const helm = hub.live.helm, id = label(row.person, range.date);
-  const slice = hub.store.get("SELECT * FROM slice WHERE [of]=? AND hub=?", id, helm.id);
-  const grant = slice && slice.term === helm.term() && helm.lead() && slice.until > hub.clock.steady() && JSON.parse(slice.amount);
-  const day = helm.state.share?.day, reported = day?.grants[id];
-  const current = grant && reported && grant.since === range.since && grant.until === range.until &&
-    grant.key === key && grant.limit === limit && grant.cycle === day.cycle;
-  const work = row.request ?? row, urgent = work.what === "lead" || work.priority === 0;
-  const room = !current ? 0 : Math.min(grant.maximum, reported.maximum,
-    ...(urgent ? [] : [grant.normal, reported.normal]));
-  levels.push({ slice: true, share: true, limit: { [key]: value(key, room) }, spent: { [key]: value(key, b.local) }, reserved });
+  if (row.request?.remote) return [];
+  const boardCap = budget(hub.setting("dayBudget"));
+  const ownRow = row.person ? hub.tables.person_budget?.get(row.person) : null;
+  const ownCap = ownRow?.budget ? budget(ownRow.budget) : null;
+  if (!boardCap && !ownCap) return [];
+  const range = calendar(hub), levels = [], cache = new Map();
+  const balanceFor = key => {
+    if (!cache.has(key)) cache.set(key, balances(hub, { key, ...range }, row.person));
+    return cache.get(key);
+  };
+  if (boardCap) {
+    const { key, limit } = boardCap, b = balanceFor(key);
+    const reserved = { [key]: value(key, b.reserved) };
+    levels.push({ daily: true, limit: { [key]: value(key, limit) }, spent: { [key]: value(key, b.spent) }, reserved, unknown: { [key]: b.unknown } });
+    if (clustered(hub)) {
+      const helm = hub.live.helm, id = label(row.person, range.date);
+      const slice = hub.store.get("SELECT * FROM slice WHERE [of]=? AND hub=?", id, helm.id);
+      const grant = slice && slice.term === helm.term() && helm.lead() && slice.until > hub.clock.steady() && JSON.parse(slice.amount);
+      const day = helm.state.share?.day, reported = day?.grants[id];
+      const current = grant && reported && grant.since === range.since && grant.until === range.until &&
+        grant.key === key && grant.limit === limit && grant.cycle === day.cycle;
+      const work = row.request ?? row, urgent = work.what === "lead" || work.priority === 0;
+      const room = !current ? 0 : Math.min(grant.maximum, reported.maximum,
+        ...(urgent ? [] : [grant.normal, reported.normal]));
+      levels.push({ slice: true, share: true, limit: { [key]: value(key, room) }, spent: { [key]: value(key, b.local) }, reserved });
+    }
+  }
+  if (ownCap) {
+    const { key, limit } = ownCap, b = balanceFor(key);
+    const reserved = { [key]: value(key, b.reserved) };
+    levels.push({ daily: true, personal: true, limit: { [key]: value(key, limit) }, spent: { [key]: value(key, b.spent) }, reserved, unknown: { [key]: b.unknown } });
+  }
   return levels;
 }

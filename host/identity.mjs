@@ -190,3 +190,71 @@ export function signal(claim, how) {
   try { process.kill(claim.single ? claim.pid : -claim.group, how); return true; }
   catch (e) { if (e.code === "ESRCH") return false; throw e; }
 }
+
+const SHIFT_DIR_MATCH = /swarm-shift-[a-f0-9]{32}/g;
+
+function collectShiftMatches(text, out) {
+  if (!text || !text.includes("swarm-shift-")) return;
+  for (const m of text.matchAll(SHIFT_DIR_MATCH)) out.add(m[0]);
+}
+
+function darwinArgsRaw(pid, scratch) {
+  sys ??= process.getBuiltinModule("node:ffi").dlopen("/usr/lib/libSystem.B.dylib", {
+    sysctl: { arguments: ["pointer", "uint32", "pointer", "pointer", "pointer", "uint64"], return: "int32" }
+  });
+  const mib = scratch.mib, size = scratch.size;
+  mib.writeInt32LE(pid, 8);
+  let buf = scratch.buf;
+  size.writeBigUInt64LE(BigInt(buf.length), 0);
+  if (sys.functions.sysctl(mib, 3, buf, size, null, 0n) !== 0) {
+    if (sys.functions.sysctl(mib, 3, null, size, null, 0n) !== 0) return null;
+    const cap = Number(size.readBigUInt64LE(0));
+    if (!cap || cap > 1_048_576) return null;
+    buf = Buffer.alloc(cap);
+    if (sys.functions.sysctl(mib, 3, buf, size, null, 0n) !== 0) return null;
+  }
+  const len = Number(size.readBigUInt64LE(0));
+  return len > 4 ? buf.toString("utf8", 4, len) : null;
+}
+
+/** Scans live processes owned by the current user and returns basenames of occupied swarm-shift-<hex> folders. */
+export function occupiedShiftFolders() {
+  const found = new Set();
+  if (process.platform === "darwin") {
+    darwin(process.pid);
+    const bytes = bsd.functions.proc_listpids(4, process.getuid(), null, 0);
+    if (bytes <= 0) return found;
+    const buf = Buffer.alloc(bytes + 1024);
+    const got = bsd.functions.proc_listpids(4, process.getuid(), buf, buf.length);
+    const vpi = Buffer.alloc(2352);
+    const mib = Buffer.alloc(12);
+    mib.writeInt32LE(1, 0); mib.writeInt32LE(49, 4);
+    const scratch = { mib, size: Buffer.alloc(8), buf: Buffer.alloc(65536) };
+    for (let i = 0; i + 4 <= got; i += 4) {
+      const pid = buf.readInt32LE(i);
+      if (pid <= 1 || pid === process.pid) continue;
+      if (bsd.functions.proc_pidinfo(pid, 9, 0n, vpi, vpi.length) === 2352) {
+        const z = vpi.indexOf(0, 152);
+        if (z > 152) collectShiftMatches(vpi.toString("utf8", 152, z), found);
+      }
+      collectShiftMatches(darwinArgsRaw(pid, scratch), found);
+    }
+    return found;
+  }
+  if (process.platform !== "linux") return found;
+  const myUid = process.getuid();
+  let entries;
+  try { entries = fs.readdirSync("/proc"); } catch { return found; }
+  for (const name of entries) {
+    if (!/^\d+$/.test(name)) continue;
+    const pid = Number(name);
+    if (pid <= 1 || pid === process.pid) continue;
+    try {
+      if (fs.statSync("/proc/" + pid).uid !== myUid) continue;
+      try { collectShiftMatches(fs.readlinkSync("/proc/" + pid + "/cwd"), found); } catch {}
+      try { collectShiftMatches(fs.readFileSync("/proc/" + pid + "/cmdline", "utf8"), found); } catch {}
+      try { collectShiftMatches(fs.readFileSync("/proc/" + pid + "/environ", "utf8"), found); } catch {}
+    } catch {}
+  }
+  return found;
+}

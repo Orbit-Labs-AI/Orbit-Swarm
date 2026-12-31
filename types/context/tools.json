@@ -1,7 +1,70 @@
 {
-  "board": "context", "id": "tools", "base": "kit", "format": 1, "title": "Tools", "zh": "工具集",
+  "board": "context",
+  "id": "tools",
+  "base": "kit",
+  "format": 1,
+  "title": "Tools",
+  "zh": "工具集",
   "about": "The tools a role may use.",
   "differs": "A server supplies tools, not permissions.",
-  "fields": {"allow":{"type":"list"},"deny":{"type":"list"},"code":{"type":"list"},"must":{"type":"flag"}},
-  "rules": {"place":"/kit/tools/{name}.json","change":"lead"}
+  "fields": {
+    "allow": {
+      "type": "list"
+    },
+    "deny": {
+      "type": "list"
+    },
+    "code": {
+      "type": "list"
+    },
+    "must": {
+      "type": "flag"
+    }
+  },
+  "rules": {
+    "place": "/kit/tools/{name}.json",
+    "change": "lead"
+  },
+  "cases": [
+    {
+      "say": "Lists, flag and lead change right are accepted",
+      "set": {
+        "allow": [
+          "read"
+        ],
+        "deny": [
+          "rm"
+        ],
+        "code": [
+          "js"
+        ],
+        "must": true
+      },
+      "take": {
+        "change": "lead"
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Invalid must flag is refused",
+      "set": {
+        "must": "maybe"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Non-list allow is refused",
+      "set": {
+        "allow": 123
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Work change right below lead is refused",
+      "take": {
+        "change": "work"
+      },
+      "then": "refused"
+    }
+  ]
 }

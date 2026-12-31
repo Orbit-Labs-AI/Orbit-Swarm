@@ -17,6 +17,14 @@ export function leadOf(text, kind) {
     if (problem) return short(JSON.parse(problem[1]), 400);
   }
   let body = start.replace(/^---\r?\n[^]*?\n---\r?\n/, "").replace(/```[^]*?(?:```|$)/g, "");
+  if (kind === "plan") {
+    const lines = body.split(/\r?\n/).map(l => l.trim());
+    const h1 = lines.find(l => /^#\s+\S/.test(l))?.replace(/^#\s+/, "");
+    const h3 = lines.find(l => /^#{3,4}\s+\S/.test(l))?.replace(/^#{3,4}\s+(?:[\w-]+\s*:\s*)?/, "");
+    const why = lines.find(l => /^why\s*:\s*\S/i.test(l))?.replace(/^why\s*:\s*/i, "");
+    const chosen = [h1, h3, why].find(s => s && !/^plan$/i.test(s));
+    if (chosen) return short(chosen, 400);
+  }
   if (kind === "brief") body = body.split(/(?:\*{0,2}Your piece[.:]?\*{0,2}|你的任务[：。]?)/i).at(-1);
   if (/^\s*[{[]/.test(body)) return;
   for (const line of body.split(/\r?\n/)) {

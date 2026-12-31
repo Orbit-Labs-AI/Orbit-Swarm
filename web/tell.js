@@ -4,7 +4,7 @@ import { find, group, hrefOf, titled } from "./parts.js";
 import { cutOf, partsOf, plain } from "./plain.js";
 import { route } from "./route.js";
 import { learn, t, translated } from "./say.js";
-import { changed, state, taskAt, taskKnown, use } from "./store.js";
+import { changed, sessionKnown, state, taskAt, taskKnown, use } from "./store.js";
 import { amount, count, listing, money, span } from "./words.js";
 
 learn({
@@ -29,7 +29,7 @@ export function runOf(r) {
 /** The page is sent only the open sessions. Whoever else a story names comes with it. */
 const met = new Map();
 export const meet = people => { for (const [name, one] of Object.entries(people ?? {})) met.set(name, one); };
-export const whoIs = name => state.sessions.get(name) ?? met.get(name);
+export const whoIs = name => sessionKnown(name) ?? met.get(name);
 export const modelOf = name => MODELS[whoIs(name)?.model]?.name;
 const OWN = { engine: "The hub", hub: "The hub", swarm: "The hub", user: "The board's owner", checks: "The hub" };
 export const nameOf = name => name === state.who?.person ? t("You") : OWN[name] ? t(OWN[name]) : name;
@@ -43,7 +43,7 @@ export const fold = (head, body, { key, cls = "", open } = {}) =>
 
 /** A text by its point: what fits into ROOM is there at once, the rest one touch away. */
 export function prose(text, { room, fallback = "" } = {}) {
-  const parts = partsOf(String(text ?? "").replace(/^\s*(?:@[\w-]+[,:]?\s+)+/, "").replace(/(?<=[.!?。！？])\s+[^.!?。！？]{0,40}…\s*$/, ""), find), source = parts.map(p => p.text).join("");
+  const parts = partsOf(String(text ?? "").replace(/^\s*(?:@(?:(?:zone|task|item):)?[\w.*:-]+(?:\/[\w.*-]+)?[,:，：]?\s+)+/, "").replace(/(?<=[.!?。！？])\s+[^.!?。！？]{0,40}…\s*$/, ""), find), source = parts.map(p => p.text).join("");
   if (!source.trim()) return fallback;
   const head = [], tail = [];
   let cut = cutOf(source, room);

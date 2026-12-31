@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fields, fill, object, own, refuse } from "./fields.mjs";
-import { current, leading, insert, readEvidence, refOf, scopes } from "./storage.mjs";
+import { current, dependencies, leading, insert, readEvidence, refOf, scopes } from "./storage.mjs";
 import { play } from "./try.mjs";
 import { declaration, expressions, merge, take } from "./options.mjs";
 
@@ -77,9 +77,25 @@ export function ready(hub) {
   for (const name of store.boards.keys()) configure(hub, name);
   if (!hub.tables?.type) return;
   if (leading(hub) && !hub.store.readOnly) hub.tx(() => {
+    const storedFor = (boardName, id) => {
+      const depRow = current(hub, boardName, "", id);
+      if (!depRow) return undefined;
+      const dep = restoreType(hub, depRow, undefined, new Set());
+      return dep.aside ? undefined : dep;
+    };
+    const lookup = (boardName, id) => storedFor(boardName, id) ?? store.boards.get(boardName)?.program.get(id);
     for (const conf of store.boards.values()) for (const type of conf.program.values()) {
       const row = current(hub,type.board,"",type.id);
-      if (!row) insert(hub,type,{ state:"valid", origin:"program" });
+      if (!row) {
+        const parent = type.parent ? (storedFor(type.board, type.parent.id) ?? type.parent) : undefined;
+        const staleBase = Boolean(parent && (parent.digest !== type.parent?.digest || parent.v !== type.parent?.v));
+        const staleDep = dependencies(type).some(d => {
+          const dep = lookup(d.board, d.name);
+          return dep && (dep.digest !== d.digest || (":" + dep.id + "@" + dep.v) !== d.pin);
+        });
+        const built = staleBase || staleDep ? build(hub, type.body, parent, { program: true, lookup }) : type;
+        insert(hub, built, { state: "valid", origin: "program" });
+      }
       else if (row.by !== "program") refuse("program type conflicts with " + type.id,"clash");
     }
   });

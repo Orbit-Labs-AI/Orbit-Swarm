@@ -118,10 +118,14 @@ class MemberNode {
     const shelf = plain && kind === "read" && Object.keys(args).length === 1 &&
       (verb === "task.show" || verb === "read" && args.what?.length === 1 && typeof args.what[0] === "string" && !/[#@]/.test(args.what[0]));
     if (remote.online) {
-      const reply = await remote.request(kind, { ...request, shelf });
-      if (!shelf || !reply?.record) return reply;
-      if (this.#window(who)) this.store.tx(() => { this.#save(who, reply.record); this.trim(); });
-      return reply.value;
+      try {
+        const reply = await remote.request(kind, { ...request, shelf });
+        if (!shelf || !reply?.record) return reply;
+        if (this.#window(who)) this.store.tx(() => { this.#save(who, reply.record); this.trim(); });
+        return reply.value;
+      } catch (error) {
+        if (!shelf || remote.online || error?.status !== 503) throw error;
+      }
     }
     if (!plain || !this.offers(who)?.has(verb)) throw remote.unavailable();
     const zh = form?.lang === "zh", words = form?.as === "words";

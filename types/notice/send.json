@@ -41,5 +41,38 @@
         "why": "此操作会将内容永久发送到外部，需要您的确认。"
       }
     }
-  }
+  },
+  "cases": [
+    {
+      "say": "External send confirmation with device proof is accepted",
+      "set": {
+        "what": "release-notes"
+      },
+      "take": {
+        "keep": "no",
+        "proof": "device",
+        "agent": false
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Missing required what is refused",
+      "set": {},
+      "then": "refused"
+    },
+    {
+      "say": "Standing send approval is refused",
+      "take": {
+        "keep": "exact"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Terminal proof below device is refused",
+      "take": {
+        "proof": "terminal"
+      },
+      "then": "refused"
+    }
+  ]
 }

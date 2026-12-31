@@ -1,5 +1,6 @@
 import { act, administers, may } from "./act.js";
 import { answerForm, askerOf, draftOf, headingOf, lateForm, saidAs, saidIn, silence } from "./answer.js";
+import { askOf } from "./ask.js";
 import { awaySummary } from "./away.js";
 import { deed } from "./deed.js";
 import { callLine, openBell } from "./device.js";
@@ -10,6 +11,7 @@ import { write } from "./keep.js";
 import { isInUse } from "./flow.js";
 import { guarded } from "./guarded.js";
 import { icon, sign } from "./icons.js";
+import { wordsOfHub } from "./hub-words.js";
 import { explain } from "./legend.js";
 import { markdown } from "./markdown.js";
 import { holds, isMine, openNotices, pressing } from "./mine.js";
@@ -110,7 +112,19 @@ function reader(n, isInline = false) {
     about.length > 0 && h("section", { key: "about", class: "holds" }, h("h3", null, t("It is about")), tasksOf(about)),
     held.length > 0 && !isOver && h("section", { key: "blocks", class: "holds" }, h("h3", null, t("It holds up"), h("small", null, count(held.length))), tasksOf(held),
       blocks.behind > 0 && h("p", { class: "soft" }, t("Behind them wait {tasks} more", { tasks: some(blocks.behind, "task") }))),
-    detail && fold(t("Technical details"), h("div", { class: "prose" }, markdown(detail)), { key: "detail", cls: "rest" }));
+    hasExtraDetail(n, detail) && fold([icon("up"), t("Technical details")], h("div", { class: "prose" }, markdown(n.by === "hub" && !detail.includes("\n") && !/^command:/.test(detail) ? wordsOfHub(detail) : detail)), { key: "detail", cls: "rest" }));
+}
+
+/** Whether technical details add anything beyond what a permission card already shows above the buttons. */
+function hasExtraDetail(n, detail) {
+  if (!detail?.trim()) return false;
+  if (n.type !== "permission") return true;
+  const shown = (askOf(n)?.rows ?? []).map(([, value]) => String(value ?? "").trim()).filter(Boolean);
+  if (!shown.length) return true;
+  const rest = detail.replace(/\s+/g, " ").trim();
+  const stripped = shown.reduce((s, val) => s.replaceAll(val.replace(/\s+/g, " ").trim(), ""), rest)
+    .replace(/(?:命令|目录|位置|工具|command|folder|directory|cwd|workspace|where|tool)\s*[:：]/gi, "").replace(/[\s,，;；·|`*]+/g, "");
+  return stripped.length > 0;
 }
 
 const select = (n) => { again = undefined; refine({ item: String(n.id) }); };
@@ -155,7 +169,7 @@ export function notices({ tab, item } = {}) {
     opening("For you", (view === first && awaySummary()) || [facts], { views: ["For you", choices, view, (id) => refine({ tab: id, item: undefined })], side: [news, may("bell.set") && deed("notices", "When it calls you", () => void openBell())] }),
     view === "mine" ? requestList(requests) : view === "done" ? settled(item, book) : rows.length ? (() => {
       const chosen = rows.find((n) => String(n.id) === item) ?? (isNarrow() ? undefined : rows[0]);
-      return book(rows, chosen, h("section", { class: "notice-list", key, flows: true, "aria-label": t(VIEWS[view].name), drawn: (node) => { visible = { node, key, ids: rows.map((n) => n.id) }; } }, view === first && callLine(held > 0), rows.map((n, i) => guarded("notice " + n.id + " in the list", () => line(n, n === chosen, i, rows)))));
+      return book(rows, chosen, h("section", { class: "notice-list", key, flows: true, "aria-label": t(VIEWS[view].name), drawn: (node) => { visible = { node, key, ids: rows.map((n) => n.id) }; } }, rows.map((n, i) => guarded("notice " + n.id + " in the list", () => line(n, n === chosen, i, rows))), view === first && callLine(held > 0)));
     })() : view === "read" ? blank("Nothing to read", "What somebody thinks you should know comes here; whatever stays unread for two weeks goes into the summary.") : blank("Nothing waits for you", "An agent that can't go on without you asks here, with the choices and what follows from each.")
   ];
 }

@@ -15,6 +15,7 @@ import { keepKey } from "./legend.js";
 import { openNotices } from "./mine.js";
 import { isBeside, isPhone, mark, nextTo, scroller } from "./pane.js";
 import { part } from "./part.js";
+import { amounts, sum, within } from "./parted.js";
 import { empty, isResting, zoneName } from "./parts.js";
 import { hasCard, rail, turnCard } from "./rail.js";
 import { refine, route } from "./route.js";
@@ -27,7 +28,7 @@ import { listing } from "./words.js";
 
 learn({
   "For you": "待你处理", Team: "团队", "Go to the contents": "跳到内容", Places: "导航", Overview: "总览", Tasks: "任务", Library: "资料库", Statistics: "统计",
-  "What waits for your word": "等你答复或操作的事项", "Tasks that are not finished yet": "尚未完成的任务", "Messages between the sessions": "会话之间的消息", "Files that were kept": "已收入资料库的文件", "Who works here, and who is responsible for what": "谁在这里工作，各自负责什么", "Warnings and errors": "警告和错误",
+  "What waits for your word": "等你答复或操作的事项", "Tasks that are not finished yet": "尚未完成的任务", "Messages between the sessions": "会话之间的消息", "Files that were kept": "已收入资料库的文件", "Who works here, and who is responsible for what": "谁在这里工作，各自负责什么", "Open troubles": "未解决的故障",
   "Put the card away": "收起侧栏卡片", "Show the card": "显示侧栏卡片", "Movement off": "关闭动效", "Movement on": "打开动效", English: "英文", Chinese: "中文", "Light theme": "浅色", "Dark theme": "深色", "Navy colors": "深蓝配色", "Classic colors": "经典配色",
 });
 /** All places of the board. A new one is a module with a view and a line here; each has one name at every width, and OF and IN say what the menu of the rail counts there. Each comes when it is opened: the sky alone is two fifths of all scripts. */
@@ -38,7 +39,7 @@ const PLACES = [
   { id: "messages", title: "Messages", view: part(() => import("./messages.js"), "messages"), of: "messages", tip: "Messages between the sessions", count: () => state.counts.messages },
   { id: "library", title: "Library", view: part(() => import("./library.js"), "library"), of: "files", tip: "Files that were kept", count: () => state.counts.files },
   { id: "team", title: "Team", view: part(() => import("./team.js"), "team"), of: "sessions", in: "open", tip: "Who works here, and who is responsible for what", count: () => state.sessions.values().filter((one) => !one.ended && !isResting(one)).toArray().length },
-  { id: "operations", title: "Operations", view: part(() => import("./operations.js"), "operations"), of: "log", tip: "Warnings and errors", count: () => state.counts.warnings + state.counts.errors },
+  { id: "operations", title: "Operations", view: part(() => import("./operations.js"), "operations"), of: "log", tip: "Open troubles", count: () => sum(within(amounts("troubles", "open"))) },
   { id: "stats", title: "Statistics", view: part(() => import("./stats.js"), "stats") },
 ];
 const places = () => PLACES.filter((p) => !p.isPersonal || (state.who?.person && !isGuest())), placeOf = (view) => places().find((p) => p.id === view) ?? PLACES[0];
@@ -82,6 +83,7 @@ function draw() {
   planned = 0;
   if (isTurning) return;
   const { view, params } = route(), place = placeOf(view), isAlone = params.full === true && state.ready, isTwo = !isAlone && state.ready && hasPage(params);
+  if (state.ready && whereAt() !== spokenAt) aloud = "";
   const shown = () => (state.ready ? place.view(params) : standstill() ?? empty("Loading."));
   const own = state.ready ? guarded("sheet", () => sheet(params, { home: place.title })) : null, halts = guarded("halts", haltBand);
   render(app, [
@@ -105,10 +107,12 @@ function draw() {
 /** Said once to whoever doesn't see the page: which place or view stands there now, with the figures of its heading. What changes by itself isn't said, or he would never hear the end of it; so what was said goes again before it is out of date. */
 let aloud = "", spokenAt, speaking = 0;
 const SPOKEN = 5000;
+const whereAt = () => language() + location.search + location.hash.replace(/([?&])open=[^&]*&?/, "$1");
 function sayWhere() {
-  const at = language() + location.search + location.hash.replace(/([?&])open=[^&]*&?/, "$1");
+  const at = whereAt();
   if (at === spokenAt || !state.ready) return;
   spokenAt = at;
+  aloud = "";
   clearTimeout(speaking);
   speaking = setTimeout(() => { aloud = listing(["main h1", "main [role=tab][aria-selected=true]", "main .headline p"].map((one) => document.querySelector(one)?.innerText.replace(/\s+/g, " ").trim())); redraw(); speaking = setTimeout(() => { aloud = ""; redraw(); }, SPOKEN); }, 700); // as soon as its rows have come
 }

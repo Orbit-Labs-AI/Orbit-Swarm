@@ -1,3 +1,4 @@
+import { scheduled } from "../core/frame.mjs";
 import { agentJobs, endAgent, listen, sendAgent } from "./dispatch/agent.mjs";
 import { preferenceVerbs } from "./share.mjs";
 import { some } from "../core/text.mjs";
@@ -20,7 +21,7 @@ import { isPlay } from "./session/runtime.mjs";
 import { accountOf } from "./session/models.mjs";
 import { assignments, graphOf, packKey, startable } from "./task.mjs";
 import { assessTask, modelLimit, offersFor, hold, may, RUNNING, running, places, rank, launchOffer, select, account, full, hasWaiters, width, describe, choiceWords, workClaim, blockedBy, choices, personOf } from "./dispatch/choice.mjs";
-import { assign, begin, finishTake, needed, prove, release, offerReady, next, verify } from "./dispatch/assign.mjs";
+import { assign, begin, finishTake, needed, prove, release, releaseIdleOwnVerifiers, offerReady, next, verify } from "./dispatch/assign.mjs";
 
 export { account, claim, forecast, full, may, offersFor, usual, width };
 
@@ -119,6 +120,7 @@ function changed(hub, event) {
     }
   }
   if (event.kind === "task.done" || event.kind === "task.dropped") clearExplain(hub, event.ref.slice(5), event.kind === "task.done" ? "task finished" : "task dropped");
+  if (["task.landing", "task.done", "task.doing", "task.dropped", "task.held"].includes(event.kind)) releaseIdleOwnVerifiers(hub, event.ref.slice(5));
   if (event.kind === "session.closed" || event.kind === "session.succeeded") {
     const name = event.ref.slice(8), now = hub.now();
     for (const row of hub.tables.lease.all("WHERE session=? AND ended IS NULL", name)) {
@@ -166,6 +168,7 @@ function diagnosticOffer(hub, task, s, tokens, timeoutMs) {
   let best, least = Infinity;
   for (const o of choices(hub, task, request)) {
     if (o.machine !== here || o.person !== request.person || !o.can?.ask || ask(request, o)) continue;
+    if (hub.tables.harness.get(o.harness)?.home === 0) continue;
     const price = Math.max(o.price?.input ?? Infinity, o.price?.output ?? Infinity);
     if (best && price >= least) continue;
     const dollars = Number.isFinite(price) ? tokens * price / 1e6 : undefined;
@@ -205,7 +208,7 @@ export function diagnoseCheck(hub, c, zone, caller) {
 export function dispatch(hub) {
   if (!hub.setting("dispatch") || hub.closing) return;
   const why = hub.live.queue = new Map(), pause = hub.setting("startGap") * 1000;
-  let opened = 0, needRoom = 0;
+  let opened = 0, needRoom = 0, nextThere = Infinity;
   const blocked = (remote = false) => (opened ? "one after the other" : remote ? null : full(hub));
   const trimHarnessCaps = () => {
     for (const h of hub.tables.harness?.all("WHERE most IS NOT NULL") ?? []) {
@@ -258,6 +261,7 @@ export function dispatch(hub) {
         }
       }
       if (failure && !failure.lasting) for (const o of options) if (o.gate) waitingGates.add(o.gate.target);
+      if (failure?.for === "there" && Number.isFinite(failure.until)) nextThere = Math.min(nextThere, failure.until);
       if (failure) blockedEntries.push({ task, failure });
       explain(hub, task, failure, { notify: false });
       if (!widths.has(task.zone)) widths.set(task.zone, width(hub, task.zone, work));
@@ -346,6 +350,7 @@ export function dispatch(hub) {
     }
   });
   if (opened && (hub.live.waitingProofs?.size || [...why.values()].includes("one after the other"))) hub.later("dispatch", pause, () => dispatch(hub));
+  if (Number.isFinite(nextThere)) hub.at("dispatch.there", nextThere, () => soon(hub));
   if (hub.live.helm) hub.after(() => borrow(hub));
   hub.touch("queue/now");
 }
@@ -366,11 +371,16 @@ export const dispatching = {
         AND NOT EXISTS (SELECT 1 FROM run WHERE task=t.id AND ended IS NULL)`,
       mend(hub, [row]) {
         if (!localZone(hub, row.zone) || !hub.setting("dispatch")) return false;
-        soon(hub);
+        const task = hub.tables.task.get(row.id);
+        if (!task || task.state !== "verify" || task.era || task.verifier || task.lacks) return false;
+        if (hub.modules.human.halted(hub, { zone: task.zone }).length) return false;
+        const remote = personOf(hub, task) !== hub.modules.resource.owner(hub);
+        if (!remote && full(hub)) return false;
+        return !scheduled(() => prove(hub, task));
       }
     }
   },
-  name: "dispatch", skill: "swarm-resource", claim, may, diagnose, diagnosticOffer, rank, forecast, usual, move: moveLease, queue,
+  name: "dispatch", skill: "swarm-resource", claim, may, diagnose, diagnosticOffer, rank, forecast, usual, move: moveLease, queue, clearExplain,
   account, verify, full, width, assign, borrow, spare, capacity, divide, soon, hasWaiters, wake, reclaimIdle,
   needs: ["task", "zone", "session", "machine", "allowance", "resource", "share", "learn", "check", "human", "stats"],
   events: {
@@ -409,7 +419,11 @@ export const dispatching = {
     "session.waiting": restAfterWait, "session.working": working, "session.asleep": (hub, event) => { asleep(hub, event); soon(hub); },
     "proof.needed": needed, "price.set": each(soon), "resource.*": soon, "share.*": shareChanged, "prefer.*": soon, "lease.lapsed": each(onLeaseLapsed),
     "zone.*": each(soon), "board.join": each(changed), "board.cut": each(changed), "task.*": each(changed),
-    "session.free": soon, "session.closed": (hub, e) => { endAgent(hub, e); changed(hub, e); }, "session.succeeded": changed, "session.idle": (hub, event) => { idle(hub, event); soon(hub); },
+    "session.opened": (hub) => { offerReady(hub); soon(hub); },
+    "proof.met": (hub) => { releaseIdleOwnVerifiers(hub); soon(hub); },
+    "proof.unmet": (hub) => { releaseIdleOwnVerifiers(hub); soon(hub); },
+    "proof.undecided": (hub) => { releaseIdleOwnVerifiers(hub); soon(hub); },
+    "session.free": soon, "session.closed": (hub, e) => { endAgent(hub, e); changed(hub, e); }, "session.succeeded": changed, "session.idle": (hub, event) => { idle(hub, event); offerReady(hub); soon(hub); },
     "limit.hit": each(strain), "machine.full": each(strain), "limit.back": each(soon), "machine.free": each(soon), "setting.changed": each(soon), "price.set": each(soon)
   },
   stop(hub) { delete hub.live.diagnose; for (const who of hub.live.offers?.keys() ?? []) release(hub, who); },

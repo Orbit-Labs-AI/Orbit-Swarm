@@ -174,7 +174,8 @@ function resolve({ scope, window }, fn, given, list) {
   if (fn.right === "own") {
     if ((!found.length || explicit != null) && !allows(scope, "own", explicit)) throw fail(403, "only its owner can do this");
   } else if (place) {
-    if (!rootPlanSelf) for (const zone of [place].flat()) require(fn.right, zone);
+    const needed = fn.rightFor?.(args) ?? fn.right;
+    if (!rootPlanSelf) for (const zone of [place].flat()) require(needed, zone);
   } else if (!list && !scope.all && !allows(scope, fn.right, "*") && !found.length) {
     throw fail(400, "say where: --zone");
   }

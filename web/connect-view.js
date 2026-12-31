@@ -7,7 +7,7 @@ import { present, state, use } from "./store.js";
 import { ago, count, listing, machineName, span } from "./words.js";
 
 learn({
-  Starts: "启动", "Gets messages": "收到消息", "Uses tools": "使用工具", Stops: "中途停下", Ends: "结束", "Goes on later": "接着做", Remembers: "记得之前", "not tried": "没试过", "It does this: tried {when}": "试过，可以：{when}", "It failed at this: tried {when}": "试过，未通过：{when}", "Not tried yet": "还没有试过",
+  Starts: "启动", "Gets messages": "收到消息", "Uses tools": "使用工具", Stops: "可中途停止", Ends: "结束", "Goes on later": "可恢复会话", Remembers: "跨会话记忆", "not tried": "没试过", "It does this: tried {when}": "试过，可以：{when}", "It failed at this: tried {when}": "试过，未通过：{when}", "Not tried yet": "还没有试过",
   "Signed in": "已登录", "Not signed in": "没有登录", "Not installed": "没有安装", "Being tried": "正在试", "Its last trial failed": "上次试用未通过", "Its protocol has changed, so it is tried again": "协议有变，需要重新试用", "Starts; a trial with a model is still open": "能启动，还没有用模型试过", "Switched off": "已停用",
   "No harness is connected yet": "还没有接入 Harness", "swarm connect finds what is installed on this machine and shows how to sign in.": "swarm connect 会找出本机已安装的 Harness，并说明如何登录。", "{n} accounts": "{n} 个账户", "1 account": "1 个账户",
   Sessions: "会话",

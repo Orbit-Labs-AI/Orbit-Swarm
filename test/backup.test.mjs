@@ -1,4 +1,4 @@
-import { root } from "./kernel.mjs";
+import { kernel, root } from "./kernel.mjs";
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
@@ -539,5 +539,40 @@ describe("K3 verified backup, GC coordination, trial verification, erasure barri
     assert.equal(launch.entry, path.join(rel, "app", "core", "main.mjs"));
     assert.equal(launch.execPath, path.join(rel, "node", "bin", "node"));
     assert.equal(launch.webDir, path.join(rel, "app", "web"));
+  });
+
+  test("0.1.0 harness table without dir column upgrades cleanly and preserves rollback schema baseline", async t => {
+    const dir = fs.mkdtempSync(path.join(root, "v010-harness-dir-"));
+    const dbPath = path.join(dir, DB_NAME);
+    const db = new DatabaseSync(dbPath);
+    db.exec(`
+      PRAGMA user_version = 1;
+      CREATE TABLE harness (
+        id TEXT PRIMARY KEY, path TEXT, version TEXT, state TEXT NOT NULL,
+        good TEXT, proof TEXT, accounts TEXT, models TEXT,
+        use INTEGER NOT NULL DEFAULT 1, most INTEGER, trust TEXT, home INTEGER,
+        about TEXT, why TEXT, checked INTEGER
+      ) WITHOUT ROWID;
+      INSERT INTO harness(id, version, state, use) VALUES ('claude', '2.1.358', 'good', 1);
+    `);
+    db.close();
+    const hub = kernel(t, dbPath);
+    const row = hub.tables.harness.get("claude");
+    assert.equal(row.version, "2.1.358");
+    assert.equal(row.state, "good");
+    assert.equal(row.dir, null);
+    hub.tables.harness.set("claude", { dir: "/tmp/claude-acc2" });
+    assert.equal(hub.tables.harness.get("claude").dir, "/tmp/claude-acc2");
+    const baseline = hub.store.value("SELECT cols FROM _schema_columns WHERE tbl = 'harness'");
+    assert.ok(baseline && !JSON.parse(baseline).includes("dir"),
+      "0.1.0 rollback baseline must exclude additive dir column so 0.1.0 can reopen without losing data");
+    // Rollback check: 0.1.0 harness schema (without dir) reopens the upgraded board without error or data loss
+    assert.doesNotThrow(() => hub.store.declare(`CREATE TABLE IF NOT EXISTS harness (
+      id TEXT PRIMARY KEY, path TEXT, version TEXT, state TEXT NOT NULL,
+      good TEXT, proof TEXT, accounts TEXT, models TEXT,
+      use INTEGER NOT NULL DEFAULT 1, most INTEGER, trust TEXT, home INTEGER,
+      about TEXT, why TEXT, checked INTEGER
+    ) WITHOUT ROWID;`));
+    assert.equal(hub.tables.harness.get("claude").version, "2.1.358");
   });
 });

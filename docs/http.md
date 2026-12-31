@@ -260,6 +260,11 @@ Use GET or HEAD on /file/REF for a file, and HEAD, PUT or PATCH on /object/DIGES
     settles something for your zone and sends the decision
     <text:text> [why:text...] --zone:zone --to:address, --task:task --replaces:file --all? --urgent?
 
+## `POST /do/demo.clock`
+
+    advance or rewind a demo board's clock without tripping live idle alarms (SWARM_DEMO=1)
+    <by> --jump:flag
+
 ## `POST /do/dispatch.show` or `GET /api/choice`
 
     explain offers and waiting work
@@ -506,7 +511,7 @@ Use GET or HEAD on /file/REF for a file, and HEAD, PUT or PATCH on /object/DIGES
 ## `POST /do/harness.set`
 
     set the use and limits of a harness
-    <id> --use --path --most:int --trust --home
+    <id> --use --path --dir --most:int --trust --home
 
 ## `POST /do/harness.try`
 
@@ -653,6 +658,11 @@ Use GET or HEAD on /file/REF for a file, and HEAD, PUT or PATCH on /object/DIGES
 
     Confirm a waiting device by its six-digit code
     <who:person|end> <code>
+
+## `POST /do/member.budget`
+
+    View, set or clear your own daily spending limit
+    [amount:text] --off?
 
 ## `POST /do/member.cut`
 

@@ -30,12 +30,12 @@ swarm harness list
 Codex · 0.180.0 · good · 7/7 steps passed
 ```
 
-试用共七步：Agent 要启动，收到消息，使用工具，在一轮中间被叫停，结束，之后接着做，还要记得先前说过的话。这会用到你的账户，所以要写明用哪个模型，并加上 `--spend`；有哪些模型，用 `swarm model list` 查看。2026 年 12 月 31 日试用一次，Codex 用了 21 秒、0.7 美分，Pi 用了 8 秒、0.06 美分。通过试用的程序才会得到任务。网页上在**运行**里可以看到：
+试用共七步：Agent 要启动，收到消息，使用工具，在一轮中间被叫停，结束，之后接着做，还要记得先前说过的话。这会用到你的账户，所以要写明用哪个模型，并加上 `--spend`；有哪些模型，用 `swarm model list` 查看（尚未通过试用的程序会标为 `未试用`，通过后才会派发任务）。2026 年 12 月 31 日试用一次，Codex 用了 21 秒、0.7 美分，Pi 用了 8 秒、0.06 美分。通过试用的程序才会得到任务。网页上在**运行**里可以看到：
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/steps/tried-zh-dark.webp">
-    <img src="../assets/steps/tried-zh-light.webp" alt="三个 Agent 程序：Codex、Claude Code 和 Pi，写明版本、账户和模型，试用的每一步都打了勾：启动、收到消息、使用工具、中途停下、结束、接着做、记得之前。" width="1064">
+    <img src="../assets/steps/tried-zh-light.webp" alt="三个 Harness：Codex、Claude Code 和 Pi，写明版本、账户和模型，试用的每一步都打了勾：启动、收到消息、使用工具、中途停下、结束、接着做、记得之前。" width="1064">
   </picture>
 </p>
 
@@ -46,7 +46,7 @@ swarm pi install
 swarm key add anthropic
 ```
 
-第一行装上 Pi，放在服务器旁边单独的文件夹里。第二行请你输入密钥，输入时不显示，验证以后存进系统的钥匙串。最好用一个设了消费上限的密钥。
+第一行装上 Pi，放在服务器旁边单独的文件夹里。第二行请你输入密钥，输入时不显示，验证以后存进系统的钥匙串。最好用一个设了消费上限的密钥。如果不想用任何账户或密钥，可以直接运行 `swarm demo` 体验完整流程（或在临时看板设置 `SWARM_DEMO=1`，使用内置的 `play` 脚本 Harness 试跑）。
 
 ## 4. 规定谁做什么
 
@@ -68,7 +68,7 @@ swarm set dayBudget '$20'
 swarm harness set codex --most 2
 ```
 
-`swarm set dayBudget` 是管理员调整整块看板每日预算的设置；当天的钱用完以后，任务会等到第二天并写明原因。加入别人看板的同事可以用 `--most` 控制自己这台电脑上该程序同时最多运行几个 Agent。每个账户的额度用了多少、什么时候重新计算，在**运行**里看；工作花了多少钱，在**统计**里看。
+`swarm set dayBudget` 是管理员调整整块看板每日预算的设置；当天的钱用完以后，任务会等到第二天并写明原因。加入别人看板的同事可以用 `swarm member budget '$20'` 设置自己的每日消费上限（用 `swarm member budget --off` 清除），也可以用 `--most` 控制自己这台电脑上该程序同时最多运行几个 Agent。每个账户的额度用了多少、什么时候重新计算，在**运行**里看；工作花了多少钱，在**统计**里看。
 
 <p align="center">
   <picture>

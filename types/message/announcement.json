@@ -8,9 +8,9 @@
   "differs": "A note reaches those who are there. This also reaches whoever joins before it ends.",
   "cases": [
     {
-      "say": "Before due stays open",
+      "say": "One millisecond before due stays open",
       "facts": {
-        "now": 1000,
+        "now": 1999,
         "due": 2000
       },
       "then": {
@@ -26,6 +26,28 @@
       "then": {
         "closes": true
       }
+    },
+    {
+      "say": "Lead sender waking working readers is accepted",
+      "take": {
+        "may": "lead",
+        "wakes": "working"
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Sender right below lead is refused",
+      "take": {
+        "may": "work"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Waking idle readers is refused",
+      "take": {
+        "wakes": "yes"
+      },
+      "then": "refused"
     }
   ],
   "rules": {

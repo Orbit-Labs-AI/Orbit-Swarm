@@ -77,13 +77,17 @@ function start(hub, args, caller) {
     ownSession(hub, caller, prior, { self: true });
     return started(hub.modules.session.succeed(hub, prior.name, { ...args, zone, caller, by: caller.name, key: caller.key ?? caller.once }));
   }
-  const s = hub.modules.session.open(hub, { name, text, role, zone, title, task: work?.id ?? parent?.task, model,
-    harness: harness ?? parent?.harness, trust, parent: parent?.name, person: caller.person, key: caller.key ?? caller.once }, caller.name, caller);
   const slot = work?.state === "ready" ? (work.kind === "request" ? "plan" : "work") : role === "plan" ? "plan" : role === "verify" ? "verify" : "work";
+  const s = hub.modules.session.open(hub, { name, text, role, zone, title, task: work?.id ?? parent?.task, model, slot: work?.state === "ready" ? slot : undefined,
+    harness: harness ?? parent?.harness, trust, parent: parent?.name, person: caller.person, key: caller.key ?? caller.once }, caller.name, caller);
   let epoch;
   if (work?.state === "ready") {
     epoch = hub.modules.task.give(hub, { task: work.id, what: slot, person: work.person }, { session: s.name });
-    if (!s.end) hub.store.run("UPDATE shift SET epoch=? WHERE session=? AND n=?", JSON.stringify(epoch), s.name, s.shift);
+    if (!s.end) {
+      hub.store.run("UPDATE shift SET epoch=? WHERE session=? AND n=?", JSON.stringify(epoch), s.name, s.shift);
+      const sh = hub.store.get("SELECT lease FROM shift WHERE session=? AND n=?", s.name, s.shift);
+      if (sh?.lease) hub.tables.lease.set(sh.lease, { epoch });
+    }
   }
   if (s.end && hub.modules.dispatch?.sendAgent) {
     const terms = hub.modules.resource.agentTerms(s, { slot });
@@ -140,7 +144,7 @@ function changeMany(hub, args, caller, action) {
     need(hub, caller, "lead", s.zone ?? "*");
     if (action === "go") {
       ownSession(hub, caller, s);
-      hub.modules.session.go(hub, name, args.say, args.more);
+      hub.modules.session.go(hub, name, args.say, args.more, caller);
     }
     else hub.modules.session[action](hub, name, args.why, caller.name);
     return name;
@@ -360,7 +364,7 @@ export const controls = {
   } },
   "harness.drop": { at: "here", eg: ["swarm harness drop sample"], right: "own", say: "forget an added harness", args: "<id>",
     run: (hub, { id }, who) => harness.drop(hub, id, who) },
-  "harness.set": { at: "here", eg: ["swarm harness set pi --most 2"], right: "own", say: "set the use and limits of a harness", about: { use: "Enable or disable this harness (yes or no)", most: "Maximum concurrent sessions for this harness", home: "Allow reading the user's home configuration (yes or no)" }, args: "<id> --use --path --most:int --trust --home",
+  "harness.set": { at: "here", eg: ["swarm harness set pi --most 2"], right: "own", say: "set the use and limits of a harness", about: { use: "Enable or disable this harness (yes or no)", dir: "Configuration folder for this harness account (or 'default' to clear)", most: "Maximum concurrent sessions for this harness", home: "Allow reading the user's home configuration (yes or no)" }, args: "<id> --use --path --dir --most:int --trust --home",
     run: (hub, args, who) => harness.settings(hub, args.id, args, who) },
   "harness.try": { at: "here", eg: ["swarm harness try pi"], about: { kit: "Include the session kit during the trial", spend: "Authorize the model calls of this trial" }, right: "own", waits: true, far: true, say: "check startup or authorize a model trial with --spend",
     args: "<id> --model --kit? --spend?",
@@ -399,6 +403,29 @@ export const details = {
   me: { skill: "swarm-start", command: "me", right: "see", args: "", say: "your current identity, task, checkout and what waits", eg: ["swarm me"],
     words(s, lang) {
       const zh = lang === "zh";
+      if (s.state === "waits") {
+        const dev = s.device ? (zh ? `（${s.device}）` : ` (${s.device})`) : "";
+        const board = s.board ? (zh ? `，看板 ${s.board}` : ` on ${s.board}`) : "";
+        const since = s.since ? (zh ? `，自 ${clock(s.since)} 起` : ` since ${clock(s.since)}`) : "";
+        return zh
+          ? `正在等待确认${dev}${board}${since}。请将 6 位配对码交给 ${s.by ?? "邀请人"} 运行 swarm member allow。`
+          : `Waiting for confirmation${dev}${board}${since}. Give your six-digit code to ${s.by ?? "the inviter"} to run swarm member allow.`;
+      }
+      if (s.state === "cut") {
+        const dev = s.device ? (zh ? `（${s.device}）` : ` (${s.device})`) : "";
+        const since = s.since ? (zh ? `，自 ${clock(s.since)} 起` : ` since ${clock(s.since)}`) : "";
+        const why = s.why ? (zh ? `（${s.why}）` : ` (${s.why})`) : "";
+        return zh
+          ? `已与${s.board ? `看板 ${s.board}` : "服务器"}断开${dev}${since}${why}。请运行 swarm down && swarm server leave 解除连接。`
+          : `Cut off from ${s.board ?? "the server"}${dev}${since}${why}. Run swarm down && swarm server leave to unlink this board.`;
+      }
+      if (s.state === "offline") {
+        const dev = s.device ? (zh ? `（${s.device}）` : ` (${s.device})`) : "";
+        const since = s.since ? (zh ? `，自 ${clock(s.since)} 起` : ` since ${clock(s.since)}`) : "";
+        return zh
+          ? `与${s.board ? `看板 ${s.board}` : "服务器"}的连接当前离线${dev}${since}。正在等待重新连接。`
+          : `Offline from ${s.board ?? "the server"}${dev}${since}. Waiting to reconnect.`;
+      }
       const taskLabel = s.taskId ? (s.task && s.task !== s.taskId ? `${s.taskId} ${s.task}` : s.taskId) : s.task;
       const where = [s.role, s.zone, taskLabel].filter(Boolean).join(" · ");
       const lines = [zh ? `当前身份是 ${s.name}（${where}）。` : `You are ${s.name} (${where}).`];
@@ -416,6 +443,21 @@ export const details = {
     },
     run(hub, args, who) {
       const caller = who.caller ?? who;
+      if (hub.live?.memberClient && !hub.live.memberClient.online) {
+        const line = hub.live.memberClient.lineStatus();
+        if (line) {
+          return {
+            name: line.person ?? line.device ?? who.name,
+            ...(line.device && { device: line.device }),
+            role: "member",
+            state: line.state,
+            ...(line.by && { by: line.by }),
+            ...(line.since != null && { since: line.since }),
+            ...(line.why && { why: line.why }),
+            ...(line.board && { board: line.board })
+          };
+        }
+      }
       const s = callerSession(hub, who);
       const taskRow = s?.task && hub.tables.task?.get(s.task);
       const taskId = taskRow?.number ? "T" + taskRow.number : undefined;
@@ -492,10 +534,10 @@ export const details = {
     },
     run: (hub, args, view) => harness.list(hub, args, view) },
   offers: { eg: ["swarm model list"], right: "see", command: "model.list", about: { class: "Filter models suited to a work class (plain, known, open, hard)" }, args: "--role --class --harness", say: "available model offers",
-    row: o => [o.model, o.harness, o.account, o.family, o.machine].filter(Boolean),
+    row: (o, lang) => [o.model, o.harness, o.account, o.family, o.machine, o.ready === false ? (lang === "zh" ? "未试用" : "not tried") : null].filter(Boolean),
     run(hub, args, view) {
       if (!view.owner) return [];
-      return harness.offers(hub, { ...args, person: view.caller?.person ?? "user" });
+      return harness.offers(hub, { ...args, person: view.caller?.person ?? "user", includeUntried: true });
     } },
   asks: { eg: ["swarm agent asks"], command: "agent.asks", right: "own", about: { all: "Include answered and expired requests (last 200)" }, args: "--all:flag", say: "requests for permission on this machine; with --all the last 200, answered ones included",
     words(rows, lang) {

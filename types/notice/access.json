@@ -52,5 +52,60 @@
         "why": "决定是否授予{who}在{place}的{right}权限。"
       }
     }
-  }
+  },
+  "cases": [
+    {
+      "say": "Valid access request with device proof is accepted",
+      "set": {
+        "who": "ada",
+        "right": "work",
+        "level": 2
+      },
+      "take": {
+        "keep": "no",
+        "proof": "device",
+        "silence": "no",
+        "agent": false
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Missing required level is refused",
+      "set": {
+        "who": "ada",
+        "right": "work"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Non-numeric level is refused",
+      "set": {
+        "who": "ada",
+        "right": "work",
+        "level": "high"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Standing approval beyond no is refused",
+      "take": {
+        "keep": "exact"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Terminal proof below device is refused",
+      "take": {
+        "proof": "terminal"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Allowing agents to raise access notice is refused",
+      "take": {
+        "agent": true
+      },
+      "then": "refused"
+    }
+  ]
 }

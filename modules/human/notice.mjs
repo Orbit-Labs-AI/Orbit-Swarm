@@ -163,9 +163,17 @@ function computeBlocks(hub, n) {
   return { now, behind: all - tasks.length, tasks };
 }
 
-export function computeMay(n, type) {
-  if (!["below", "open", "back"].includes(n.state)) return [];
+export function computeMay(n, type, hub = null) {
   const rootId = type.rootType ?? type.id;
+  if (!["below", "open", "back"].includes(n.state)) {
+    if (n.state === "settled" && rootId === "held" && n.answers?.at(-1)?.choice === "pass") {
+      const caseId = n.data?.case;
+      const holdId = typeof caseId === "string" && /^G\d+$/.test(caseId) ? Number(caseId.slice(1)) : null;
+      const hold = holdId != null ? hub?.tables?.hold?.get(holdId) : null;
+      if (!hold || hold.state === "passed") return ["drop"];
+    }
+    return [];
+  }
   if (n.form === "read") return ["seen"];
   const choices = [];
   if (n.body?.options?.length) choices.push(...n.body.options.map(o => o.key));
@@ -191,7 +199,7 @@ function project(hub, row, view, full = false) {
   const { body, detail, wake, hub: issuer, answers, did, trail, ...out } = row;
   out.urgent = effectiveUrgent(row, hub.now());
   out.blocks = computeBlocks(hub, row);
-  out.may = computeMay(row, type);
+  out.may = computeMay(row, type, hub);
   if (type.take("proof") === "touch") out.proof = "touch";
   const lang = view?.lang ?? hub.setting("userLanguage");
   let localPermission = null;

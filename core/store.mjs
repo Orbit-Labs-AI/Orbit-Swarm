@@ -96,23 +96,48 @@ export class Store {
   async #makeSpare() {
     const dir = path.dirname(this.file), file = path.join(dir, "spare");
     const space = await fs.promises.statfs(dir);
-    if (space.bavail * space.bsize < 1024 ** 3 && !fs.existsSync(file)) return;
-    let created = false;
-    try {
-      await using out = await fs.promises.open(file, "wx");
-      created = true;
+    const low = space.bavail * space.bsize < 1024 ** 3;
+    if (low && !fs.existsSync(file)) return;
+    let created = true;
+    await using data = await fs.promises.open(file, "wx+", 0o600).catch(error => {
+      if (error.code !== "EEXIST") throw error;
+      created = false;
+      const { O_RDWR, O_APPEND, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+      return fs.promises.open(file, O_RDWR | O_APPEND | O_NOFOLLOW | O_NONBLOCK);
+    });
+    const info = await data.stat();
+    const collision = () => Error("the disk reserve path is already in use; stop the board and preserve state/spare elsewhere before swarm up");
+    if (!created) {
+      const header = Buffer.alloc(signature.length);
+      if (!info.isFile() || info.nlink !== 1 || info.size > spareBytes ||
+          (await data.read(header)).bytesRead !== header.length || !header.equals(signature)) throw collision();
+    }
+    if (info.size < spareBytes) {
+      if (low && !created) return;
       const block = Buffer.alloc(1024 ** 2);
       signature.copy(block);
-      for (let size = 0; size < spareBytes; size += block.length) await out.writeFile(block);
-      await out.sync();
-    } catch (error) {
-      if (created) await fs.promises.unlink(file);
-      if (error.code !== "EEXIST") throw error;
+      if (!created) {
+        // A power cut can leave any prefix of the repeated block. Never extend other contents.
+        const part = Buffer.alloc(block.length);
+        for (let at = 0; at < info.size; at += block.length) {
+          const n = Math.min(block.length, info.size - at);
+          if ((await data.read(part, 0, n, at)).bytesRead !== n || !part.subarray(0, n).equals(block.subarray(0, n))) throw collision();
+        }
+      }
+      try {
+        for (let at = info.size; at < spareBytes;) {
+          const rest = block.subarray(at % block.length);
+          await data.writeFile(rest);
+          at += rest.length;
+        }
+        await data.sync();
+      } catch (error) {
+        const current = fs.lstatSync(file, { throwIfNoEntry: false });
+        if (created && current?.ino === info.ino && current.dev === info.dev) await fs.promises.unlink(file);
+        throw error;
+      }
+      if ((await data.stat()).size !== spareBytes) throw collision();
     }
-    await using data = await fs.promises.open(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
-    const info = await data.stat(), header = Buffer.alloc(signature.length);
-    await data.read(header);
-    if (info.size !== spareBytes || !header.equals(signature)) throw Error("the disk reserve path is already in use");
     this.#spare = { file, ino: info.ino, dev: info.dev };
   }
 

@@ -30,5 +30,31 @@
         "why": "Orbit Swarm 每天发送一次匿名计数，帮助开发者了解哪些功能常用、哪些地方出错：只报次数，不含任何内容。查看下一份报告：swarm telemetry show。随时关闭：swarm telemetry off。"
       }
     }
-  }
+  },
+  "cases": [
+    {
+      "say": "14-day due with wait silence and human-only is accepted",
+      "take": {
+        "due": "14d",
+        "silence": "wait",
+        "keep": "no",
+        "agent": false
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "13-day due below 14-day floor is refused",
+      "take": {
+        "due": "13d"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Allowing agents to raise telemetry notice is refused",
+      "take": {
+        "agent": true
+      },
+      "then": "refused"
+    }
+  ]
 }

@@ -8,10 +8,10 @@
   "differs": "A green process alone proves nothing ran.",
   "cases": [
     {
-      "say": "All passing tests hold",
+      "say": "Single passing test holds",
       "facts": {
         "code": 0,
-        "passed": 5,
+        "passed": 1,
         "failed": 0
       },
       "then": {
@@ -20,10 +20,34 @@
       }
     },
     {
+      "say": "Non-zero exit fails even when tests passed",
+      "facts": {
+        "code": 1,
+        "passed": 1,
+        "failed": 0
+      },
+      "then": {
+        "holds": false,
+        "unknown": false
+      }
+    },
+    {
       "say": "Any failed test fails",
       "facts": {
         "code": 1,
         "passed": 4,
+        "failed": 1
+      },
+      "then": {
+        "holds": false,
+        "unknown": false
+      }
+    },
+    {
+      "say": "Zero passed with a failure fails, not unknown",
+      "facts": {
+        "code": 0,
+        "passed": 0,
         "failed": 1
       },
       "then": {

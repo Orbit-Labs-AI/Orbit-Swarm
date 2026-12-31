@@ -101,13 +101,35 @@ function nodeRuntimeTree() {
   } catch { return null; }
 }
 
+function systemdUserEnv(baseEnv = process.env) {
+  const extra = {};
+  for (const k of ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"]) {
+    if (baseEnv?.[k]) extra[k] = baseEnv[k];
+  }
+  if (!extra.XDG_RUNTIME_DIR && !extra.DBUS_SESSION_BUS_ADDRESS && process.platform === "linux" && typeof process.getuid === "function") {
+    const dir = "/run/user/" + process.getuid();
+    if (fs.existsSync(path.join(dir, "bus"))) extra.XDG_RUNTIME_DIR = dir;
+  }
+  return extra;
+}
+
+export function wallEnv(argv, env, hostEnv = process.env) {
+  if (argv?.[0] !== "systemd-run") return env;
+  const user = systemdUserEnv(hostEnv);
+  if (!user.XDG_RUNTIME_DIR && !user.DBUS_SESSION_BUS_ADDRESS) return env;
+  const next = { ...env };
+  for (const [k, v] of Object.entries(user)) if (!next[k]) next[k] = v;
+  return next;
+}
+
 export async function probeLinuxWall({ bwrap = "bwrap", systemdRun = "systemd-run", env = process.env } = {}) {
-  const key = JSON.stringify([bwrap, systemdRun, env.PATH ?? "", env.XDG_RUNTIME_DIR ?? "", env.DBUS_SESSION_BUS_ADDRESS ?? ""]);
+  const probeEnv = { ...env, ...(!env?.XDG_RUNTIME_DIR && !env?.DBUS_SESSION_BUS_ADDRESS ? systemdUserEnv(env) : {}) };
+  const key = JSON.stringify([bwrap, systemdRun, probeEnv.PATH ?? "", probeEnv.XDG_RUNTIME_DIR ?? "", probeEnv.DBUS_SESSION_BUS_ADDRESS ?? ""]);
   if (linuxProbeCache.has(key)) return linuxProbeCache.get(key);
   const exec = promisify(execFile);
   let result;
   try {
-    await exec(bwrap, ["--version"], { timeout: 2000, env });
+    await exec(bwrap, ["--version"], { timeout: 2000, env: probeEnv });
   } catch (err) {
     result = err.code === "ENOENT"
       ? { ok: false, why: "no bubblewrap (bwrap) on this machine; install bubblewrap or use a container environment" }
@@ -127,7 +149,7 @@ export async function probeLinuxWall({ bwrap = "bwrap", systemdRun = "systemd-ru
     "--remount-ro", "/", "--", "/bin/sh", "-c", ":"
   ];
   try {
-    await exec(systemdRun, probeArgs, { timeout: 3000, env });
+    await exec(systemdRun, probeArgs, { timeout: 3000, env: probeEnv });
     result = { ok: true };
   } catch (err) {
     const detail = (err.stderr || err.message || "").trim().split("\n")[0];

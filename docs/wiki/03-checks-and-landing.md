@@ -67,6 +67,13 @@ swarm repo set harbour --path ~/code/harbour --base main --remote owner/harbour 
 swarm repo show --zone harbour
 ```
 
+To talk to GitHub, store a personal access token as secret `github` and allow the repository to use it (classic `repo` scope, or fine-grained: `Contents` Read and write, `Pull requests` Read and write, `Issues` Read and write, `Checks` and `Commit statuses` Read-only, plus `Administration` Read-only for protected branches):
+
+```sh
+swarm key add github --unchecked
+swarm secret allow github --zone harbour --for repo/harbour/default/github
+```
+
 A task can also ask that a pull request is approved or that the checks of GitHub are green: `swarm task set T12 --line 'before: ci and approved >= 1'`.
 
 ## Undo a change

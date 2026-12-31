@@ -183,18 +183,21 @@ export function allow(hub, { who, code }, caller) {
       announce(hub, "cut", row.person, caller.person, { end: row.id, why: "Device confirmation ended." });
     }
     const remaining = Math.max(0, 2 - row.failures);
+    const zh = caller.lang === "zh";
     return {
       allowed: false,
       exit: 4,
       say: expired
-        ? "This confirmation code has expired. Invite the device again."
+        ? (zh ? "此确认码已过期，请重新邀请该设备。" : "This confirmation code has expired. Invite the device again.")
         : ended
-          ? "Wrong confirmation code. After three wrong tries the device was cut off; invite it again."
-          : `Wrong confirmation code (${remaining} ${remaining === 1 ? "try" : "tries"} left). Check the six digits on the other device.`
+          ? (zh ? "确认码错误。连续三次错误后该设备已断开，请重新邀请。" : "Wrong confirmation code. After three wrong tries the device was cut off; invite it again.")
+          : (zh
+            ? `确认码错误（还剩 ${remaining} 次机会）。请核对另一台设备上显示的六位数字。`
+            : `Wrong confirmation code (${remaining} ${remaining === 1 ? "try" : "tries"} left). Check the six digits on the other device.`)
     };
   }
   admit(hub, invitation, row.id);
-  return { allowed: true, id: row.id, say: `Allowed ${row.id}.` };
+  return { allowed: true, id: row.id, say: caller.lang === "zh" ? `已放行 ${row.id}。` : `Allowed ${row.id}.` };
 }
 
 export function cut(hub, { who, why }, caller) {

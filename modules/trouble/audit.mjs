@@ -43,10 +43,20 @@ export const audits = {
       ) LIMIT ?`, hub.ledger?.id ?? "here", hub.now() - 300000, hub.now() - 600000, limit);
     },
     mend(hub, [row]) {
-      if (row.due != null) arm(hub, row);
-      else if (row.state === "behind") releaseBehind(hub, row.behind);
-      else if (row.state === "helped" && hub.tables.task.get(row.helper)?.state === "done") escalate(hub, row);
-      else ask(hub, row, row.state === "helped" ? "dropped" : humanAction(hub.events.get(row.log) ?? {}));
+      if (row.state === "human" && !hub.store.value("SELECT 1 FROM notice WHERE 'N'||id=? AND state='open' AND era IS NULL", row.notice)) {
+        ask(hub, row, humanAction(hub.events.get(row.log) ?? {}));
+      } else if (row.state === "behind" && row.behind != null && hub.store.value("SELECT 1 FROM trouble WHERE id=? AND solved < ?", row.behind, hub.now() - 600000)) {
+        releaseBehind(hub, row.behind);
+      } else if (row.state === "helped" && row.due == null) {
+        const helper = hub.tables.task.get(row.helper);
+        if (helper?.state === "done") escalate(hub, row);
+        else if (helper?.state === "dropped") ask(hub, row, "dropped");
+        else return false;
+      } else if (row.due != null && row.due < hub.now() - 300000) {
+        arm(hub, row);
+      } else {
+        return false;
+      }
     }
   }
 };

@@ -200,6 +200,59 @@ test("first-run guidance omits interactive telemetry prompt and stays bilingual"
   assert.match(guideZh, /swarm down/);
 });
 
+test("S5-07(2) firstStart checks PATH when hub has no harnesses yet, broken --version reports unavailable, and connect skips unsigned-in hub checks", async t => {
+  const { firstStart, syncConnectHub } = await import("../surface/program.mjs");
+  const { kernel } = await import("./kernel.mjs");
+  const tmp = makeTemp(t);
+  const binDir = path.join(tmp, "bin");
+  fs.mkdirSync(binDir);
+  fs.writeFileSync(path.join(binDir, "codex"), '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "codex-cli 0.180.0"; exit 0; fi\nexit 1\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(binDir, "pi"), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+
+  // 2a: firstStart falls back to PATH binaries when hub harnesses table is empty
+  const fakeActive = {
+    read: async name => name === "harnesses" ? [] : null,
+    do: async () => ({ url: "http://127.0.0.1:4724/enter#tok" })
+  };
+  const enOut = await firstStart(fakeActive, { PATH: binDir, SWARM_LANG: "en", SWARM_ROOT: path.join(tmp, "empty-root") });
+  assert.match(enOut, /Detected harnesses: codex, pi/);
+  assert.doesNotMatch(enOut, /No coding agent found/);
+  const zhOut = await firstStart(fakeActive, { PATH: binDir, SWARM_LANG: "zh", SWARM_ROOT: path.join(tmp, "empty-root") });
+  assert.match(zhOut, /检测到已安装的 Agent：codex、pi/);
+
+  // 2b: broken --version reports unavailable (probe failed), never (unknown) — not signed in
+  const resEn = await connectHarnesses({ pathEnv: binDir, noTry: true, lang: "en" });
+  const piRow = resEn.harnesses.find(h => h.id === "pi");
+  assert.equal(piRow.version, null);
+  assert.equal(piRow.unavailable, true);
+  assert.match(resEn.say, /pi — unavailable \(probe failed\)/);
+  assert.doesNotMatch(resEn.say, /pi \(unknown\)/);
+  const resZh = await connectHarnesses({ pathEnv: binDir, noTry: true, lang: "zh" });
+  assert.match(resZh.say, /pi —— 不可用（探测失败）/);
+
+  // 2c: syncConnectHub only checks signed-in or previously tracked harnesses, avoiding unsolicited signin notices
+  const checked = [];
+  const mockHub = {
+    read: async () => [{ id: "claude", state: "good" }],
+    do: async (verb, args) => { if (verb === "harness.check") checked.push(args.id); }
+  };
+  await syncConnectHub(mockHub, [
+    { id: "codex", signedIn: false },
+    { id: "pi", signedIn: true },
+    { id: "agy", signedIn: false, unavailable: true }
+  ]);
+  assert.deepEqual(checked.sort(), ["claude", "pi"]);
+
+  // Real hub verification: unsigned-in codex is NOT checked, so zero unsolicited signin notices open
+  const hub = kernel(t);
+  await hub.start();
+  await syncConnectHub({
+    read: (name, args) => hub.read(name, args, { owner: true }),
+    do: (verb, args) => hub.do(verb, { args }, { role: "user", name: "user", proof: "terminal" })
+  }, [{ id: "codex", signedIn: false }]);
+  assert.equal(hub.tables.notice.all("WHERE type='signin' AND state='open'").length, 0);
+});
+
 test("J7.6, S109, S144 doctor --install runs all 10 offline checks read-only, and --fix safely repairs owned staging/perms/missing link under lock", async t => {
   const tmp = makeTemp(t);
   const key = generateKeyPair();
@@ -336,8 +389,9 @@ test("L4, J8.4 swarm demo starts isolated hub on a free port even when 4724 is o
 });
 
 test("J8.4 the CLI finishes cleanup through a second interrupt after its first line", { timeout: 25000 }, async t => {
+  const busEnv = Object.fromEntries(["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"].filter(k => process.env[k]).map(k => [k, process.env[k]]));
   const child = spawn(process.execPath, [path.join(CODE, "bin/swarm"), "demo", "--no-open", "--json"], {
-    env: { PATH: process.env.PATH, HOME: os.tmpdir(), SWARM_NO_OPEN: "1" },
+    env: { PATH: process.env.PATH, HOME: os.tmpdir(), SWARM_NO_OPEN: "1", ...busEnv },
     stdio: ["ignore", "pipe", "pipe"]
   });
   let out = "", reason = "";
@@ -378,8 +432,9 @@ test("J8.4 the CLI finishes cleanup through a second interrupt after its first l
 test("S1-04 demo respects TMPDIR, emits immediate startup feedback, and allows swarm attach ada without --now or raw brief dump", { timeout: 30000 }, async t => {
   const customTmp = fs.mkdtempSync("/tmp/sw-s104-");
   t.after(() => fs.rmSync(customTmp, { recursive: true, force: true }));
+  const busEnv = Object.fromEntries(["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"].filter(k => process.env[k]).map(k => [k, process.env[k]]));
   const child = spawn(process.execPath, [path.join(CODE, "bin/swarm"), "demo", "--no-open"], {
-    env: { PATH: process.env.PATH, HOME: customTmp, TMPDIR: customTmp, SWARM_LANG: "zh-CN", SWARM_NO_OPEN: "1" },
+    env: { PATH: process.env.PATH, HOME: customTmp, TMPDIR: customTmp, SWARM_LANG: "zh-CN", SWARM_NO_OPEN: "1", ...busEnv },
     stdio: ["ignore", "pipe", "pipe"]
   });
   let out = "", err = "", errAt = null, outAt = null;
@@ -440,4 +495,41 @@ test("S1-04 demo respects TMPDIR, emits immediate startup feedback, and allows s
   const [code] = await exited;
   assert.equal(code, 0, err);
   assert.ok(!fs.existsSync(demoDir), "demo folder removed after SIGINT");
+});
+
+test("connectHarnesses discovers per-account CLAUDE_CONFIG_DIR and sibling folders without copying files", async t => {
+  const tmp = fs.realpathSync(makeTemp(t));
+  const binDir = path.join(tmp, "bin");
+  const acc2 = path.join(tmp, ".claude-account2");
+  fs.mkdirSync(binDir, { recursive: true });
+  fs.mkdirSync(acc2, { recursive: true });
+  const marker = path.join(acc2, "settings.json");
+  fs.writeFileSync(marker, JSON.stringify({ account: "two" }));
+  const bin = path.join(binDir, "claude");
+  fs.writeFileSync(bin, `#!/bin/sh
+if [ "$1" = "--version" ]; then echo "2.1.358 (Claude Code)"; exit 0; fi
+if [ "$1" = "auth" ] && [ "$2" = "status" ]; then
+  if [ "$CLAUDE_CONFIG_DIR" = "${acc2}" ]; then echo '{"loggedIn":true}'; else echo '{"loggedIn":false}'; fi
+  exit 0
+fi
+exit 0
+`, { mode: 0o755 });
+  const synced = [];
+  const res = await connectHarnesses({
+    noTry: true,
+    interactive: false,
+    pathEnv: binDir,
+    env: { HOME: tmp, CLAUDE_CONFIG_DIR: acc2 },
+    syncHub: async found => { synced.push(...found); return true; }
+  });
+  const claudeRow = res.harnesses.find(h => h.id === "claude");
+  assert.ok(claudeRow?.signedIn);
+  assert.equal(claudeRow.configDir, acc2);
+  assert.equal(synced.find(h => h.id === "claude")?.configDir, acc2);
+  const alt = await connectHarnesses({ noTry: true, interactive: false, pathEnv: binDir, env: { HOME: tmp } });
+  const altClaude = alt.harnesses.find(h => h.id === "claude");
+  assert.equal(altClaude?.signedIn, true);
+  assert.equal(altClaude?.configDir, fs.realpathSync(acc2));
+  assert.deepEqual(altClaude?.extraConfigDirs, [acc2]);
+  assert.equal(fs.readFileSync(marker, "utf8"), JSON.stringify({ account: "two" }));
 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { kernel, person } from "./kernel.mjs";
+import { kernel, person, speaker } from "./kernel.mjs";
 import {
   EffortTracker, detectCircle, detectAdrift, detectFruitless, detectPromptWait,
   PROMPT_IDLE_MS, JUDGE_COOLDOWN_MS, EXPLAIN_GRACE_MS
@@ -155,22 +155,24 @@ function diagnosticBoard(t) {
   hub.hand = async (s, text) => { told.push([s.name, text]); return true; };
   const after = hub.after.bind(hub);
   hub.after = fn => after(() => { const result = fn(); if (result?.then) pending.push(result); return result; });
-  const adapter = { id: "claude", can: { ask: true }, question(req) {
+  const adapter = { id: "claude", program: "only-the-checked-path-works", can: { ask: true }, question(req) {
     asked.push(req);
     return { argv: ["only-the-checked-path-works", "-e", "process.stdin.resume()"],
       read: () => ({ text: "no", used: { input: 75, output: 1, cost: .001 } }) };
   } };
   hub.live.adapters = [adapter];
-  async function feed(name, fields = {}, task = {}, code = "adrift") {
+  async function feed(name, fields = {}, task = {}, code = "adrift", tick = 5 * 60_000) {
     hub.tables.task.add({ id: name, number: hub.tables.task.count() + 1, title: "Work within src/", kind: "build",
       zone: "core", owner: name, state: "doing", created: 1, changed: 1, spec: { areas: ["src/"] }, ...task });
-    const s = person(hub, name, { task: name, ...fields });
+    if (hub.tables.session.get(name)) hub.tables.session.set(name, { task: task.id });
+    const s = hub.tables.session.get(name) ?? person(hub, name, { task: name, ...fields });
     for (let id = 0; id < 45; id++) {
       hub.live.sessionFacts(s, code === "fruitless" ? [{ kind: "used", cost: .2 }, { kind: "ended" }] : [
-        { kind: "step", id, tool: id < 20 ? "read" : "edit", text: "other/" + id + ".js" },
+        { kind: "step", id, tool: id < 20 ? "read" : "edit",
+          text: id === 37 ? '{"patch":"personal draft paragraph"}' : "other/" + id + ".js" },
         { kind: "stepped", id, ok: true, sum: String(id) }
       ]);
-      now += 5 * 60_000;
+      now += tick;
     }
     await Promise.all(pending.splice(0));
   }
@@ -183,7 +185,9 @@ test("S106 the real question path checks both signals, books the task and ignore
   await feed("worker", {}, {}, "fruitless");
   assert.deepEqual(told.map(([name]) => name), ["drifter", "worker"]);
   assert.deepEqual(asked.map(q => q.model), ["sonnet", "sonnet"]);
-  assert.match(asked[0].input, /other\/39\.js/);
+  assert.doesNotMatch(asked[0].input, /personal draft paragraph|other\//);
+  const edits = JSON.parse(asked[0].input).steps.filter(step => step.tool === "edit");
+  assert.ok(edits.some(step => Number.isInteger(step.file) && step.outside));
   assert.match(asked[0].input, /Work within src/);
   assert.ok(asked.every(q => Buffer.byteLength(q.input + q.system) + q.most <= 3000));
   const late = feed("late");
@@ -192,6 +196,19 @@ test("S106 the real question path checks both signals, books the task and ignore
   assert.equal(told.length, 2);
   assert.deepEqual(hub.store.all("SELECT task, sum(input) AS n FROM usage GROUP BY task ORDER BY task").map(r => [r.task, r.n]),
     [["drifter", 75], ["late", 75], ["worker", 75]]);
+});
+
+test("S106 the same session cannot incur a second check by changing tasks or restarting the tracker", async t => {
+  const { hub, feed, asked } = diagnosticBoard(t);
+  const pending = feed("editor");
+  await feed("editor", {}, { id: "next" }, "adrift", 0);
+  await pending;
+  assert.equal(asked.length, 1, "task switches keep the session cooldown even before the first bill arrives");
+  hub.modules.trouble.effort(hub).clear();
+  await feed("editor", {}, { id: "restarted" }, "adrift", 0);
+  assert.equal(asked.length, 1, "the usage journal outlives the tracker");
+  await feed("editor", {}, { id: "later" });
+  assert.equal(asked.length, 2, "a later task can get a fresh assessment");
 });
 
 test("S106 a confirmed warning needs no second paid question to reach the coordinator", async t => {
@@ -207,6 +224,37 @@ test("S106 a confirmed warning needs no second paid question to reach the coordi
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(hub.tables.receipt.count("reader='chief'"), 1);
   assert.equal(asked.length, 1);
+});
+
+test("S106 disabling a harness's personal home prevents even starting its diagnostic child", async t => {
+  const { hub, feed, asked } = diagnosticBoard(t);
+  await hub.do("harness.set", { words: ["claude"], options: { home: "no" } });
+  assert.equal(hub.tables.harness.get("claude").home, 0);
+  await feed("without-home");
+  assert.equal(asked.length, 0);
+});
+
+test("S106 a private task sheet emits no stuck signal", async t => {
+  const { hub, feed } = diagnosticBoard(t);
+  await feed("sealed", {}, { spec: { areas: ["src/"], private: true } });
+  assert.equal(hub.events.count("kind='session.stuck'"), 0);
+});
+
+test("S106 the question keeps a provider-qualified model name", async t => {
+  const { hub, feed, asked } = diagnosticBoard(t);
+  const id = "anthropic/claude-sonnet-4-6";
+  hub.tables.harness.set("claude", { models: [{ id, family: "claude" }] });
+  await feed("qualified");
+  assert.equal(asked[0]?.model, id);
+});
+
+test("S106 a note after a warning gives the agent half an hour to make progress", async t => {
+  const { hub, feed, told } = diagnosticBoard(t);
+  await feed("writer");
+  assert.equal(told.length, 1);
+  await hub.do("note", { words: ["waiting"] }, speaker(hub, hub.tables.session.get("writer")));
+  const s = hub.modules.trouble.effort(hub).state("writer");
+  assert.equal(s.explainedUntil, hub.now() + EXPLAIN_GRACE_MS);
 });
 
 test("S106 a registered model does not override scope, guard, account, machine or budget", async t => {

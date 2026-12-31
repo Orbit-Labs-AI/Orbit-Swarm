@@ -10,7 +10,7 @@ import { check as guardCheck } from "../../core/guard.mjs";
 import { access, atTerminal, bindBoundedScope, levels } from "../../core/rights.mjs";
 import { declare, values } from "../../core/usage.mjs";
 import { allowedHosts } from "../env/serve.mjs";
-import { wall } from "../env/walls.mjs";
+import { wall, wallEnv } from "../env/walls.mjs";
 
 const NAME_RE = /^[a-z][a-z0-9-]{0,31}$/;
 const VERB_RE = /^[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*$/;
@@ -359,7 +359,7 @@ export async function runExternalProcess(hub, folder, manifest, payload, signal,
       const place = { wrap: walled.wrap, vars: env };
       hostProxy?.apply?.(place);
       argv = place.wrap(rawArgv);
-      env = place.vars;
+      env = wallEnv(argv, place.vars);
     } catch (error) {
       fail("broken", "extension sandbox unavailable: " + (error?.message ?? String(error)));
     }

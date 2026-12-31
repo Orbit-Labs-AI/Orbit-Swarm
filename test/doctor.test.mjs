@@ -271,3 +271,63 @@ test("S1-03 & S2-09(4) doctor uses availableMemory, startedAt, strips install.* 
   assert.equal(codexOut.signed, "no");
   assert.deepEqual(codexOut.accounts, []);
 });
+
+test("#36715 doctor counts leftover shift folders in EN/ZH, stays read-only without --fix, and cleans only stale folders with --fix", async t => {
+  const { writeShiftOwner } = await import("../host/shift-folder.mjs");
+  const { spawn } = await import("node:child_process");
+  const { once } = await import("node:events");
+  const { trackProcess } = await import("./cleanup.mjs");
+
+  const root = tmpDir(t);
+  const { stateDir, dbFile, backupDir } = makeHealthyState(root);
+  const shared = tmpDir(t);
+  const staleA = path.join(root, "tmp", "swarm-shift-" + "a".repeat(32));
+  const staleB = path.join(shared, "swarm-shift-" + "b".repeat(32));
+  const liveC = path.join(shared, "swarm-shift-" + "c".repeat(32));
+  for (const d of [staleA, staleB, liveC]) {
+    fs.mkdirSync(path.join(d, "home"), { recursive: true, mode: 0o700 });
+    fs.mkdirSync(path.join(d, "tmp"), { recursive: true, mode: 0o700 });
+  }
+  writeShiftOwner(staleA, { root, state: stateDir, session: "s1", n: 1, pid: 999999, boot: "dead-boot" });
+  const old = new Date(Date.now() - 120_000);
+  fs.utimesSync(staleB, old, old);
+  fs.utimesSync(liveC, old, old);
+
+  const holder = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], {
+    env: { PATH: process.env.PATH, HOME: path.join(liveC, "home"), TMPDIR: path.join(liveC, "tmp") },
+    stdio: "ignore"
+  });
+  trackProcess(holder, t, { group: false });
+  await new Promise(r => setTimeout(r, 80));
+
+  // Read-only doctor counts 2 stale folders and leaves all 3 on disk
+  const report = await runDoctor({
+    stateDir, dbFile, backupDir, rootDir: root, offline: true, freeMemGb: 8,
+    sharedShiftDirs: [shared], shiftGraceMs: 60_000,
+    probeHub: async () => ({ ok: true, version: "0.1.0" })
+  });
+  const row = report.answers.find(a => a.id === "leftovers");
+  assert.equal(report.answers.length, 18);
+  assert.equal(row.state, "look");
+  assert.match(row.say, /2 leftover shift folder\(s\)/);
+  assert.match(formatDoctorText(report, { lang: "zh" }), /发现 2 个残留会话目录/);
+  assert.ok(fs.existsSync(staleA) && fs.existsSync(staleB) && fs.existsSync(liveC), "doctor without --fix must not delete folders");
+
+  // doctor --fix cleans the 2 stale folders even with hub.down present, leaving liveC untouched
+  fs.writeFileSync(path.join(stateDir, "hub.down"), "stopped\n");
+  const fixed = await runDoctor({
+    stateDir, dbFile, backupDir, rootDir: root, offline: true, freeMemGb: 8, fix: true,
+    sharedShiftDirs: [shared], shiftGraceMs: 60_000
+  });
+  const fixedRow = fixed.answers.find(a => a.id === "leftovers");
+  assert.equal(fixedRow.state, "ok");
+  assert.equal(fixedRow.fixed, true);
+  assert.match(fixedRow.say, /cleaned 2 leftover shift folder\(s\)/);
+  assert.match(formatDoctorText(fixed, { lang: "zh" }), /已清理 2 个残留会话目录/);
+  assert.equal(fs.existsSync(staleA), false);
+  assert.equal(fs.existsSync(staleB), false);
+  assert.equal(fs.existsSync(liveC), true, "occupied shift folder must survive doctor --fix");
+
+  holder.kill("SIGKILL");
+  await once(holder, "exit");
+});

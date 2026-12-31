@@ -207,6 +207,8 @@ test("K9 consent & privacy: no pre-consent, DNT=1, personal proof, isolated/priv
 test("K9 a peer changes consent on the lead and a withdrawal clears both local queues", { timeout: 8000 }, async t => {
   const { paired } = await import("./paired.mjs");
   const { a, b } = await paired(t);
+  a.live.telemetryEnv = {};
+  b.live.telemetryEnv = {};
   await b.do("telemetry.on", {});
   assert.deepEqual(getConsent(a), getConsent(b));
   assert.ok(getConsent(a).on);
@@ -916,4 +918,32 @@ test("failure counters: agents, harnesses, launches, updates, and hub faults wit
   assert.ok(body.count["program.back"] >= 1, "program.back counted");
   assert.ok(body.crash.some(c => typeof c.site === "number" && c.code === "TypeError"), "hub fault numeric site + error code recorded");
   assert.doesNotMatch(frozen.body, /simulated hub failure|broken binary|\.mjs/);
+});
+
+test("telemetry server opt-out flags cannot be weakened by client env, while client opt-outs still suppress", async t => {
+  for (const [serverEnv, clientEnv, expectedReason] of [
+    [{ SWARM_TELEMETRY: "0" }, { SWARM_TELEMETRY: "1" }, "env-off"],
+    [{ DO_NOT_TRACK: "1" }, { DO_NOT_TRACK: "0", SWARM_TELEMETRY: "1" }, "do-not-track"],
+    [{ CI: "true" }, { CI: "0" }, "ci"],
+    [{ SWARM_DEMO: "1" }, { SWARM_DEMO: "0" }, "demo"],
+    [{ SWARM_TEST: "1" }, { SWARM_TEST: "0" }, "test"]
+  ]) {
+    const ctx = makeHub(t);
+    ctx.hub.live.telemetryEndpoint = "https://receiver.example/telemetry";
+    ctx.hub.live.telemetryEnv = serverEnv;
+    const res = await showTelemetryNotice(ctx.hub, { surface: "terminal", env: clientEnv });
+    assert.equal(res.shown, false, "client env must never override server " + expectedReason);
+    assert.equal(res.reason, expectedReason);
+    assert.equal(getConsent(ctx.hub).on, false, "consent must stay off when server opted out");
+    assert.equal(getConsent(ctx.hub).shown, null);
+  }
+
+  // Client opt-out still suppresses when server has no opt-out
+  const ctx2 = makeHub(t);
+  ctx2.hub.live.telemetryEndpoint = "https://receiver.example/telemetry";
+  ctx2.hub.live.telemetryEnv = {};
+  const optOut = await showTelemetryNotice(ctx2.hub, { surface: "terminal", env: { SWARM_TELEMETRY: "0" } });
+  assert.equal(optOut.shown, false);
+  assert.equal(optOut.reason, "env-off");
+  assert.equal(getConsent(ctx2.hub).on, false);
 });

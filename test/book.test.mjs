@@ -12,7 +12,7 @@ import { BOOK_SQL, BUILTIN_BOOKS, foldHour, canonicalHour, checkBookHour, drainS
 import { installBookTriggers, safeThrough, pruneHours, measureHourlyBytes } from "../modules/stats/maintenance.mjs";
 import { COURSE_SQL } from "../modules/stats/course.mjs";
 import { price, priceOf, setPrice, listPrices } from "../modules/price.mjs";
-import { book, usageModule } from "../modules/usage.mjs";
+import { book, usage, usageModule, usageWords } from "../modules/usage.mjs";
 import { statsSpent } from "../modules/stats/figures.mjs";
 import { closeMonth, autoCloseDueMonth, CLOSE_REPORT_SQL } from "../modules/stats/close.mjs";
 import { decodeBins } from "../modules/stats/bins.mjs";
@@ -327,7 +327,13 @@ test("S58: closing a month is idempotent, refuses closed price edits, strips old
   assert.equal(c2.alreadyClosed, true);
   assert.equal(store.value("SELECT count(*) FROM stats_report WHERE month = '2026-12' AND audience = 'shared'"), 1);
 
-  // Price edit inside closed month fails with code 'clash'.
+  // Price edit starting in closed month leaves December unchanged and saves from the first open boundary (2027-01-01).
+  const openSaved = setPrice(hub, { model: "luna", input: "9.0", read: "0", write: "0", output: "9.0", since: dec1 });
+  assert.equal(openSaved.since, Date.UTC(2027, 0, 1));
+  assert.deepEqual(openSaved.skippedClosed, ["2026-12"]);
+  assert.match(openSaved.say, /December is closed and was not changed.*USD 9\.0+ instead of USD 1\.0+.*2027-01-01/);
+  assert.equal(priceOf(store, "luna", dec1).input, 1000n);
+  // Once the open boundary is already priced, any edit targeting closed December fails with code 'clash'.
   assert.throws(
     () => setPrice(hub, { model: "luna", input: "9.0", read: "0", write: "0", output: "9.0", since: dec1 }),
     err => err.code === "clash" && /December is closed; this change was not booked.*USD 9\.0+ instead of USD 1\.0+/.test(err.message)
@@ -466,9 +472,12 @@ test("S56: rebooking keeps unknowns and a dated schedule cannot be overwritten",
   assert.throws(() => setPrice(hub, { ...rates, input: 2 }), { code: "clash" });
   assert.equal(store.value("SELECT nano FROM usage"), 2000);
   closeMonth(hub, { month: "2026-12" });
-  const backdated = { ...rates, model: "another", since: Date.UTC(2026,10,15) };
-  assert.throws(() => setPrice(hub, backdated), { code: "clash" });
-  assert.equal(priceOf(store, backdated.model, at), null);
+  const backdated = { ...rates, model: "another", since: Date.UTC(2026, 10, 15) };
+  const saved = setPrice(hub, backdated);
+  assert.equal(saved.since, Date.UTC(2027, 0, 1));
+  assert.equal(priceOf(store, backdated.model, Date.UTC(2026, 11, 15)), null);
+  assert.equal(priceOf(store, backdated.model, at).input, 1000n);
+  assert.throws(() => setPrice(hub, { ...backdated, input: 2 }), { code: "clash" });
   store.close();
 });
 
@@ -503,4 +512,63 @@ test("S5-01 priceOf, setPrice rebooking and listPrices match model names case-in
   assert.equal(priceOf(store, "Play", d1 + 1000).input, 1000n);
   assert.equal(listPrices(hub, {}, { owner: true }).rows.filter(r => !r.known).length, 0);
   assert.throws(() => setPrice(hub, { model: "Play", input: "2.0", read: "0", write: "0", output: "2.0", since: d1 }), { code: "clash" });
+});
+
+test("Day-6: price set keeps usage, session, folded hours and closed report aligned, prices open months after close, and bounds usage --hours", async t => {
+  let now = Date.UTC(2026, 11, 31, 14, 30);
+  const hub = kernel(t);
+  hub.now = () => now;
+  await hub.start();
+  const { store } = hub;
+  openZone(hub, "harbour");
+  hub.tables.session.add({ name: "s1", zone: "harbour", role: "build", model: "play", harness: "play", state: "idle", since: now, origin: "hub", hub: "here", machine: "here" });
+  for (let i = 0; i < 6; i++) {
+    book(hub, hub.tables.session.get("s1"), [{ id: "d" + i, at: now + i * 1000, zone: "harbour", model: "play", input: 10, read: 0, write: 0, output: 6, cost: null, source: "none" }]);
+  }
+  const decHour = utcHour(now);
+  foldHour(store, BUILTIN_BOOKS.turns, decHour);
+  now = Date.UTC(2027, 0, 1, 16, 30);
+  book(hub, hub.tables.session.get("s1"), [
+    { id: "j0", at: now, zone: "harbour", model: "play", input: 10, read: 0, write: 0, output: 6, cost: null, source: "none" },
+    { id: "r0", at: Date.UTC(2026, 11, 31, 14, 35), zone: "harbour", model: "play-review", input: 10, read: 0, write: 0, output: 6, cost: null, source: "none" },
+    { id: "r1", at: now + 1000, zone: "harbour", model: "play-review", input: 10, read: 0, write: 0, output: 6, cost: null, source: "none" }
+  ]);
+  // Also verify a stripped linear-rate unclosed hour updates SQLite usage when rebooked.
+  const novHour = Date.UTC(2026, 10, 15, 10, 0);
+  book(hub, hub.tables.session.get("s1"), [{ id: "n0", at: novHour + 500, zone: "harbour", model: "play", input: 10, read: 0, write: 0, output: 6, cost: null, source: "none" }]);
+  store.run("UPDATE usage SET samples=NULL WHERE hour=?", novHour);
+
+  const res = await hub.do("price.set", { words: ["play"], options: { input: "10", read: "1", write: "5", output: "30", since: "2026-11-01" } });
+  assert.equal(res.turns, 8);
+  assert.equal(res.is, "0.002240000");
+  assert.equal(store.value("SELECT CAST(sum(nano) AS TEXT) FROM usage WHERE model='play'"), "2240000");
+  assert.equal(store.value("SELECT unpriced FROM usage WHERE hour=?", novHour), 0);
+  const sess = store.get("SELECT cost, unpriced FROM session WHERE name='s1'");
+  assert.equal(Math.round(sess.cost * 1e9), 2240000);
+  assert.equal(sess.unpriced, 2); // only the 2 unpriced play-review turns remain
+  // Folded December hour agrees immediately after price.set without waiting for background drain.
+  const decCostLine = canonicalHour(store, "turns", decHour).find(r => r.name === "cost");
+  assert.equal(String(decCostLine.sum), "1680000");
+  const allUsage = usage(hub, { by: "model" }, { owner: true });
+  assert.match(usageWords(allUsage, "en"), /\$0\.00224/);
+
+  // Close December 2026: report agrees with December usage (6 play priced + 1 play-review unpriced = 7 turns, $0.00168).
+  closeMonth(hub, { month: "2026-12", tz: "UTC", now });
+  const decRep = JSON.parse(store.value("SELECT body FROM stats_report WHERE month='2026-12' AND audience='shared'"));
+  assert.deepEqual([decRep.totals.turns, decRep.totals.unpriced, decRep.totals.cost], [7, 1, "0.001680000"]);
+
+  // Pricing play-review starting inside closed December leaves December untouched and prices open January.
+  const rev = await hub.do("price.set", { words: ["play-review"], options: { input: "10", read: "1", write: "5", output: "30", since: "2026-12-01" } });
+  assert.equal(rev.since, Date.UTC(2027, 0, 1));
+  assert.equal(rev.turns, 1);
+  assert.equal(rev.is, "0.000280000");
+  assert.match(rev.say, /December is closed and was not changed.*2027-01-01/);
+  assert.equal(store.value("SELECT unpriced FROM usage WHERE model='play-review' AND hour=?", Date.UTC(2026, 11, 31, 14)), 1);
+  assert.equal(store.value("SELECT unpriced FROM usage WHERE model='play-review' AND hour=?", Date.UTC(2027, 0, 1, 16)), 0);
+  assert.equal(listPrices(hub, { model: "play-review" }, { owner: true }).rows.some(r => r.known && r.since === Date.UTC(2027, 0, 1)), true);
+
+  // --hours bounds the upper edge at hub.now() so future buckets after clock changes are excluded.
+  now = Date.UTC(2026, 11, 31, 14, 45);
+  const recent = usage(hub, { hours: 1, by: "zone" }, { owner: true });
+  assert.equal(recent.total.turns, 7); // only Dec 31 14:00Z rows, excluding Jan 1 16:00Z future buckets
 });

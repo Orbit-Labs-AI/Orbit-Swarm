@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { kernel } from "./kernel.mjs";
-import { ask, reason, ASK } from "../modules/dispatch/who.mjs";
+import { ask, reason, sayReason, ASK } from "../modules/dispatch/who.mjs";
 import { report, reserve, release } from "../modules/resource.mjs";
 import { local, through } from "../core/rights.mjs";
 import { may, offersFor } from "../modules/dispatch.mjs";
@@ -151,4 +151,20 @@ test("S4-04 usable() clamps negative cores to 0 and reason() formats IEEE-754 fl
 
   const rTiny = reason({ person: "alice", cores: 0.05, memory: 1 }, [{ ...base, free: { cores: 0.041, memory: 10 } }]);
   assert.equal(rTiny.say, "the machine has 0.04 cores free, 0.05 are needed");
+});
+
+test("S103 reason() surfaces person-using cooldown and low battery cleanly in EN and ZH without shifting ASK bits", () => {
+  const until = Date.UTC(2026, 11, 31, 16, 5);
+  const using = reason(claim, [{ ...base, there: true, until }], "Asia/Shanghai");
+  assert.equal(using.lasting, false);
+  assert.equal(using.for, "there");
+  assert.equal(using.until, until);
+  assert.match(using.say, /^a person is using the machine until 2027-01-01 00:05$/);
+  assert.equal(sayReason(using, "zh"), "有人正在使用这台机器，2027-01-01 00:05 恢复");
+
+  const low = reason(claim, [{ ...base, battery: true }], "Asia/Shanghai");
+  assert.equal(low.lasting, false);
+  assert.equal(low.for, "battery");
+  assert.equal(low.say, "battery is low");
+  assert.equal(sayReason(low, "zh"), "电池电量过低");
 });

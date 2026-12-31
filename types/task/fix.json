@@ -14,5 +14,35 @@
     "done": [
       "regression: The check fails before the fix and passes after it."
     ]
-  }
+  },
+  "cases": [
+    {
+      "say": "At most 3 rounds are accepted",
+      "take": {
+        "most": 3
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Single round is accepted",
+      "take": {
+        "most": 1
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "4 rounds exceeds the limit",
+      "take": {
+        "most": 4
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Zero rounds is below the minimum",
+      "take": {
+        "most": 0
+      },
+      "then": "refused"
+    }
+  ]
 }

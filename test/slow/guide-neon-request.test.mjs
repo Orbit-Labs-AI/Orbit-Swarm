@@ -152,6 +152,8 @@ test("tutorial journey: docs/guide/request.md & wiki/02 end-to-end on a fresh bo
   const badCheck = cli("plan", "check", "plan-bad.md", "--request", "T1");
   assert.equal(badCheck.code, 2, "plan check exits 2 when a point is uncovered");
   assert.match(badCheck.stdout, /no task covers point 3/i);
+  const badCheckJson = cli("plan", "check", "plan-bad.md", "--request", "T1", "--json");
+  assert.equal(badCheckJson.code, 2, "plan check --json also exits 2 on errors");
 
   const loaded = cli("plan", "load", "plan-good.md", "--request", "T1");
   assert.equal(loaded.code, 0, loaded.stderr);
@@ -205,6 +207,14 @@ test("tutorial journey: docs/guide/request.md & wiki/02 end-to-end on a fresh bo
   assert.equal(settled.code, 0, settled.stderr);
   const finalPoints = JSON.parse(cli("point", "list", "T1", "--json").stdout);
   assert.ok(finalPoints.filter(p => p.n !== "4").every(p => p.state === "accepted"), "points 1-3 accepted");
+
+  // S5-04: accepted points refuse silent point set/drop/mark with reopen/order guidance
+  const refusedSet = cli("point", "set", "T1", "3", "Silent edit after acceptance", "--base", "2");
+  assert.equal(refusedSet.code, 5, "accepted point set refused with state error");
+  assert.match(refusedSet.stderr + refusedSet.stdout, /swarm point reopen T1 3/);
+  const refusedDrop = cli("point", "drop", "T1", "3", "Try dropping accepted", "--base", "2");
+  assert.equal(refusedDrop.code, 5, "accepted point drop refused with state error");
+  assert.match(refusedDrop.stderr + refusedDrop.stdout, /swarm point reopen T1 3/);
 
   // Reopening point 3 updates task show live
   const reopened = cli("point", "reopen", "T1", "3", "Include night ferry marker.", "--base", "2");

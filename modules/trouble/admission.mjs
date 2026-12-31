@@ -84,6 +84,7 @@ function allowFullEvidence(hub, id, at) {
 
 export function observe(hub, e, stored = true) {
   if (e.kind === "alert.held" || e.kind === "alert.told") return;
+  if (e.kind === "task.held" && e.data?.how === "undecided") return;
   if (e.kind === "hub.heavy" && e.data?.step && Number.isFinite(e.data.ms)) return;
   if (e.kind === "hub.fault" && e.data?.step && Object.hasOwn(errors, e.data.code) && errors[e.data.code].status < 500) return;
   const { trouble } = hub.tables;
@@ -180,16 +181,23 @@ export function observe(hub, e, stored = true) {
     return trouble.get(row.id);
   }
 
+  const zh = hub.settings?.has("userLanguage") && hub.setting("userLanguage") === "zh";
+  const lang = zh ? "zh" : "en", sep = zh ? "：" : ": ";
   const stepName = e.kind === "hub.fault" && typeof e.data?.step === "string" ? mask(e.data.step) : null;
-  const subject = work?.title ?? stepName ?? session;
+  const subject = (zh ? work?.zh ?? work?.spec?.zh : null) ?? work?.title ?? stepName ?? session;
   const guardSubject = e.kind === "guard.worse" ? (e.data?.rule ? `rule ${e.data.rule} (${e.data.wrong}/${e.data.n} wrong)`
     : e.data?.model ? `model ${e.data.model}` : e.data?.class ? `missed ${e.data.class}` : e.data?.kind) : null;
-  const problem = (code && code !== "unknown" && codeInfo(e.class, code)) || e.kind === "guard.worse"
-    ? titleOf(e.class, code, "en")
-    : RULES.find(([key]) => key === e.class)?.[3] ?? titleOf(e.class, code, "en");
+  const known = code && code !== "unknown" && codeInfo(e.class, code);
+  const problem = known || e.kind === "guard.worse"
+    ? titleOf(e.class, code, lang)
+    : zh ? titleOf(e.class, null, "zh") : (RULES.find(([key]) => key === e.class)?.[3] ?? titleOf(e.class, null, "en"));
   const title = code === "manual" && e.text ? short(mask(e.text), 150)
-    : guardSubject ? short(problem + ": " + guardSubject, 150)
-    : subject ? short(problem + ": " + subject, 150) : problem;
+    : guardSubject ? short(problem + sep + guardSubject, 150)
+    : subject ? short(problem + sep + subject, 150) : problem;
+  const effect = code === "clock.jump"
+    ? (zh ? "已按新时间重新核对截止时间和定时器。" : "Deadlines and timers were rechecked against the new time.")
+    : subject ? (zh ? `“${subject}”已延迟执行。` : "Work on “" + subject + "” is delayed.")
+    : (zh ? "操作无法完成。" : "The operation cannot finish.");
   const id = trouble.add({
     hub: hub.ledger?.id ?? "here",
     cause,
@@ -215,10 +223,8 @@ export function observe(hub, e, stored = true) {
     back: 0,
     apart: 0,
     attempt: 0,
-    next: "The hub is checking the cause.",
-    effect: code === "clock.jump"
-      ? "Deadlines and timers were rechecked against the new time."
-      : subject ? "Work on “" + subject + "” is delayed." : "The operation cannot finish."
+    next: zh ? "调度服务正在排查。" : "The hub is checking the cause.",
+    effect
   });
   link(id);
   row = trouble.get(id);
@@ -228,7 +234,8 @@ export function observe(hub, e, stored = true) {
     const child = trouble.get(childId);
     if (child && child.behind !== row.id) {
       hub.at(timer(child));
-      step(hub, child, { state: "behind", behind: row.id, due: null, next: `Waiting on root trouble #${row.id}.` },
+      const behindNext = zh ? `正在等待根因故障 #${row.id} 恢复。` : `Waiting on root trouble #${row.id}.`;
+      step(hub, child, { state: "behind", behind: row.id, due: null, next: behindNext },
         `“{title}” now stands behind trouble #${row.id}.`, { behind: row.id });
     }
   }

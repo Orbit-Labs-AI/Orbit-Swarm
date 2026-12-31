@@ -58,8 +58,8 @@ swarm join swarm1-UlteiHjM…
 | --- | --- |
 | see | 查看 |
 | say | 还可以写消息 |
-| work | 还可以领取、添加和交付任务 |
-| lead | 还可以作决定、分派工作和修改计划 |
+| work | 还可以领取、添加、交付任务以及在分区内作决定 |
+| lead | 还可以分派工作、跨分区作决定和修改计划 |
 | admin | 还可以授予权限和修改设置 |
 
 ## 3. 她加入
@@ -78,7 +78,7 @@ the board: http://127.0.0.1:4724/; sign in with swarm open
 harbour  open    0/—  0  海港地图
 ```
 
-她的看板上只有一个分区，即使你那边有十个。她按[接入你的 Agent](connect.zh-CN.md)接入自己的 Agent。她添加的任务马上出现在你的看板上，由她的 Agent 在她的电脑上完成，费用从她的账户里出。如果她需要在可见分区申请更高权限，可以运行 `swarm member request lead --zone harbour`，管理员会在**待你处理**里直接允许或拒绝。
+她的看板上只有一个分区，即使你那边有十个。她按[接入你的 Agent](connect.zh-CN.md)接入自己的 Agent，并可用 `swarm member budget '$20'` 设定自己的每日消费上限。她随时可以用 `swarm server show` 和 `swarm me` 查看连接与当前身份。她添加的任务马上出现在你的看板上，由她的 Agent 在她的电脑上完成，费用从她的账户里出。如果她需要在可见分区申请更高权限，可以运行 `swarm member request lead --zone harbour`，管理员会在**待你处理**里直接允许或拒绝，答复也会私密送回她自己的**待你处理**。
 
 ## 4. 看看谁能做什么
 

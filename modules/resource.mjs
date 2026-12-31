@@ -6,7 +6,7 @@ import { effectivePlaces, gateView } from "./trouble/gate.mjs";
 import { agentBudget, agentTerms, renew } from "./dispatch/purse.mjs";
 import { budget } from "./dispatch/day.mjs";
 import { announce, enable, update, pressure } from "./dispatch/care.mjs";
-import { wireSQL, receive, join as joinWire, remote, start, publish, publishCopies, withSlice, disconnected } from "./dispatch/wire.mjs";
+import { wireSQL, receive, join as joinWire, remote, start, publish, publishCopies, withSlice, disconnected, purgeCutDevice } from "./dispatch/wire.mjs";
 import { agentWords, controlAgent, handAgent, joinAgent } from "./dispatch/agent.mjs";
 const join = hub => { joinWire(hub); joinAgent(hub); };
 import { acknowledgeAgents, reportSoon } from "./dispatch/member-agent.mjs";
@@ -97,6 +97,30 @@ export function owned(hub, id, caller) {
 
 const personal = (_args, caller) => ({ person: caller.person });
 
+function memberBudget(hub, { amount, off }, caller) {
+  const person = caller.person ?? caller.name;
+  if (!person || caller.name !== person || person === "guest" || caller.trust === "outside" || caller.as != null)
+    fail("right", "only a person may manage their own daily budget");
+  if (off && amount != null && amount !== "") fail("usage", "choose either an amount or --off");
+  const board = hub.setting("dayBudget") || "";
+  if (off || amount === "") {
+    hub.tables.person_budget.drop(person);
+    return { person, budget: "", ...(board && { board }) };
+  }
+  if (amount != null) {
+    const trimmed = String(amount).trim();
+    if (!trimmed) {
+      hub.tables.person_budget.drop(person);
+      return { person, budget: "", ...(board && { board }) };
+    }
+    budget(trimmed);
+    hub.tables.person_budget.put({ person, budget: trimmed, at: hub.now() });
+    return { person, budget: trimmed, ...(board && { board }) };
+  }
+  const current = hub.tables.person_budget.get(person)?.budget ?? "";
+  return { person, budget: current, ...(board && { board }) };
+}
+
 function manageable(hub, id, caller) {
   const row = hub.tables.resource.get(id);
   if (row?.zone) {
@@ -154,16 +178,47 @@ function publishLocal(hub) {
   if (hub.live.memberClient?.online) hub.after(() => hub.live.memberClient?.syncState().catch(() => {}));
 }
 
+const clustered = hub => Boolean(hub.peer || hub.live.helm);
+const resolvedSame = (hub, old, row) => {
+  if (!clustered(hub) && old?.same && row._autoSame && old.same === row._autoSame) return null;
+  return old?.same ?? row.same ?? null;
+};
+
+function autoSameMap(hub) {
+  const map = new Map();
+  for (const h of hub.tables.harness?.all() ?? []) {
+    for (const entry of h.accounts ?? []) {
+      if (entry && typeof entry === "object" && entry.id && entry.same) map.set(entry.id, entry.same);
+    }
+  }
+  return map;
+}
+
+function clearStaleSoloSame(hub, node) {
+  if (clustered(hub)) return;
+  const autoSame = autoSameMap(hub);
+  if (!autoSame.size) return;
+  const prefix = node + "/";
+  for (const old of hub.tables.resource.all("WHERE node=? AND kind='account' AND same IS NOT NULL", node)) {
+    const acct = old.id.startsWith(prefix) ? old.id.slice(prefix.length) : null;
+    if (acct && autoSame.get(acct) === old.same) hub.tables.resource.set(old.id, { same: null });
+  }
+}
+
 function harnessSupplies(hub, node, machineHas) {
   const byId = new Map();
+  const isCluster = clustered(hub);
   const demo = playPlaces();
+  const autoSame = autoSameMap(hub);
   const rows = hub.modules.allowance?.accounts?.(hub, { owner: true }) ?? [];
   for (const { account, windows, until, off } of rows) {
     const h = account === "play" ? hub.tables.harness?.get("play") : null;
     const jobs = h?.most ?? (account === "play" && machineHas?.includes("play") ? demo : 4);
+    const detected = autoSame.get(account);
     byId.set(node + "/" + account, {
       id: node + "/" + account, kind: "account", have: { jobs }, has: [account],
       ...(h?.most != null && { hardMost: h.most }),
+      ...(detected && { _autoSame: detected }),
       state: off || until > hub.now() ? "shut" : "ready",
       windows: windows.map(({ window: name, used, resets, at }) => ({
         name, span: span(name), used, resets, at
@@ -186,7 +241,8 @@ function harnessSupplies(hub, node, machineHas) {
       byId.set(id, {
         ...prev, id, kind: "account", have: { jobs }, has,
         ...(hardMost != null && { hardMost }),
-        same: prev?.same ?? account.same ?? null,
+        same: prev?.same ?? (isCluster ? account.same : null) ?? null,
+        ...(account.same && { _autoSame: account.same }),
         state: prev?.state === "shut" || off.includes(account.id) ? "shut" : "ready"
       });
     }
@@ -214,7 +270,7 @@ function providers(hub, node, look) {
 }
 
 export function syncSupplies(hub) {
-  if (hub.closing) return;
+  if (hub.closing || hub.live.successor || hub.ledger?.picture?.dirty) return;
   const node = here(hub), table = hub.tables.resource, machine = table.get(node);
   if (!machine) return;
   const person = owner(hub), seen = hub.now();
@@ -226,13 +282,14 @@ export function syncSupplies(hub) {
       const old = table.get(row.id);
       if (old && (old.kind !== row.kind || old.person !== person || old.node !== node)) continue;
       const sized = accountWidth(old, row);
-      const { hardMost: _hm, ...cleanRow } = row;
-      table.put({ has: [], ...cleanRow, node, person, n, seen,
+      const { _autoSame, hardMost: _hm, ...clean } = row;
+      table.put({ has: [], ...clean, node, person, n, seen,
         have: sized.have, width: sized.width,
-        state: old?.state === "off" ? "off" : row.state ?? "ready",
-        most: old?.most ?? {}, same: old?.same ?? row.same, off: old?.off ?? null, why: old?.why ?? null });
+        state: old?.state === "off" ? "off" : clean.state ?? "ready",
+        most: old?.most ?? {}, same: resolvedSame(hub, old, row), off: old?.off ?? null, why: old?.why ?? null });
       if (!old || old.state === "away") hub.emit("resource.here", { ref: "resource/" + row.id, by: "hub" });
     }
+    clearStaleSoloSame(hub, node);
     for (const old of table.all("WHERE node=? AND kind='model'", node)) {
       if (keep.has(old.id)) continue;
       const busy = hub.tables.lease.all("WHERE node=? AND ended IS NULL", node).some(l => Object.hasOwn(l.takes, old.id));
@@ -293,13 +350,14 @@ export async function report(hub, look, supplies) {
       if (old && (old.kind !== row.kind || old.person !== person || old.node !== node))
         throw Error("resource identity changed: " + row.id);
       const sized = accountWidth(old, row);
-      const { hardMost: _hm, ...cleanRow } = row;
-      table.put({ has: [], ...cleanRow, node, person, n, seen,
+      const { _autoSame, hardMost: _hm, ...clean } = row;
+      table.put({ has: [], ...clean, node, person, n, seen,
         have: sized.have, width: sized.width,
-        state: old?.state === "off" ? "off" : row.state ?? "ready",
-        most: old?.most ?? {}, same: old?.same ?? row.same, off: old?.off ?? null, why: old?.why ?? row.why ?? null });
+        state: old?.state === "off" ? "off" : clean.state ?? "ready",
+        most: old?.most ?? {}, same: resolvedSame(hub, old, row), off: old?.off ?? null, why: old?.why ?? clean.why ?? null });
       if (!old || old.state === "away") hub.emit("resource.here", { ref: "resource/" + row.id, by: "hub" });
     }
+    clearStaleSoloSame(hub, node);
     reconsider(hub);
     pressure(hub, machine);
     publishLocal(hub);
@@ -332,6 +390,7 @@ export function usable(hub, claim) {
   const live = hub.tables.lease.all("WHERE ended IS NULL AND state != 'waits'");
   const rows = [];
   for (const row of hub.tables.resource.all()) {
+    if (hub.tables.device?.get(row.node)?.state === "cut") continue;
     const resource = effective(hub, row);
     const share = loan(hub, resource, claim);
     if (resource.person !== claim.person && !share) continue;
@@ -501,7 +560,13 @@ export const resource = {
     },
     "limit.observed": (hub, e) => observe(hub, e.ref.slice(8)),
     "limit.empty": (hub, e) => observe(hub, e.ref.slice(8), { empty: true, resets: e.data.until }),
-    "limit.back": (hub, e) => observe(hub, e.ref.slice(8), { reset: true })
+    "limit.back": (hub, e) => observe(hub, e.ref.slice(8), { reset: true }),
+    "member.cut": { at: () => "each", run: (hub, e) => {
+      if (e.data?.end) purgeCutDevice(hub, e.data.end);
+      else if (e.data?.who && !e.data?.invitation) {
+        for (const d of hub.tables.device?.all("WHERE person=? AND state='cut'", e.data.who) ?? []) purgeCutDevice(hub, d.id);
+      }
+    } }
   },
   async start(hub) {
     start(hub);
@@ -532,7 +597,8 @@ CREATE TABLE IF NOT EXISTS lease_counter (n INTEGER NOT NULL);
 INSERT INTO lease_counter SELECT 0 WHERE NOT EXISTS(SELECT 1 FROM lease_counter);
 CREATE TABLE IF NOT EXISTS resource (id TEXT PRIMARY KEY, kind TEXT NOT NULL, person TEXT NOT NULL, node TEXT NOT NULL, via TEXT, zone TEXT, same TEXT,
   have TEXT NOT NULL, has TEXT, free TEXT, most TEXT, load TEXT, windows TEXT, width TEXT, state TEXT NOT NULL, why TEXT, off TEXT,
-  n INTEGER NOT NULL DEFAULT 0, seen INTEGER) WITHOUT ROWID;`,
+  n INTEGER NOT NULL DEFAULT 0, seen INTEGER) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS person_budget (person TEXT PRIMARY KEY, budget TEXT NOT NULL, at INTEGER NOT NULL) WITHOUT ROWID;`,
   tables: {
     lease: { key: "id", json: ["request", "share", "final", "takes", "ports", "allot", "used", "epoch"],
       local: true, ref: row => "lease/" + row.id, sees: "person IN (SELECT name FROM me) OR (private = 0 AND zone IN (SELECT zone FROM reach))" },
@@ -541,7 +607,8 @@ CREATE TABLE IF NOT EXISTS resource (id TEXT PRIMARY KEY, kind TEXT NOT NULL, pe
       hides: {
         ...Object.fromEntries("load windows width same".split(" ").map(k => [k, mine])),
         ...Object.fromEntries("have free most off why has seen n via".split(" ").map(k => [k, mine + " OR " + personMine + " OR " + zoneSeen]))
-      } }
+      } },
+    person_budget: { key: "person", writer: "group", sees: mine }
   },
   handles: { resource: { find: (hub, id) => hub.tables.resource.get(id) ?? hub.tables.resource.get(localId(hub, id)), id: row => row.id, place: row => row.zone ?? undefined } },
   settings: {
@@ -562,7 +629,19 @@ CREATE TABLE IF NOT EXISTS resource (id TEXT PRIMARY KEY, kind TEXT NOT NULL, pe
     "resource.drop": { at: "here", right: "own", place: personal, args: "<id:resource>", say: "remove an unused counted resource",
       eg: ["swarm resource drop bench"], run: drop },
     "resource.set": { at: "here", right: "own", place: personal, about: { most: "Maximum share the swarm may take (for example cores=4)", keep: "Reserve kept free for the host", same: "Account resource that shares the same underlying account" }, args: "<id:resource> --most:text --keep:text --same:resource",
-      say: "limits what the swarm may take of a resource", eg: ["swarm resource set here --most cores=4"], run: set }
+      say: "limits what the swarm may take of a resource", eg: ["swarm resource set here --most cores=4"], run: set },
+    "member.budget": { at: "lead", right: "own", place: personal,
+      about: { amount: "Daily spending limit in dollars or tokens (for example $20 or 5M tokens)", off: "Clear your personal daily spending limit" },
+      args: "[amount:text] --off?",
+      say: "View, set or clear your own daily spending limit",
+      eg: ["swarm member budget '$20'", "swarm member budget", "swarm member budget --off"],
+      words(r, lang) {
+        const zh = lang === "zh";
+        const board = r?.board ? (zh ? `（看板每日上限：${r.board}。）` : ` (Board daily limit: ${r.board}.)`) : "";
+        if (r?.budget) return zh ? `你的个人每日预算是 ${r.budget}。${board}` : `Your personal daily budget is ${r.budget}.${board}`;
+        return zh ? `未设置个人每日预算。${board}` : `No personal daily budget is set.${board}`;
+      },
+      run: memberBudget }
   },
   reads: {
     leases: { command: "lease.list", right: "see", about: { on: "Filter leases by machine or resource ID" }, args: "FILTERS --task:task --on --state",

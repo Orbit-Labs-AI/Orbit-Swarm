@@ -17,5 +17,37 @@
     "voices": 1,
     "climbs": false,
     "agent": false
-  }
+  },
+  "cases": [
+    {
+      "say": "No-on-silence, device proof and human-only are accepted",
+      "take": {
+        "silence": "no",
+        "proof": "device",
+        "agent": false
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Dropping on silence below no is refused",
+      "take": {
+        "silence": "drop"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Terminal proof below device is refused",
+      "take": {
+        "proof": "terminal"
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Allowing agents to raise allow notice is refused",
+      "take": {
+        "agent": true
+      },
+      "then": "refused"
+    }
+  ]
 }

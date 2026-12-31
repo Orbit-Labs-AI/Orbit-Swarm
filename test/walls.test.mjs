@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
-import { probeLinuxWall, wall } from "../modules/env/walls.mjs";
+import { probeLinuxWall, wall, wallEnv } from "../modules/env/walls.mjs";
 
 async function listen(t, where) {
   const server = net.createServer(socket => socket.end());
@@ -93,6 +93,15 @@ test("C10 Linux refuses clearly when bubblewrap or systemd user scope is unavail
     assert.equal(noBus.ok, false);
     assert.match(noBus.why, /systemd|bubblewrap/i);
   }
+});
+
+test("C10 wallEnv passes systemd user bus vars only to systemd-run without mutating caller env", () => {
+  const base = { PATH: "/usr/bin", HOME: "/tmp/h" };
+  const host = { XDG_RUNTIME_DIR: "/run/user/1000", DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus" };
+  assert.equal(wallEnv(["/usr/bin/sandbox-exec", "-p", "x"], base, host), base);
+  const linuxEnv = wallEnv(["systemd-run", "--user", "--scope"], base, host);
+  assert.deepEqual(linuxEnv, { ...base, ...host });
+  assert.equal(base.XDG_RUNTIME_DIR, undefined);
 });
 
 test("C10 weak or unknown walls are refused before any project code runs", async () => {
@@ -186,4 +195,14 @@ test("C10 Linux wall unsets desktop/session variables, omits resolv.conf when of
   const dedup = (await wall({ platform: "linux", place: home, home, temp, image, ...limits })).wrap(["true"]);
   const homeMounts = dedup.filter(a => a === "type=bind,src=" + home + ",dst=" + home);
   assert.equal(homeMounts.length, 1, "container mounts must be deduplicated");
+
+  // wallEnv forwards systemd user-bus vars only when launching systemd-run (bwrap immediately unsets both inside)
+  const src = { XDG_RUNTIME_DIR: "/run/user/1000", DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus", SECRET: "nope" };
+  const baseEnv = { PATH: "/usr/bin:/bin" };
+  const forwarded = wallEnv(offline, baseEnv, src);
+  assert.equal(forwarded.XDG_RUNTIME_DIR, "/run/user/1000");
+  assert.equal(forwarded.DBUS_SESSION_BUS_ADDRESS, "unix:path=/run/user/1000/bus");
+  assert.equal(forwarded.SECRET, undefined);
+  assert.equal(baseEnv.XDG_RUNTIME_DIR, undefined, "wallEnv must not mutate caller env");
+  assert.equal(wallEnv(["/usr/bin/sandbox-exec", "true"], baseEnv, src), baseEnv);
 });

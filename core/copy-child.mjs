@@ -41,17 +41,23 @@ function verify(file, { columns, root }) {
   return { head, vector, pins, objects: external, bytes: fs.statSync(file).size };
 }
 
+function lowerPriority() {
+  try {
+    if (os.getPriority() < os.constants.priority.PRIORITY_LOW) os.setPriority(os.constants.priority.PRIORITY_LOW);
+  } catch {}
+}
+
 process.once("message", input => {
   const { source, file, clone, verifyOnly } = input;
   try {
     if (verifyOnly) {
-      os.setPriority(os.constants.priority.PRIORITY_LOW);
+      lowerPriority();
     } else if (clone) {
       const flags = fs.constants.COPYFILE_EXCL | fs.constants.COPYFILE_FICLONE_FORCE;
       for (const suffix of ["", "-wal"]) fs.copyFileSync(source + suffix, file + suffix, flags);
       process.send({ cloned: true });
     } else {
-      os.setPriority(os.constants.priority.PRIORITY_LOW);
+      lowerPriority();
       using db = new DatabaseSync(source, { readOnly: true });
       db.prepare("VACUUM INTO ?").run(file);
     }

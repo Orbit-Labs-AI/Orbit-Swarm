@@ -4,23 +4,41 @@ import { sign } from "./icons.js";
 import { blank, empty, endless, hrefOf, stretch, time, zoneName } from "./parts.js";
 import { actionOf, filled, gist, plain, routine, sentence, valuesOf } from "./plain.js";
 import { refine } from "./route.js";
-import { t, translated } from "./say.js";
+import { learn, t, translated } from "./say.js";
 import { find, lookup, nameOf, titleOf } from "./tell.js";
 import { mention, wordsOf } from "./said.js";
 import { CLASS, failureOf, signFor, STAND } from "./trouble-page.js";
 import { ofHub } from "./hub-words.js";
 import { present, slice, use } from "./store.js";
-import { clock, day, exact, listing, some, span, when } from "./words.js";
+import { ago, clock, count, day, exact, listing, some, span, when } from "./words.js";
+
+learn({
+  Unassigned: "无人接手", "holds {what}": "挡住{what}", "{state}, {who}": "{state} · {who}", "open {span}": "已持续 {span}",
+  "# agent": "{n}个Agent",
+});
 
 const waiting = answer => empty(answer.error || answer.data === null ? "Details unavailable" : "Loading.");
 const linked = event => event.target.closest("a, button") || getSelection()?.toString();
 
-/** A trouble in one line: what failed, whom it holds up or where, how it stands and since when. Who is on it and what comes next say the tooltip and its page. */
+/** Strip a redundant leading class prefix inside the Troubles list so each row leads with what actually broke. */
+function briefFailure(r) {
+  const main = failureOf(r);
+  const stripped = main.replace(/^(?:检查未通过|更改未能合入|模型服务没有响应|网络连接中断|智能体停滞|工作意外中断|机器资源不足|模型拒绝执行|额度即将或已经用尽|调度服务发生故障|存储数据异常|访问安全异常|A check did not hold|A check failed|Could not land|Provider error)\s*[:：]\s*/i, "");
+  return stripped || main;
+}
+/** A trouble in one line: what failed, what it holds up or where, who handles it, and since when. */
 function issue(r) {
-  const main = failureOf(r), task = lookup(r.task), title = task && titleOf(task), helper = lookup(r.helper), who = helper?.owner && (helper.started ? t("{name} since {when}", { name: helper.owner, when: when(helper.started, present()) }) : helper.owner);
-  return h("a", { key: r.id, class: "row issue " + r.state, href: hrefOf("trouble/" + r.id) }, signFor(r),
-    h("span", { class: "title" }, main), h("span", { class: "soft where" }, title && !main.includes(title) ? title : r.zone && zoneName(r.zone)),
-    h("span", { class: "stand", tip: who || plain(ofHub(r.next), find) || undefined }, STAND[r.state]), time(r.first));
+  const main = briefFailure(r), task = lookup(r.task), title = task && titleOf(task), helper = lookup(r.helper), fixer = helper?.owner || r.helperOwner;
+  const held = listing([r.holds?.tasks > 0 && some(r.holds.tasks, "task"), r.holds?.agents > 0 && some(r.holds.agents, "agent")]);
+  const holdsText = held ? t("holds {what}", { what: held }) : title && !main.includes(title) ? title : r.zone && zoneName(r.zone);
+  const isUnowned = !fixer && !r.helper && r.state === "open";
+  const standText = isUnowned ? t("Unassigned") : fixer && r.state === "helped" ? t("{state}, {who}", { state: STAND[r.state], who: fixer }) : STAND[r.state];
+  const standTip = listing([fixer && (helper?.started ? t("{name} since {when}", { name: fixer, when: when(helper.started, present()) }) : fixer), plain(ofHub(r.next), find)]);
+  const since = r.state === "solved" ? time(r.first) : time(r.first, (at) => (present() - at >= 60_000 ? t("open {span}", { span: span(present() - at) }) : ago(at, present())));
+  return h("a", { key: r.id, class: "row issue " + r.state + (isUnowned ? " unowned" : ""), href: hrefOf("trouble/" + r.id) }, signFor(r),
+    h("span", { class: "title marked" }, h("span", { class: "words" }, main), r.count > 1 ? h("em", { class: "mark" }, "×" + count(r.count)) : null),
+    h("span", { class: "soft where", tip: r.zone && holdsText !== zoneName(r.zone) ? zoneName(r.zone) : undefined }, holdsText),
+    h("span", { class: "stand", tip: standTip || undefined }, standText), since);
 }
 
 export function troubles(params) {

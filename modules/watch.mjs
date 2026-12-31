@@ -89,11 +89,14 @@ function health(hub) {
     peers[id] = { online: Boolean(link), since: link?.info.since ?? c.startedAt };
   }
   const mem = process.memoryUsage(), mb = 2 ** 20;
+  const realNow = hub.clock?.realNow?.() ?? now;
+  const simulated = Boolean(hub.clock?.offset);
   return {
     name: machineName(hub), version: pkg.version, mode: hub.mode ?? (hub.rest ? "rest" : "normal"),
     ...copyStatus(hub.live.copied),
     ...operationStatus(hub),
-    up: Math.max(0, Math.floor((now - c.startedAt) / 1000)),
+    up: Math.max(0, Math.floor((realNow - (c.startedRealAt ?? c.startedAt)) / 1000)),
+    ...(simulated && { simulatedNow: now }),
     life: hub.tables.board.first("WHERE life>0 ORDER BY life DESC")?.life ?? 1,
     memory: { rss: Math.round(mem.rss / mb), heap: Math.round(mem.heapUsed / mb), most: hub.setting("memoryMost") },
     loop: { lagP99Ms: c.loop.lagP99Ms, slowSteps: c.loop.slowSteps }, disk: { freeGb, stateGb, full },
@@ -271,10 +274,13 @@ export const watch = {
       say: "shows cached server health, memory, disk, WAL, backups and probes", eg: ["swarm server show"],
       words(h, lang) {
         const zh = lang === "zh";
+        const sim = h.simulatedNow != null
+          ? (zh ? ` · 演示时钟 ${clock(h.simulatedNow)}` : ` · demo clock ${clock(h.simulatedNow)}`)
+          : "";
         const lines = [
           zh
-            ? `${h.name} v${h.version}（${h.mode}，已运行 ${span((h.up ?? 0) * 1000)}）`
-            : `${h.name} v${h.version} (${h.mode}, up ${span((h.up ?? 0) * 1000)})`,
+            ? `${h.name} v${h.version}（${h.mode}，已运行 ${span((h.up ?? 0) * 1000)}）${sim}`
+            : `${h.name} v${h.version} (${h.mode}, up ${span((h.up ?? 0) * 1000)})${sim}`,
           zh
             ? `内存：RSS ${h.memory?.rss ?? 0} MiB / 上限 ${h.memory?.most ?? 0} MiB · 数据库：${h.database?.mb ?? 0} MiB（WAL ${h.database?.walMb ?? 0} MiB）`
             : `Memory: ${h.memory?.rss ?? 0} MiB RSS (limit ${h.memory?.most ?? 0} MiB) · DB: ${h.database?.mb ?? 0} MiB (WAL ${h.database?.walMb ?? 0} MiB)`,
@@ -326,20 +332,36 @@ export const watch = {
   verbs: {
     ...custody,
     "server.drill": drillCommand,
-    ...process.env.SWARM_DEMO === "1" && {
-      "demo.clock": { at: "here",
-        right: "own", waits: true, args: "<by> --jump:flag", eg: ["swarm demo clock +26h"],
-        say: "advances the demo's clock", about: { jump: "change only wall time" },
-        async run(hub, { by, jump }, caller) {
-          const zh = caller.lang === "zh";
-          if (!atTerminal(caller)) fail("right", zh ? "请在本机演示终端里操作。" : "Use the local demo terminal.");
-          const neg = by.startsWith("-");
-          const ms = duration(by.replace(/^[+-]/, ""));
-          if (!(ms > 0 && ms <= 365 * 86400000)) fail("usage", zh ? "请用 swarm demo clock +26h 指定不超过一年的时长。" :
-            "Use swarm demo clock +26h with a span of up to one year.");
-          const time = hub.clock.advance(neg ? -ms : ms, jump || neg);
-          return caller.json ? time : zh ? "演示时钟现在是 " + clock(time.wall) + "。" : "The demo clock now reads " + clock(time.wall) + ".";
+    "demo.clock": { at: "here",
+      right: "own", waits: true, args: "<by> --jump:flag", eg: ["swarm demo clock +26h", "swarm demo clock +7d --jump"],
+      say: "advance or rewind a demo board's clock without tripping live idle alarms (SWARM_DEMO=1)",
+      about: {
+        by: "Span to advance or rewind, such as +26h, +7d, or -1h (up to 1 year)",
+        jump: "Move only wall time without advancing elapsed timers and record a clock jump"
+      },
+      async run(hub, { by, jump }, caller) {
+        const zh = caller.lang === "zh";
+        if (process.env.SWARM_DEMO !== "1" && !hub.live.play) {
+          fail("state", zh ? "演示时钟仅可在演示看板（SWARM_DEMO=1）中使用。" : "The demo clock is only available on a demo board (SWARM_DEMO=1).");
         }
+        if (!atTerminal(caller)) fail("right", zh ? "请在本机演示终端里操作。" : "Use the local demo terminal.");
+        const neg = by.startsWith("-");
+        const ms = duration(by.replace(/^[+-]/, ""));
+        if (!(ms > 0 && ms <= 365 * 86400000)) fail("usage", zh ? "请用 swarm demo clock +26h 指定不超过一年的时长。" :
+          "Use swarm demo clock +26h with a span of up to one year.");
+        const delta = neg ? -ms : ms;
+        if (delta > 0 && hub.tables.housekeeping && hub.store.value("SELECT 1 FROM sqlite_schema WHERE name='expect_deadline'")) {
+          const targetWall = hub.now() + delta;
+          const row = hub.tables.housekeeping.get("backup");
+          if (row && !row.trouble && (row.last_err == null || row.last_err < row.next_due) && row.next_due <= targetWall) {
+            hub.store.run(
+              "UPDATE expect_deadline SET due = max(due, ?) WHERE id = ? AND enabled = 1 AND trouble IS NULL AND due <= ?",
+              targetWall + 60_000, `backup@${machineName(hub)}:nightly-backup`, targetWall
+            );
+          }
+        }
+        const time = hub.clock.advance(delta, jump || neg, { quiet: !jump && !neg });
+        return caller.json ? time : zh ? "演示时钟现在是 " + clock(time.wall) + "。" : "The demo clock now reads " + clock(time.wall) + ".";
       }
     },
     "server.backup": { at: "here",

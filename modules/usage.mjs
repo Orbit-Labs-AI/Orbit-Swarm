@@ -131,7 +131,10 @@ function filters({ zone, model, session, role, task, machine, period, from, to, 
 
 const COLUMNS = 60, MANY = 8;
 export function usage(hub, { by = "zone", hours, last, limit = last ?? 200, ...asked }, { owner }) {
-  if (hours) asked.from = hub.now() - hours * HOUR;
+  if (hours) {
+    asked.from = hub.now() - hours * HOUR;
+    asked.to ??= (utcHour(hub.now()) + 1) * HOUR;
+  }
   oneOf(by, Object.keys(BY), "a split");
   if (by === "account" && !owner) throw Object.assign(Error("only the owner sees the accounts"), { code: "right" });
   if (asked.period) rangeOf(hub, asked);
@@ -177,20 +180,22 @@ const usageScope = {
 };
 const work = { sees: "zone IN (SELECT zone FROM reach WHERE level>=3)", hides: { account: "person IN (SELECT name FROM me)" } };
 
+const formatCost = n => n > 0 && n < 0.01 ? "$" + n.toFixed(6).replace(/0+$/, "").replace(/\.$/, "") : money(n);
+
 export function usageWords({ total, rows }, lang) {
   const zh = lang === "zh";
   function line(name, row) {
     if (zh) {
       const price = !("cost" in row) ? "" : row.cost == null ? (row.unpriced ? "价格未知，" : "")
         : row.unpriced && row.unpriced === row.turns ? "价格未知，"
-        : money(row.cost) + (row.unpriced ? "（另有 " + row.unpriced + " 次未计价）" : "") + "，";
+        : formatCost(row.cost) + (row.unpriced ? "（另有 " + row.unpriced + " 次未计价）" : "") + "，";
       return `${name}：${price}输出 ${amount(row.output ?? 0)}，输入 ${amount(row.input ?? 0)}，` +
         `缓存读取 ${amount(row.read ?? 0)}，缓存写入 ${amount(row.write ?? 0)}，` +
         `${row.turns ?? 0} 轮，${row.sessions ?? 0} 个会话`;
     }
     const price = !("cost" in row) ? "" : row.cost == null ? (row.unpriced ? "price unknown, " : "")
       : row.unpriced && row.unpriced === row.turns ? "price unknown, "
-      : money(row.cost) + (row.unpriced ? " and " + some(row.unpriced, "answer") + " without a price" : "") + ", ";
+      : formatCost(row.cost) + (row.unpriced ? " and " + some(row.unpriced, "answer") + " without a price" : "") + ", ";
     return `${name}: ${price}${amount(row.output ?? 0)} out, ${amount(row.input ?? 0)} in, ` +
       `${amount(row.read ?? 0)} from cache, ${amount(row.write ?? 0)} written, ` +
       `${some(row.turns ?? 0, "turn")}, ${some(row.sessions, "session")}`;

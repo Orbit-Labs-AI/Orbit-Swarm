@@ -1,6 +1,7 @@
 import { hash, randomUUID } from "node:crypto";
 import { localAsk, permissionSource, raisePermission } from "./session/ask.mjs";
-import { local, may, need } from "../core/rights.mjs";
+import { access, local, may, need } from "../core/rights.mjs";
+import { sayReason } from "./dispatch/who.mjs";
 import { fail, page as paginate, rowLimit } from "../core/answer.mjs";
 import { sessionStore, STATES } from "./session/store.mjs";
 import { visit, register, back } from "./session/visit.mjs";
@@ -228,13 +229,34 @@ export function open(hub, options, by = "hub", caller) {
       const why = hub.modules.resource.agentBudget(hub, s, options);
       if (why) fail("much", "{why}", { why });
     }
+    const byHand = Boolean(caller && access(hub, caller).human);
+    let lease = options.lease, epoch = options.epoch;
+    if (caller && !machine && !lease && !options.trial && !options.transfer && !(s.harness === "play" && hub.live.play)) {
+      const measured = hub.tables.resource.get(localHost);
+      if (measured) {
+        if (s.account && hub.modules.resource.isOwner(hub, s.person ?? "user", false))
+          hub.modules.resource.provide(hub, { harness: s.harness, account: s.account, model: s.model });
+        const activeTask = Boolean(work && (options.slot || work.state === "ready" || work.state === "doing" && parent && work.owner === parent));
+        const grant = hub.modules.resource.reserve(hub, {
+          ...hub.modules.resource.agentTerms(s, { slot: options.slot }),
+          session: called, task: activeTask ? work.id : undefined, zone, account: s.account, byHand, queue: false
+        });
+        if (grant.held) { lease = grant.id; epoch = grant.epoch; }
+        else if (!["full", "the account is not available", "waiting for budget",
+          ...(!byHand ? ["a person is using the machine"] : [])].includes(grant.no)) {
+          fail(grant.no === "budget exhausted" ? "much" : "state", "{why}", {
+            why: sayReason(grant.no, caller.lang) || grant.no
+          });
+        }
+      }
+    }
     if (leader) inherit(hub, leader, s);
     if (priorRow) inherit(hub, priorRow, s);
     if (base === "coord" && zone) hub.tables.zone.set(zone, { chief: called, acting: null });
     if (options.transfer) return s;
     if (!machine) runtime(hub).open(s, { key: options.key ?? randomUUID(), text: options.trial ? null : firstWords(hub, s),
-      trial: options.trial, native: options.native, spend: options.spend, kit: options.kit, kitApprovals: options.kitApprovals, lease: options.lease,
-      slot: options.slot, epoch: options.epoch, talk: options.talk });
+      trial: options.trial, native: options.native, spend: options.spend, kit: options.kit, kitApprovals: options.kitApprovals, lease,
+      slot: options.slot, epoch, talk: options.talk, proof: options.proof, ...(byHand && { byHand: true }) });
     hub.emit("session.opened", { ref: "session/" + called, zone, by, data: {
       who: called, role, model: offer.model, task: work?.id, harness: offer.harness, origin: "hub", title: s.title } });
     if (!options.trial) {
@@ -286,6 +308,19 @@ export function quiesce(hub, name) {
   if (s?.origin === "hub" && !s.ended) endShift(hub, s, "cross-home handover");
 }
 
+function syncZoneKits(hub, zone, paths, ref) {
+  const isKit = p => typeof p === "string" && /(^|:)\/kit\//i.test(p);
+  if (!paths.some(isKit)) {
+    const id = ref?.startsWith("artifact/") ? Number(ref.slice(9)) : NaN;
+    const fold = Number.isInteger(id) ? hub.tables.artifact.get(id)?.fold : null;
+    if (!fold?.startsWith("/kit/")) return;
+  }
+  const here = hub.ledger?.id ?? "here";
+  for (const s of hub.tables.session.all("WHERE origin='hub' AND machine=? AND ended IS NULL AND after IS NULL AND kit IS NOT NULL", here)) {
+    if (zone == null || s.zone === zone || s.zone?.startsWith(zone + ".")) syncKit(hub, s.name);
+  }
+}
+
 function syncKit(hub, name) {
   const s = hub.tables.session.get(name);
   if (!s || s.ended || s.origin !== "hub" || s.machine !== (hub.ledger?.id ?? "here") || !s.kit) return;
@@ -328,7 +363,7 @@ function restoreCeilingTasks(hub, name) {
   }
 }
 
-export function go(hub, name, text, more) {
+export function go(hub, name, text, more, caller) {
   let revoked = false;
   const result = hub.tx(() => {
     const s = sessionOf(hub, name);
@@ -370,7 +405,8 @@ export function go(hub, name, text, more) {
     const clearWake = s.noted?.pendingWake ? { noted: { ...s.noted, pendingWake: null } } : {};
     const current = change(hub, name, { state: "starting", held: null, why: null, moved: hub.now(), ceiling: s.ceiling, ...clearWake });
     if (wasCeiling || more != null) restoreCeilingTasks(hub, name);
-    return shifts.open(current, { ...continuation(hub, current, old), key: randomUUID(), text: text ?? "Continue from where you stopped." });
+    const byHand = Boolean(caller && access(hub, caller).human);
+    return shifts.open(current, { ...continuation(hub, current, old), key: randomUUID(), text: text ?? "Continue from where you stopped.", ...(byHand && { byHand: true }) });
   });
   if (revoked) fail("right", "Review the kit on this device before starting the agent.");
   return result;
@@ -687,6 +723,7 @@ export function close(hub, name, why, by = "hub", { failure } = {}) {
           hub.after(() => hub.modules.resource.release(hub, l.id, { clean: true, why: why ?? "closed" }).catch(() => {}));
       }
     }
+    hub.after(() => hub.modules.env?.dropSession?.(hub, name).catch(() => {}));
     if (successor) handoff(hub, name);
     else finish(hub, name);
     hub.emit("session.gone", { ref: "session/" + name, zone: s.zone, data: { who: name } });
@@ -754,7 +791,7 @@ export const session = {
         }
         change(hub, who.name, { note: short(text, 200) });
         const monitor = hub.live.effortTracker;
-        if (monitor?.has(who.name) && monitor.state(who.name).nudgedAt != null)
+        if (monitor?.has(who.name) && monitor.state(who.name).nudge)
           hub.after(() => monitor.recordExplanation(who.name, text, hub.now()));
       }
     }
@@ -826,6 +863,15 @@ export const session = {
     } },
     "post.ended": { at: () => "each", run(hub, { data }) {
       if (data?.who) syncKit(hub, data.who);
+    } },
+    "context.changed": { at: () => "each", run(hub, { zone, ref, data }) {
+      syncZoneKits(hub, zone, [data?.path], ref);
+    } },
+    "context.dropped": { at: () => "each", run(hub, { zone, ref, data }) {
+      syncZoneKits(hub, zone, [data?.path], ref);
+    } },
+    "context.moved": { at: () => "each", run(hub, { zone, ref, data }) {
+      syncZoneKits(hub, zone, [data?.from, data?.to], ref);
     } },
     "kit.allowed": { at: () => "each", run(hub, { by, data }) {
       const here = hub.ledger?.id ?? "here";

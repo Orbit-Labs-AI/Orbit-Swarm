@@ -140,4 +140,7 @@ test("S6-05 a request for a right reads in the language of the page and with the
   speak("zh");
   assert.equal(read(), "ana申请Harbour的“主持”权限 | 获准后，ana可以分派和暂停工作、验收结果。 | 允许 | 不允许");
   assert.equal(headingOf({ id: 6, by: "hub", type: "news", form: "read", title: "Isolated zone core has no active coordinator" }), "隔离分区Harbour当前没有活跃协调员");
+  assert.equal(headingOf({ id: 7, by: "hub", type: "finished", form: "review", title: "Review Add a percent formatter helper." }), "请验收 Add a percent formatter helper.");
+  speak("en");
+  assert.equal(headingOf({ id: 8, by: "hub", type: "finished", form: "review", title: "请验收把地图比例尺放大一倍。" }), "Review 把地图比例尺放大一倍。");
 });

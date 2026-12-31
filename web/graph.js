@@ -185,7 +185,7 @@ function card(one, ties, kept, spot) {
     sign(one.state), title,
     one.far ? h("small", signed("bar/progress"), progress(one.far.done, one.far.busy, one.far.all, 72), h("span", null, t("{done} of {all}", { done: count(one.far.done), all: count(one.far.all) })))
       : one.stops ? h("small", { class: "why" }, one.stops)
-      : isManned(one) ? h("small", null, family(state.sessions.get(one.owner)?.model), h("span", null, listing([one.started && span(present() - one.started), one.owner]))) : null,
+      : isManned(one) ? h("small", null, family(state.sessions.get(one.owner)?.model), h("span", null, listing([one.owner, one.started && span(present() - one.started)]))) : null,
     before(one, ties));
 }
 

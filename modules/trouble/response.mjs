@@ -1,7 +1,11 @@
 import { clock } from "../../core/text.mjs";
 import { boundary, chiefOf } from "../../core/address.mjs";
+import { mask } from "../../core/scrub.mjs";
+import { offers as harnessOffers } from "../../harness/index.mjs";
+import { isPlay } from "../session/runtime.mjs";
 import { tell } from "../message.mjs";
 import { addTask, move } from "../task.mjs";
+import { codeInfo, isHumanOnly, titleOf } from "./codes.mjs";
 import { admitTraceAttempt, decide, RECURRENCE_REPAIR_AT, utcDay } from "./retry.mjs";
 import { planRelease, active, nameOf, upstream } from "./behind.mjs";
 import { BURST_WINDOW_MS, freshGate, gateClaimProbe, gateDue, gateFail, gateWake } from "./gate.mjs";
@@ -9,6 +13,19 @@ import { ExpectRegistry } from "./expect.mjs";
 import { EffortTracker, diagnostic } from "./effort.mjs";
 import { roomForRepair, shouldEscalateRepair } from "./repair.mjs";
 import { titleZh } from "./views.mjs";
+
+const isZh = hub => Boolean(hub.settings?.has("userLanguage") && hub.setting("userLanguage") === "zh");
+
+function noSignedInAgent(hub, person = "user", zone = null) {
+  if (isPlay(hub)) return false;
+  const hasMachines = hub.tables.resource?.count("kind='machine'") > 0;
+  const hasHarnessRows = hub.tables.harness?.count() > 0;
+  if (!hasMachines && !hasHarnessRows && !hub.setting("dispatch")) return false;
+  const supplies = hub.modules.resource?.usable?.(hub, { person, zone }) ?? [];
+  const machineIds = new Set(supplies.filter(x => x.resource.kind === "machine").map(x => x.resource.node));
+  const opts = { person, zone, ...(machineIds.size ? { machines: machineIds } : {}) };
+  return harnessOffers(hub, opts).length === 0;
+}
 
 const STORM_TROUBLES_PER_10M = 50;
 
@@ -33,14 +50,18 @@ function tellChief(hub, row, next, about = row) {
   notifyChief(hub, about, row.what.replace(/(?<![.!?。！？])$/, ".") + " " + next);
 }
 
+const withheld = task => task?.held || task?.private || task?.spec?.private;
+
 export function watchEffort(hub, session, facts) {
   const s = hub.tables.session.get(session.name);
   if (hub.closing || !s || s.ended || s.held || s.shift !== session.shift) return;
   const tracker = effortOf(hub), now = hub.now();
   const task = s.task && hub.tables.task.get(s.task);
-  if (task?.private || task?.held) return;
-  if (tracker.has(s.name) && tracker.state(s.name).task !== s.task) tracker.clear(s.name);
+  if (withheld(task)) return;
+  const previous = tracker.has(s.name) && tracker.state(s.name);
+  if (previous && previous.task !== s.task) tracker.clear(s.name);
   const state = tracker.state(s.name, now);
+  if (previous && previous !== state) state.lastJudgeAt = previous.lastJudgeAt;
   state.task = s.task;
   const taskId = task && "T" + task.number;
   const ctx = { now, taskFiles: task?.spec?.areas, checkFiles: task?.spec?.checkFiles,
@@ -66,10 +87,13 @@ export function watchEffort(hub, session, facts) {
       const live = hub.tables.session.get(s.name);
       const work = s.task && hub.tables.task.get(s.task);
       return live && !live.ended && !live.held && live.shift === s.shift && live.task === s.task && live.person === s.person &&
-        (!task || work && !work.private && !work.held && work.epoch === task.epoch && work.state === task.state && work.owner === task.owner);
+        (!task || work && !withheld(work) && work.epoch === task.epoch && work.state === task.state && work.owner === task.owner);
     };
     hub.after(async () => {
       if (!current()) return;
+      if (!signal.confirmed && state.lastJudgeAt == null) {
+        state.lastJudgeAt = hub.store.value("SELECT max(at) FROM usage_seen WHERE session=? AND item GLOB 'effort:*'", s.name);
+      }
       const ask = signal.confirmed ? undefined : diagnostic(hub, s, task);
       const decision = await tracker.evaluate(s.name, signal, {
         now, taskId, sheet: task?.why || task?.title || "", hasModel: Boolean(ask), ask, current
@@ -112,12 +136,14 @@ export function step(hub, row, change, say, { by = "hub", source, detail, ...val
 }
 
 export function releaseBehind(hub, rootId) {
+  const zh = isZh(hub);
   const open = hub.tables.trouble.all(`WHERE ${active} AND behind=?`, rootId);
   const released = planRelease(rootId, open, hub.now());
   for (const item of released) {
     const child = hub.tables.trouble.get(item.id);
     if (!child) continue;
-    step(hub, child, { state: "retrying", behind: null, due: item.reassessAt, next: "Upstream recovered; checking this item." },
+    const next = zh ? "上游故障已恢复，正在复查此项。" : "Upstream recovered; checking this item.";
+    step(hub, child, { state: "retrying", behind: null, due: item.reassessAt, next },
       "Upstream trouble recovered; reassessing “{title}”.");
     arm(hub, child);
   }
@@ -125,19 +151,26 @@ export function releaseBehind(hub, rootId) {
 
 export function solved(hub, row, e, { how = "itself", remedy } = {}) {
   if (!row || row.solved != null) return;
+  const zh = isZh(hub);
   hub.at(timer(row));
-  if (row.notice) hub.modules.human.settle(hub, "trouble/" + row.id, "solved");
-  const helper = row.helper && hub.tables.task.get(row.helper);
-  if (helper?.spec?.trouble === row.id && ["waiting", "ready"].includes(helper.state)) {
-    move(hub, helper.id, "dropped", "hub", { text: "The work has recovered without help." });
-  }
   const now = hub.now();
   hub.count("fault.healed." + how);
+  // Mark solved before dropping helper tasks so task.dropped never re-raises a cancelled-repair notice.
   step(hub, row, {
-    state: "solved", solved: now, due: null, how,
-    remedy: remedy ?? row.remedy ?? "Recovered.",
-    next: "Work can continue."
+    state: "solved", solved: now, due: null, notice: null, how,
+    remedy: remedy ?? row.remedy ?? (zh ? "已恢复。" : "Recovered."),
+    next: zh ? "可以继续工作了。" : "Work can continue."
   }, "The hub confirmed recovery from “{title}”; work can continue.", { source: e?.seq });
+  hub.modules.human?.settle?.(hub, "trouble/" + row.id, "solved");
+  hub.modules.human?.settle?.(hub, "trouble:" + row.id, "solved");
+  const helpers = hub.tables.task.all(
+    "WHERE era IS NULL AND state NOT IN ('done','dropped') AND json_extract(spec, '$.trouble') = ?",
+    row.id
+  );
+  for (const helper of helpers) {
+    move(hub, helper.id, "dropped", "hub", { text: zh ? "问题已自行恢复，无需继续修复。" : "The work has recovered without help." });
+    hub.modules.dispatch?.clearExplain?.(hub, helper.id, "trouble solved");
+  }
   releaseBehind(hub, row.id);
 }
 
@@ -147,34 +180,41 @@ function inRepairStorm(hub) {
 }
 
 export function help(hub, row, work, sourceEvent = null) {
+  const zh = isZh(hub);
   hub.at(timer(row));
+  if (row.code === "clock.jump" && row.class === "machine") return;
   const orig = (row.log && hub.events.get(row.log)) || (sourceEvent?.seq === row.log ? sourceEvent : null);
   if (row.session && hub.tables.session.get(row.session)?.role === "lead" &&
       orig && ["session.lost", "session.failed", "session.unreachable"].includes(orig.kind)) {
     return ask(hub, row, "lead");
   }
+  const info = codeInfo(row.class, row.code);
+  if (info?.humanOnly || info?.then === "person") return ask(hub, row, "person");
+  if (info?.then === "none") return;
   if (row.behind != null && inRepairStorm(hub)) {
-    return step(hub, row, { state: "helped", due: null, next: "Too many troubles opened; waiting for root resolution." },
+    const next = zh ? "短时间内故障过多，正在等待根因恢复。" : "Too many troubles opened; waiting for root resolution.";
+    return step(hub, row, { state: "helped", due: null, next },
       "Repair deferred during fault storm for “{title}”.");
   }
   const chief = chiefOf(hub, row.zone);
   const author = work?.owner && hub.tables.session.get(work.owner);
   if (author && !author.ended && !author.after && row.helper !== work.id && ["landing", "verify"].includes(work.state) &&
       ["test", "repository"].includes(row.class) && (work.tries ?? 0) + 1 < hub.setting("tries")) {
-    const next = author.name + " will correct the work and hand it in again.";
+    const next = zh ? author.name + " 会修改后重新提交。" : author.name + " will correct the work and hand it in again.";
     step(hub, row, { state: "helped", helper: work.id, session: author.name, due: null, next },
       "The hub returned “{title}” to {who} for correction.", { who: author.name });
     return;
   }
   const assigned = row.helper && hub.tables.task.get(row.helper);
   if (assigned?.spec?.trouble === row.id && !["done", "dropped"].includes(assigned.state)) {
-    step(hub, row, { state: "helped", due: null, next: "The repair agent will review the recurrence." },
+    const next = zh ? "负责修复的智能体会查看复发情况。" : "The repair agent will review the recurrence.";
+    step(hub, row, { state: "helped", due: null, next },
       "The assigned repair agent will review the recurrence of “{title}”.");
     return;
   }
   const fixes = Math.max(row.fixes, hub.tables.task.count("json_extract(spec, '$.trouble') = ?", row.id));
   if (shouldEscalateRepair({ fixes }, { maxRepairs: hub.setting("automaticRepairs") }).escalate) {
-    const next = "The lead will review the failed repairs before assigning more work.";
+    const next = zh ? "多次修复未成功，主管会先复查再安排。" : "The lead will review the failed repairs before assigning more work.";
     step(hub, row, { state: "helped", helper: null, due: null, next },
       "The automatic repairs for “{title}” did not hold; the lead must review the evidence.");
     tellChief(hub, row, "The automatic repairs did not hold. Review what failed before assigning another repair.");
@@ -182,25 +222,33 @@ export function help(hub, row, work, sourceEvent = null) {
   }
   const targetZone = row.zone ?? (hub.tables.zone.get("swarm") ? "swarm" : null);
   if ((hub.live.helm || targetZone?.includes(".")) && (!targetZone || !hub.tables.zone.get(targetZone))) {
-    const next = "The owner will review the fault on this board.";
+    const next = zh ? "请看板所有者复核此故障。" : "The owner will review the fault on this board.";
     step(hub, row, { state: "helped", helper: null, due: null, next },
       "The hub asked the owner to review “{title}”.");
     return;
   }
+  if (noSignedInAgent(hub, work?.person ?? row.person ?? "user", targetZone)) {
+    return ask(hub, row, "noAgent");
+  }
   if (!roomForRepair(hub, targetZone)) {
-    const next = "A repair will start when another repair finishes.";
-    step(hub, row, { state: "open", helper: null, due: null, next }, next);
+    const next = zh ? "当前修复位已满，待其他修复完成后开始。" : "A repair will start when another repair finishes.";
+    step(hub, row, { state: "open", helper: null, due: null, next }, "A repair will start when another repair finishes.");
     return;
   }
+  const stepName = orig?.kind === "hub.fault" && typeof orig.data?.step === "string" ? mask(orig.data.step) : null;
+  const zhTitle = titleZh(row, work?.zh ?? work?.spec?.zh ?? work?.title ?? stepName ?? row.session);
+  const doneLine = zh ? "说明故障原因和修复方法，并复现检查以证明已恢复。" : "Report the cause and remedy, then reproduce the check that proves recovery.";
   const helper = addTask(hub, {
     person: work?.person ?? "user",
-    zh: titleZh(row, work?.zh ?? work?.spec?.zh ?? work?.title ?? row.session),
-    zone: targetZone, kind: "fix", priority: 0, title: "Resolve: " + row.title, why: row.what,
-    spec: { trouble: row.id, done: ["Report the cause and remedy, then reproduce the check that proves recovery."] }
+    zh: zhTitle,
+    zone: targetZone, kind: "fix", priority: 0,
+    title: zh ? "修复：" + zhTitle : "Resolve: " + row.title,
+    why: row.what,
+    spec: { trouble: row.id, done: [doneLine] }
   }, "hub");
-  const next = "A repair agent will investigate and verify the remedy.";
+  const next = zh ? "将指派智能体排查并验证修复结果。" : "A repair agent will investigate and verify the remedy.";
   step(hub, row, { state: "helped", helper: helper.id, due: null, next }, "The hub assigned an urgent repair for “{title}”.");
-  if (chief) tellChief(hub, row, next, { zone: targetZone, task: helper.id });
+  if (chief) tellChief(hub, row, "A repair agent will investigate and verify the remedy.", { zone: targetZone, task: helper.id });
 }
 
 export const delays = {
@@ -237,20 +285,66 @@ export function humanAction(e) {
   if (/requires your permission|approval required|需要授权/i.test(message)) return "permission";
 }
 
+function personNotice(hub, row, action, zh) {
+  const work = row.task && hub.tables.task.get(row.task);
+  const orig = row.log && hub.events.get(row.log);
+  const stepName = orig?.kind === "hub.fault" && typeof orig.data?.step === "string" ? mask(orig.data.step) : null;
+  const subject = (zh ? work?.zh ?? work?.spec?.zh : null) ?? work?.title ?? stepName ?? row.session;
+  const fallback = zh ? titleZh(row, subject) : titleOf(row.class, row.code === "unknown" ? null : row.code, "en");
+  const label = row.code === "manual" ? row.title
+    : (zh && !/\p{Script=Han}/u.test(row.title ?? "") ? fallback : (row.title || fallback));
+  const raw = row.what && row.what !== row.title && row.what !== label ? row.what.replace(/[.。]+$/, "") : "";
+  if (action === "noAgent") {
+    const why = zh
+      ? (raw ? `${label}（${raw}），当前未登录智能体程序无法自动修复，请自行排查或运行 swarm connect 登录智能体。` : `${label}，当前未登录智能体程序无法自动修复，请自行排查或运行 swarm connect 登录智能体。`)
+      : (raw ? `${label} (${raw}); no agent program is signed in to repair it automatically, so check it yourself or run swarm connect.` : `${label}; no agent program is signed in to repair it automatically, so check it yourself or run swarm connect.`);
+    const stepText = zh ? "处理完成后点击完成，或运行 swarm connect 接入智能体后重试。" : "Confirm Done once resolved, or run swarm connect to sign in an agent program.";
+    const nextStep = zh ? "未登录智能体程序，等待人工处理。" : "No agent program is signed in; waiting for a person.";
+    return { title: label, why, step: stepText, nextStep };
+  }
+  if (row.code === "front.cert") {
+    const why = zh
+      ? (raw ? `对外 TLS 证书需要处理（${raw}），请检查并更新证书。` : "对外 TLS 证书异常或即将到期，请检查并更新证书。")
+      : (raw ? `The public TLS certificate needs attention (${raw}); inspect and renew the certificate.` : "The public TLS certificate needs attention; inspect and renew the certificate.");
+    const stepText = zh ? "更新证书后点击完成，或等待下次外部检测自动恢复。" : "Confirm Done after renewing the certificate, or wait for the next check to recover.";
+    const nextStep = zh ? "等待人工检查证书。" : "Waiting for a person to check the certificate.";
+    return { title: label, why, step: stepText, nextStep };
+  }
+  if (row.code?.startsWith("front.")) {
+    const why = zh
+      ? (raw ? `公网地址连续外部检测失败（${raw}），请检查服务器地址、反向代理或隧道连接。` : "公网地址连续外部检测失败，请检查服务器地址、反向代理或隧道连接。")
+      : (raw ? `Repeated external checks of the public address failed (${raw}); check the server address, reverse proxy, or tunnel.` : "Repeated external checks of the public address failed; check the server address, reverse proxy, or tunnel.");
+    const stepText = zh ? "恢复后故障与通知会自动关闭，也可点击完成立即重试。" : "The trouble and notice close automatically once reachable, or confirm Done to recheck.";
+    const nextStep = zh ? "等待公网地址恢复或人工排查。" : "Waiting for the public address to recover or a person to check it.";
+    return { title: label, why, step: stepText, nextStep };
+  }
+  const why = zh
+    ? (raw ? `${label}（${raw}），请人工排查处理。` : `${label}，请人工排查处理。`)
+    : (raw ? `${label} (${raw}); please inspect and resolve this.` : `${label}; please inspect and resolve this.`);
+  const stepText = zh ? "确认后会重试暂停的工作。" : "After your confirmation the paused work will be tried again.";
+  const nextStep = zh ? "等待处理。" : "Waiting for a person.";
+  return { title: label, why, step: stepText, nextStep };
+}
+
 export function ask(hub, row, action) {
-  const zh = hub.setting("userLanguage") === "zh", i = zh ? 2 : 0;
-  const words = action === "person"
-    ? [row.title, row.what || row.title, row.title, row.what || row.title]
-    : (requests[action] ?? requests.permission);
-  const next = action === "lead"
-    ? (zh ? "接任后，未读消息会自动转交。" : "Unread messages will pass to the new lead.")
-    : zh ? "确认后会重试暂停的工作。" : "After your confirmation the paused work will be tried again.";
+  const zh = isZh(hub), i = zh ? 2 : 0;
+  let title, why, stepText, nextStep;
+  if (action === "person" || action === "noAgent") {
+    ({ title, why, step: stepText, nextStep } = personNotice(hub, row, action, zh));
+  } else {
+    const words = requests[action] ?? requests.permission;
+    title = words[i];
+    why = words[i + 1];
+    stepText = action === "lead"
+      ? (zh ? "接任后，未读消息会自动转交。" : "Unread messages will pass to the new lead.")
+      : (zh ? "确认后会重试暂停的工作。" : "After your confirmation the paused work will be tried again.");
+    nextStep = words[i] + (zh ? "。" : ".");
+  }
   hub.count("fault.asked");
   const notice = hub.modules.human.raise(hub, {
     type: "repair", source: "trouble/" + row.id, data: { id: String(row.id) }, zone: row.zone,
-    title: words[i], why: words[i + 1], urgent: action === "lead", steps: [next]
+    title, why, urgent: action === "lead", steps: [stepText]
   });
-  const nextStep = action === "person" ? (zh ? "等待处理。" : "Waiting for a person.") : words[0] + ".";
   step(hub, row, { state: "human", helper: null, due: null, notice: "N" + notice.id, next: nextStep },
     "The hub asked the owner to act on “{title}”; work is paused.");
 }
@@ -274,8 +368,9 @@ export function arm(hub, row) {
 }
 
 export function schedule(hub, row, due) {
-  const at = clock(due, hub.now());
-  step(hub, row, { state: "retrying", due, attempt: (row.attempt ?? 0) + 1, next: "The hub will try again at " + at + "." },
+  const zh = isZh(hub), at = clock(due, hub.now());
+  const next = zh ? `将于 ${at} 重试。` : "The hub will try again at " + at + ".";
+  step(hub, row, { state: "retrying", due, attempt: (row.attempt ?? 0) + 1, next },
     "The hub will try “{title}” again at {at}.", { at });
   arm(hub, row);
 }
@@ -283,22 +378,23 @@ export function schedule(hub, row, due) {
 export const watchForRelapse = (row, e) => e?.kind === "hub.fault" || row.class === "machine" || row.state === "watched";
 
 export function escalate(hub, row) {
+  const zh = isZh(hub);
   hub.at(timer(row));
-  const next = "The coordinator or lead will review why the repair did not restore progress.";
+  const next = zh ? "协调员或主管会查明修复为何没有奏效。" : "The coordinator or lead will review why the repair did not restore progress.";
   step(hub, row, { next, due: null, helper: null }, "The repair for “{title}” has not restored progress; the hub notified the coordinator.");
   tellChief(hub, row, "No progress followed the repair. Check the blocked work before retrying.");
 }
 
-function deferRetry(hub, row, next) {
+function deferRetry(hub, row, next, chiefNote = next) {
   hub.at(timer(row));
   step(hub, row, { state: "helped", due: null, next }, next);
-  notifyChief(hub, row, row.title + ". " + next);
+  notifyChief(hub, row, row.title + (isZh(hub) && chiefNote === next ? "。" : ". ") + chiefNote);
 }
 
 function escalateRetry(hub, row, work, ev, then = "coordinator") {
   if (then === "repair") return help(hub, row, work, ev);
   if (then === "person") return ask(hub, row, "person");
-  const zh = hub.setting("userLanguage") === "zh";
+  const zh = isZh(hub);
   if (then === "none") {
     hub.at(timer(row));
     const next = zh ? "自动重试已结束，等待恢复。" : "Automatic retries ended; waiting for recovery.";
@@ -310,7 +406,9 @@ function escalateRetry(hub, row, work, ev, then = "coordinator") {
 
 function unresolved(hub, row, fault) {
   if (!fault || decide(fault, { row, now: hub.now() }).action !== "unsure") return false;
-  deferRetry(hub, row, "The coordinator must check the original job before retrying; its result is unknown.");
+  const zh = isZh(hub);
+  const en = "The coordinator must check the original job before retrying; its result is unknown.";
+  deferRetry(hub, row, zh ? "原操作结果未知，重试前请协调员先核查。" : en, en);
   return true;
 }
 
@@ -320,7 +418,9 @@ function admit(hub, row) {
   const count = hub.store.value("SELECT used FROM trace_budget WHERE trace=? AND day=?", row.trace, day);
   const attempt = admitTraceAttempt(count);
   if (!attempt.allowed) {
-    deferRetry(hub, row, "The trace exhausted its daily retry budget. The coordinator must review the next attempt.");
+    const zh = isZh(hub);
+    const en = "The trace exhausted its daily retry budget. The coordinator must review the next attempt.";
+    deferRetry(hub, row, zh ? "该线索已用完今日重试额度，请协调员复查后再试。" : en, en);
     return false;
   }
   hub.store.run("INSERT OR REPLACE INTO trace_budget(trace,day,used) VALUES(?,?,?)", row.trace, day, attempt.used);
@@ -422,7 +522,7 @@ export function respond(hub, row, work, e) {
           `“{title}” stands behind trouble #${rootId}.`, { behind: rootId });
       }
 
-      if (isGatedTarget(row.thing) && ["provider", "network", "allowance"].includes(row.class)) {
+      if (isGatedTarget(row.thing) && ["provider", "network", "allowance"].includes(row.class) && ev?.kind !== "limit.low") {
         const status = ev?.data?.status ?? (row.code === "signed.out" ? 401 : row.code === "credit.empty" ? 402 : null);
         const refused = Boolean(ev?.data?.refused || until != null || status === 429 || status === 503 || status === 529);
         const burstEvents = recordBurst(hub, row.thing, row.session ?? ev?.data?.who ?? row.zone ?? "agent", now);
@@ -461,6 +561,7 @@ export function respond(hub, row, work, e) {
       }
       const action = humanAction(ev);
       if (action) return ask(hub, row, action);
+      if (isHumanOnly(row)) return ask(hub, row, "person");
       if (ev?.kind?.startsWith("limit.") && until != null) return schedule(hub, row, until + 5000);
 
       if (ev?.data?.retry) {
@@ -482,6 +583,7 @@ export function respond(hub, row, work, e) {
       }
       const delay = delays[ev?.kind]?.[row.tries];
       if (delay == null || !row.session || ["refusal", "machine"].includes(row.class)) {
+        if (codeInfo(row.class, row.code)?.then === "person") return ask(hub, row, "person");
         return help(hub, row, work, ev);
       }
       if (unresolved(hub, row, ev)) return;

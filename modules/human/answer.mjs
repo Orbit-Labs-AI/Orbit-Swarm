@@ -57,12 +57,23 @@ function stripTransient(a) {
   return stored;
 }
 
-function authorize(hub, n, type, caller, instead, queued = false) {
+function intendedChoice(n, type, given) {
+  if (!given) return null;
+  if (given.choice != null) return given.choice;
+  const options = n.body?.options?.length ? n.body.options : (type.rules?.choices ?? []).map(key => ({ key }));
+  return parseAnswerInput(given.answer, options).choice ?? null;
+}
+
+function authorize(hub, n, type, caller, instead, queued = false, given = null) {
   const touch = type.take("proof") === "touch";
   if (!touch && n.state === "below" && caller.name === n.lies && !instead) return;
   assertHumanProof(caller);
   if (touch && caller.proof !== "device") throw fail("person", `Confirm with your passkey on the signed-in page: swarm open N${n.id}`);
-  if (type.take("proof") === "device" && caller.proof !== "device") {
+  const rootId = type.rootType ?? type.id;
+  const choice = instead ? intendedChoice(n, type, given) : null;
+  const revoking = Boolean(instead && n.state === "settled" && caller.proof === "terminal" &&
+    ((rootId === "held" && choice === "drop") || (rootId === "permission" && choice === "no")));
+  if (type.take("proof") === "device" && caller.proof !== "device" && !revoking) {
     throw fail("right", `This one is answered in the browser, where you are signed in: swarm open N${n.id}`);
   }
   const actor = caller.person ?? caller.name;
@@ -88,7 +99,6 @@ function authorize(hub, n, type, caller, instead, queued = false) {
   if (!hasRight) {
     throw fail("right", `${actor} can't settle this: it needs ${req.right} on ${req.zone ?? "swarm"}`);
   }
-  const rootId = type.rootType ?? type.id;
   const trustChecked = checked || Boolean(caller.trust);
   if (trustChecked && rootId === "load" && (caller.trust !== "own" || caller.viaHub || !n.to.includes(actor))) {
     throw fail("right", "Review the current part locally with swarm kit allow.");
@@ -165,7 +175,7 @@ export function settleNotice(hub, ref, given, caller) {
   return hub.tx(() => {
     const n = currentNotice(hub, ref, caller), type = getNoticeType(hub, n.type, n.v);
     if (type.aside) throw fail("state", type.aside);
-    authorize(hub, n, type, caller, given.instead);
+    authorize(hub, n, type, caller, given.instead, false, given);
     const actor = n.state === "below" ? caller.name : caller.person ?? caller.name;
     const rev = given.rev ?? hub.store.value("SELECT rev FROM notice_seen WHERE notice=? AND person=? AND end=?",
       n.id, actor, caller.end ?? "terminal");
@@ -284,7 +294,15 @@ export function commitNotice(hub, n, a, caller) {
     hub.emit("notice.corrected", { ref: "notice/" + n.id, zone: n.zone, by: stored.by,
       data: { how: stored.how, choice: stored.choice, by: stored.by, did: correction } });
     hub.count("human.corrected");
-    return { id: n.id, state: "settled", corrected: true, did: correction, answers };
+    let statusLine = null;
+    if (correction?.withdrawn) {
+      const w = correction.withdrawn;
+      const zh = hub.setting("userLanguage") === "zh";
+      const item = w.thing ? `${w.case} (${w.thing})` : w.case;
+      const readers = w.readers?.length ? w.readers.join(", ") : (zh ? "无人读取" : "none");
+      statusLine = zh ? `已撤回 ${item}；已读：${readers}` : `Withdrew ${item}; readers: ${readers}`;
+    }
+    return { id: n.id, state: "settled", corrected: true, did: correction, answers, ...(statusLine && { statusLine }) };
   }
   if (!isStillCurrent(hub, n, type)) return expireOne(hub, n, "source is no longer current");
   const voices = type.take("voices") ?? 1;

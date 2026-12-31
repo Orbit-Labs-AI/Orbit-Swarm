@@ -22,6 +22,8 @@ import { priceOf } from "../price.mjs";
 import { familyOf, MODELS } from "./models.mjs";
 import { CLASSES, mapAdapterFault } from "../trouble/codes.mjs";
 import { saveSession } from "../task/save.mjs";
+import { stateDirOf } from "../../core/move.mjs";
+import { sweepShiftFolders } from "../../host/shift-folder.mjs";
 
 const localMachine = hub => hub.ledger?.id ?? "here";
 const ref = s => ({ session: s.name, n: s.shift });
@@ -70,13 +72,15 @@ export async function doorFor(hub, name, bindingKey) {
 }
 
 async function releasePlace(hub, s, row) {
-  const close = hub.live.agentDoors?.get(s.name);
+  const name = s?.name ?? row?.session;
+  if (!name) return;
+  const close = hub.live.agentDoors?.get(name);
   if (close) {
     await close();
-    hub.live.agentDoors.delete(s.name);
+    hub.live.agentDoors.delete(name);
   }
-  await hub.live.serverHost?.stopShift(s.name, row.n);
-  await hub.modules.env.drop(hub, { session: s, shift: row, lease: row.lease });
+  if (row && Number.isSafeInteger(row.n)) await hub.live.serverHost?.stopShift(name, row.n);
+  if (row) await hub.modules.env.drop(hub, { session: s ?? { name }, shift: row, lease: row.lease });
 }
 
 async function modelEnvironment(session, program, kit) {
@@ -105,31 +109,65 @@ function resolveProgram(name) {
   return null;
 }
 
-function installation(a, configured, personal) {
+const CLAUDE_WRITABLE_LINKS = new Set([
+  "projects", "file-history", "session-env", "shell-snapshots",
+  "tasks", "todos", "backups", "cache", "state", "debug", "telemetry", "paste-cache"
+]);
+
+function installation(a, configured, personal, configDir = null) {
   const id = typeof a === "string" ? a : a.id;
   const read = [], write = [], env = {}, options = {};
   let program = configured;
   if (personal) {
     const home = fs.realpathSync(HOME);
-    const grant = (name, to = write) => {
+    const grantSymlinks = (folder, writableLinks = null) => {
+      if (!fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) return;
+      // Harness config dirs often symlink shared subtrees (e.g. projects, extensions, settings.json) inside HOME.
+      for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+        if (!entry.isSymbolicLink()) continue;
+        let target;
+        try { target = fs.realpathSync(path.join(folder, entry.name)); } catch { continue; }
+        if (target === home || !target.startsWith(home + path.sep)) continue;
+        (writableLinks?.has(entry.name) ? write : read).push(target);
+      }
+    };
+    const grant = (name, to = write, writableLinks = null) => {
       const file = path.join(home, name);
       if (!fs.existsSync(file)) return;
       if (fs.realpathSync(file) !== file) throw Error("a linked harness home needs a dedicated installation");
       to.push(file);
+      if (to === write) grantSymlinks(file, writableLinks);
       return file;
     };
+    const grantDir = (rawDir, writableLinks = null) => {
+      if (!rawDir || !fs.existsSync(rawDir)) throw Error("harness configuration folder does not exist");
+      const folder = fs.realpathSync(rawDir);
+      if (!fs.statSync(folder).isDirectory()) throw Error("harness configuration folder must be a directory");
+      write.push(folder);
+      grantSymlinks(folder, writableLinks);
+      return folder;
+    };
     if (id === "pi") {
-      options.piHome = grant(".pi/agent");
+      const custom = configDir || process.env.PI_CODING_AGENT_DIR;
+      options.piHome = custom ? grantDir(custom) : grant(".pi/agent");
       const bin = options.piHome && path.join(options.piHome, "bin", "pi");
       if (!program && bin && fs.existsSync(bin)) program = bin;
     } else if (id === "codex") {
-      const folder = grant(".codex");
+      const custom = configDir || process.env.CODEX_HOME;
+      const folder = custom ? grantDir(custom) : grant(".codex");
       if (folder) env.CODEX_HOME = folder;
     } else if (id === "claude") {
-      grant(".claude");
-      grant(".claude.json");
+      const custom = configDir || process.env.CLAUDE_CONFIG_DIR;
+      if (custom) {
+        env.CLAUDE_CONFIG_DIR = grantDir(custom, CLAUDE_WRITABLE_LINKS);
+      } else {
+        grant(".claude");
+        grant(".claude.json");
+      }
       grant(".local/share/claude", read);
       env.HOME = home;
+      if (process.env.USER) env.USER = process.env.USER;
+      if (process.platform === "darwin") options.keychain = true;
     } else if (id === "agy") {
       const bin = path.join(home, ".local", "bin", "agy");
       if (!program && fs.existsSync(bin)) program = bin;
@@ -197,7 +235,14 @@ async function prepare(hub, s, row, signal) {
   fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
   if (!fs.lstatSync(folder).isDirectory()) throw Error("invalid session folder");
   const isolatedTrial = test && (row.request.trial || hub.live.play && !row.lease);
-  const place = s.cwd || !s.task || isolatedTrial ? {} : await hub.modules.repo.place(hub, s);
+  const proofSubject = !s.cwd && !s.task && !isolatedTrial && row.request?.proof
+    ? hub.tables.proof?.get(row.request.proof)?.subject
+    : null;
+  const place = s.cwd || isolatedTrial ? {}
+    : s.task ? await hub.modules.repo.place(hub, s)
+    : proofSubject?.kind === "tree" && proofSubject.commit && proofSubject.repo
+      ? await hub.modules.repo.place(hub, { ...s, role: "verify", repo: proofSubject.repo, commit: proofSubject.commit, epoch: row.epoch })
+      : {};
   signal?.throwIfAborted();
   const cwd = row.cwd ?? s.cwd ?? place.cwd ?? path.join(TMP, s.name);
   fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
@@ -240,6 +285,9 @@ async function prepare(hub, s, row, signal) {
   const file = path.join(folder, "brief.md");
   fs.writeFileSync(file, brief, { flag: fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | fs.constants.O_NOFOLLOW, mode: 0o600 });
   hub.tables.session.set(s.name, { dir: folder, cwd: here, branch: placed.branch });
+  if (s.task && place.branch && s.role !== "verify") {
+    hub.modules.task?.setBranch?.(hub, s.task, place.branch);
+  }
   const env = { PATH: process.env.PATH, SWARM_ROOT: ROOT };
   if (isolatedTrial) return { cwd: here, folder, kit, env, lease: "play/" + s.name + "/" + row.n };
   if (!test && s.account && owner) {
@@ -252,16 +300,25 @@ async function prepare(hub, s, row, signal) {
     || taskRow?.state === "verify" && taskRow.verifier === s.name));
   const lease = row.lease ?? reserved?.id ?? (await hub.modules.resource.claim(hub, {
     ...hub.modules.resource.agentTerms(s, row.request), session: s.name, task: activeForTask ? s.task : undefined, zone: s.zone,
-    account: test ? row.request.account : s.account, queue: row.request.trial ? 15000 : 30000, epoch: row.epoch }, { signal })).lease;
+    account: test ? row.request.account : s.account, byHand: Boolean(row.request?.byHand), queue: row.request.trial ? 15000 : 65000, epoch: row.epoch }, { signal })).lease;
   if (!wake(hub, s.name, lease)) throw Object.assign(Error("the account has no room to resume"), { noEffect: true, code: "WAKE_UNAVAILABLE" });
+  if (!row.lease && lease) {
+    hub.store.run("UPDATE shift SET lease=? WHERE session=? AND n=? AND lease IS NULL", lease, s.name, row.n);
+  }
   try {
     signal?.throwIfAborted();
     if (!allowed(hub, hub.tables.session.get(s.name), { ...row, lease })) throw Error("launch grant changed");
     const door = await shiftDoor(hub, row);
-    const app = installation(a, fallbackProgram ?? installed?.path, limits.home && !test);
+    const app = installation(a, fallbackProgram ?? installed?.path, limits.home && !test, installed?.dir);
     kit.read.push(...app.read);
     const modelEnv = row.request.native ? {} : await modelEnvironment(s, app.program, kit);
-    const plan = await hub.modules.env.make(hub, { session: { ...s, dir: folder }, shift: row, cwd: here, door, lease, kit, write: app.write, keychain: app.options.keychain }, signal);
+    const placeObjects = place.objects ?? (() => {
+      const rec = hub.tables.place?.first("WHERE session=? AND cwd=? AND state IN ('active','idle') ORDER BY created DESC", s.name, here);
+      if (!rec?.store_id || !/^[a-f0-9]{64}$/.test(rec.store_id)) return undefined;
+      const obj = path.join(ROOT, "state", "repos", rec.store_id + ".git", "objects");
+      return fs.existsSync(obj) ? obj : undefined;
+    })();
+    const plan = await hub.modules.env.make(hub, { session: { ...s, dir: folder }, shift: row, cwd: here, door, lease, kit, store: placeObjects, write: app.write, keychain: app.options.keychain }, signal);
     const host = hub.live.serverHost ??= createServerHost(hub);
     await host.startForShift({ session: s.name, shift: row.n, zone: s.zone, person: s.person, cwd: here, servers: kit.bridged });
     return { cwd: plan.cwd, folder, kit, door, lease, limits: { ...limits, ...app.options }, program: app.program,
@@ -709,6 +766,28 @@ export async function restore(hub, { rest = false } = {}) {
   for (const s of hub.tables.session.all("WHERE state='waiting' AND why='allowance' AND ended IS NULL AND after IS NULL AND machine=?", localMachine(hub))) {
     if (s.noted?.until != null) armAllowanceRetry(hub, s.name, s.noted.until);
   }
+  if (!hub.store.readOnly && !hub.live.copied && hub.store.file && hub.store.file !== ":memory:") {
+    const stateDir = stateDirOf(hub), root = path.dirname(stateDir);
+    const baseOpts = { root, stateDir, db: hub.store, shouldStop: () => hub.closing };
+    try {
+      await sweepShiftFolders({
+        ...baseOpts, sharedDirs: [], includeUnspawned: true,
+        activeFolders: hub.modules.env?.active?.(hub), maxRemove: 100, budgetMs: 200
+      });
+    } catch (error) { hub.fault("session.restore.shifts", error); }
+    if (process.platform === "darwin" && !hub.closing) {
+      hub.after(async () => {
+        try {
+          while (!hub.closing) {
+            const next = await sweepShiftFolders({
+              ...baseOpts, activeFolders: hub.modules.env?.active?.(hub), maxRemove: 200
+            });
+            if (!next.more || !next.removed.length) break;
+          }
+        } catch {}
+      });
+    }
+  }
 }
 
 export function deliver(hub, s, text, { ids = [], fullIds = ids, retry = false } = {}) {
@@ -769,7 +848,11 @@ export const jobs = {
         }
         if (trial) trial({ kind: "fault", class: "program", text: error.message });
         const shifts = runtime(hub), row = shifts.get(data);
-        if (!trial && !hub.closing && row && !row.pid && row.ended == null) {
+        const dead = !row?.pid || (() => { try { return !alive(row); } catch { return false; } })();
+        if (row && row.ended == null && dead && hub.closing) {
+          await releasePlace(hub, hub.tables.session.get(row.session), row).catch(() => {});
+        }
+        if (!trial && !hub.closing && row && dead && row.ended == null) {
           if (error.code === "WAKE_UNAVAILABLE") {
             const current = hub.tables.session.get(row.session);
             if (current && !current.ended && !current.held && current.shift === row.n) {
@@ -782,16 +865,18 @@ export const jobs = {
             await shifts.close(data, "the account has no room to resume");
             return false;
           }
-          await shifts.close(data, "launch failed");
+          const why = error.code === "LEASE_UNAVAILABLE" ? (error.message || "launch failed") : "launch failed";
+          await shifts.close(data, why);
           const current = hub.tables.session.get(row.session);
           hub.count("shift.failed", 1, { zone: current?.zone });
           if (error.code !== "LEASE_UNAVAILABLE" && hub.modules.telemetry?.recordError) {
             try { hub.modules.telemetry.recordError(hub, error, { zone: current?.zone }); } catch {}
           }
           if (current && !current.ended && !current.held && current.shift === row.n)
-            hub.modules.session.close(hub, row.session, "launch failed", "hub", {
+            hub.modules.session.close(hub, row.session, why, "hub", {
               failure: { cause: error.code ?? error.error ?? error.message ?? "launch failed", why: error.message ?? "launch failed" }
             });
+          if (error.code === "LEASE_UNAVAILABLE") return false;
           error.noEffect = true;
         }
         throw error;

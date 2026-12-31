@@ -54,6 +54,8 @@ swarm set diskMarks '[20, 10, 2]'
 
 After a power cut, start the original board with `swarm up`. If it cannot work, the command returns an error. Read `swarm server show` and run `swarm doctor`. Free disk space if needed; the next disk check clears the block. Confirm what was saved before retrying. If saved history is behind the last heartbeat, work pauses. Compare the board with other devices and receipts for external actions. Only after resolving any discrepancy or repeated startup failure should you run `swarm server rest --off`. For a damaged database, preserve the folder and restore a verified backup as described in section 4.
 
+Swarm can finish rebuilding an interrupted disk reserve. If the log reports that the reserve path is already in use, stop the board with `swarm down`, preserve `state/spare` outside the board folder and run `swarm up`. Do not delete an unrecognized file.
+
 `swarm doctor` only looks. `swarm doctor --install --fix` repairs what is safe to repair, such as a missing link to the program. On the page the same stands under **Operations**, **Server** — including the **Telemetry** line, where release installations show anonymous daily counts enabled by default (after the first notice and a 24-hour wait), display the exact next report before it leaves, and offer a one-click **Switch off** button (or run `swarm telemetry show` / `swarm telemetry off`, or set `DO_NOT_TRACK=1` or `SWARM_TELEMETRY=0`):
 
 <p align="center">

@@ -22,12 +22,18 @@ learn({
   "the processor is {n}% busy": "处理器已使用{n}%", "only {n}% of the memory is free": "内存只剩{n}%",
   ", and ": "，", "{what} until {time}": "{what}，{time}恢复", "{what}; without that it would begin now": "{what}；没有这个限制，现在就能开始",
   "{machine} is offline": "{machine}已离线", "the machine is offline": "机器已离线", "the day's budget is used up": "当天的预算已用完",
-  "No agent program is signed in. Run swarm connect.": "尚未登录任何代理程序，请先登录。",
+  "No agent program is signed in. Run swarm connect.": "尚未登录任何 Harness。请运行 swarm connect 接入，或运行 swarm demo 体验示例。",
+  "No agent program is signed in for {person}. Ask {other} to run swarm connect.": "尚未为 {person} 登录任何 Harness，请提醒 {other} 运行 swarm connect。",
+  "the day's budget is $0; raise it with swarm set dayBudget '$20'": "每日预算为 $0，请运行 swarm set dayBudget '$20' 提高上限",
+  "the day's budget is 0 tokens; raise it with swarm set dayBudget '5M tokens'": "每日预算为 0 Token，请运行 swarm set dayBudget '5M tokens' 提高上限",
+  "this machine takes no new work": "这台机器暂不承接新工作",
+  "battery is low": "电量较低",
+  "only one core on battery": "电池供电时仅分配 1 核",
   "Earlier usage is unpriced. Set its rate with swarm price set {model}.": "先前的调用缺少价格，请用 swarm price set {model} 补充单价。",
   "Earlier usage is unpriced. Set its rate with swarm price set.": "先前的调用缺少价格，请用 swarm price set 补充单价。",
   "no priced offer fits the remaining budget": "剩余额度不足以安排已知价格的模型",
   "An interactive agent needs its submitter’s own device. Use a shared machine for runs and checks.": "交互式代理需要使用提交者自己的设备，借用的机器可用于运行命令和检查。",
-  "Waits for {tasks}": "等待前置任务：{tasks}", "Its module “{name}” is paused": "所属模块“{name}”已暂停", "Its module “{name}” waits for {tasks}": "所属模块“{name}”在等待：{tasks}", "It waits for your answer: “{question}”": "等你答复：“{question}”", "its budget is used up": "预算已用完",
+  "Waits for {tasks}": "等待前置任务：{tasks}", "Its module “{name}” is paused": "所属模块“{name}”已暂停", "Its module “{name}” waits for {tasks}": "所属模块“{name}”在等待：{tasks}", "It waits for your answer: {question}": "等你答复：{question}", "its budget is used up": "预算已用完",
   "Let it go on": "恢复", "Answer it": "去答复", "Raise the budget": "追加预算", "Raising the budget": "正在追加预算", "The budget of “{name}” is raised": "已为“{name}”追加预算", "For example $20, 2M tokens or 6 h": "例如 $20、2M tokens 或 6 h", "Raise the day's budget": "提高每日预算", "Raising the day's budget": "正在提高每日预算", "The day's budget is raised": "已提高每日预算", "For each person and day, for example $40 or 5M tokens": "每人每天的上限，例如 $40 或 5M tokens", "Do without it": "去掉这项限制", "Taking the limit away": "正在去掉限制", "“{name}” has one limit less": "“{name}”少了一项限制",
   "Connect a machine or an account": "接入机器或账户", "Connect another model": "接入其他模型", "Write to {who}": "联系{who}", "See who is at work": "查看正在工作的 Agent", "and {n} more": "另有{n}项",
   "Sign in": "登录", "See the allowances": "查看额度", "See the machines": "查看机器",
@@ -38,7 +44,13 @@ const SENTENCES = [
   "Earlier usage is unpriced. Set its rate with swarm price set.",
   "no priced offer fits the remaining budget",
   "An interactive agent needs its submitter’s own device. Use a shared machine for runs and checks.",
+  "No agent program is signed in for {person}. Ask {other} to run swarm connect.",
   "No agent program is signed in. Run swarm connect.",
+  "the day's budget is $0; raise it with swarm set dayBudget '$20'",
+  "the day's budget is 0 tokens; raise it with swarm set dayBudget '5M tokens'",
+  "this machine takes no new work",
+  "only one core on battery",
+  "battery is low",
   "nobody can do it: {what}",
   "the machine has {n} cores free, {more} are needed",
   "the machine has {n} memory free, {more} are needed",
@@ -99,7 +111,7 @@ const raiseDay = async () => { const { rows } = await ask("settings", { words: "
 const day = (task) => (may("set", "*") ? h("button", { type: "button", class: "button", onclick: () => void raiseDay() }, icon("plus"), h("span", null, t("Raise the day's budget"))) : writeTo("user", task));
 /** The one press for each code of the scheduler. */
 const HELP = {
-  budget: (task) => does("task.raise", ({ budget }) => ({ ...no(task), line: ["budget: " + budget] }), on(task)), day, signin: signIn, harness: signIn, gate: signIn, allowance: allowances, width: allowances, lent: allowances, machine: machines, walls: machines, size: machines, room: machines, away: machines,
+  budget: (task) => does("task.raise", ({ budget }) => ({ ...no(task), line: ["budget: " + budget] }), on(task)), day, price: allowances, signin: signIn, harness: signIn, gate: signIn, allowance: allowances, width: allowances, lent: allowances, machine: machines, walls: machines, size: machines, room: machines, away: machines,
   person: lend, isolation: lend, model: ease("model"), effort: ease("effort"), apart: way("operations?show=connect", "Connect another model"), place: way("team", "See who is at work")
 };
 /** Tasks by their names: as links on a page, within quotation marks where the whole is a link already. */
@@ -111,7 +123,7 @@ const told = (tasks, isLinked) => { const more = tasks.length > 2 && t("and {n} 
 export function waitsOf(task, { isLinked } = {}) {
   if (!["waiting", "ready", "verify", "held"].includes(task.state)) return null;
   const asks = openNotices().find((one) => one.blocks?.tasks?.includes(task.id) || one.data?.task === task.id);
-  if (asks) return { code: "person", says: t("It waits for your answer: “{question}”", { question: translated(asks.title) }), help: way("notices?item=" + asks.id, "Answer it")() };
+  if (asks) return { code: "person", says: t("It waits for your answer: {question}", { question: translated(asks.title) }), help: way("notices?item=" + asks.id, "Answer it")() };
   if (task.state === "waiting") for (let one = task; one; one = state.tasks.get(one.parent)) { // what isn't at hand is over
     const before = (one.needs ?? []).map((id) => state.tasks.get(id)).filter(Boolean), name = titleOf(one);
     if (before.length) return { code: "before", of: before, says: one === task ? t("Waits for {tasks}", { tasks: told(before, isLinked) }) : t("Its module “{name}” waits for {tasks}", { name, tasks: told(before, isLinked) }), help: null };

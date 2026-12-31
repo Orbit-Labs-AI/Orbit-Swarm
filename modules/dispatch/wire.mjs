@@ -128,7 +128,9 @@ export async function receive(hub, op, body, caller) {
   if (!from || typeof caller !== "string" && caller.trust !== "swarm") throw Error("invalid lease authority");
   if (op === "state") {
     if (body.query) {
+      if (hub.closing) fail("away", "the hub is closing");
       if (!hub.tables.resource.get(here(hub))) await hub.modules.resource.report(hub);
+      if (hub.closing) fail("away", "the hub is closing");
       return state(hub, from);
     }
     if (body.ack) {
@@ -189,6 +191,27 @@ export async function publish(hub, target, followUp = false) {
   return answer;
 }
 
+export function purgeCutDevice(hub, node) {
+  if (!node || hub.closing) return;
+  hub.tx(() => {
+    hub.live.remoteHarnesses?.delete(node);
+    const liveLeases = hub.tables.lease.all("WHERE ended IS NULL");
+    let touched = false;
+    for (const r of hub.tables.resource.all("WHERE node=?", node)) {
+      touched = true;
+      if (hub.tables.share) hub.store.run("DELETE FROM share WHERE resource=?", r.id);
+      const busy = liveLeases.some(l => l.node === node || Object.hasOwn(l.takes ?? {}, r.id));
+      if (busy) {
+        if (r.state !== "away") hub.tables.resource.set(r.id, { state: "away" });
+      } else {
+        hub.tables.resource.drop(r.id);
+      }
+      hub.emit("resource.away", { ref: "resource/" + r.id, by: "hub" });
+    }
+    if (touched) hub.touch("machine/" + node);
+  });
+}
+
 function armSilence(hub, node, force = false) {
   const key = "lease.lapse/" + node;
   if (!force && hub.dueAt(key) != null) return;
@@ -209,12 +232,16 @@ function armSilence(hub, node, force = false) {
 
 export function disconnected(hub, node) {
   if (hub.closing) return;
+  const isCut = hub.tables.device?.get(node)?.state === "cut";
   hub.tx(() => {
-    for (const r of hub.tables.resource.all("WHERE node=? AND state NOT IN ('off','away')", node)) {
-      hub.tables.resource.set(r.id, { state: "away" });
-      hub.emit("resource.away", { ref: "resource/" + r.id, by: "hub" });
+    if (isCut) {
+      purgeCutDevice(hub, node);
+    } else {
+      for (const r of hub.tables.resource.all("WHERE node=? AND state NOT IN ('off','away')", node)) {
+        hub.tables.resource.set(r.id, { state: "away" });
+        hub.emit("resource.away", { ref: "resource/" + r.id, by: "hub" });
+      }
     }
-    if (hub.tables.device?.get(node)?.state === "cut") hub.live.remoteHarnesses?.delete(node);
     hub.store.run(`UPDATE lease SET state='silent', silentAt=coalesce(silentAt,?)
       WHERE node=? AND state IN ('held','silent') AND ended IS NULL`, hub.now(), node);
     armSilence(hub, node);

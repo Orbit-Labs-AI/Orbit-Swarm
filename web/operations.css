@@ -40,6 +40,8 @@
 .row.loan { grid-template-columns: var(--sign) minmax(0, 1fr) 180px 190px auto; }
 .hint { margin-top: var(--s24); font-size: var(--small); }
 .row.job .soft { font-size: var(--small); }
+.shown.troubles .row.issue { grid-template-columns: var(--sign) minmax(0, 1fr) 170px 180px 104px; }
+.shown.troubles .row.issue.unowned > .stand { color: var(--bad); }
 
 /* What one has to know to look after the server. */
 .halves.server { grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); margin-top: var(--s8); }
@@ -80,6 +82,8 @@
   .row:is(.job, .loan) { grid-template-columns: var(--sign) minmax(0, 1fr) auto; }
   .row.job > .soft { display: none; }
   .row.job > .who { display: block; grid-area: 2 / 2; }
+  .shown.troubles .row.issue { grid-template-columns: var(--sign) minmax(0, 1fr) auto; }
+  .shown.troubles .row.issue > .stand { grid-area: 2 / 2; }
 }
 @container pane (max-width: 480px) {
   .holds > li { grid-template-columns: repeat(2, minmax(0, 1fr)); }

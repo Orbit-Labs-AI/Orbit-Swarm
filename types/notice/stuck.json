@@ -43,5 +43,39 @@
         "why": "自动重试已停止，请选择继续、接受、修改条件或取消。"
       }
     }
-  }
+  },
+  "cases": [
+    {
+      "say": "Stuck task notice climbing to lead is accepted",
+      "set": {
+        "task": "T1"
+      },
+      "take": {
+        "silence": "wait",
+        "keep": "no",
+        "climbs": true,
+        "agent": false
+      },
+      "then": "accepted"
+    },
+    {
+      "say": "Missing required task is refused",
+      "set": {},
+      "then": "refused"
+    },
+    {
+      "say": "Disabling climb to lead is refused",
+      "take": {
+        "climbs": false
+      },
+      "then": "refused"
+    },
+    {
+      "say": "Allowing agents to raise stuck notice is refused",
+      "take": {
+        "agent": true
+      },
+      "then": "refused"
+    }
+  ]
 }

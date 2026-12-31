@@ -127,7 +127,7 @@ export function releaseAfterFailure(hub, id, { role = "work", cause, why, by = "
   }
 }
 
-export function move(hub, id, state, by, { text, story, pause, level = 0, ...change } = {}) {
+export function move(hub, id, state, by, { text, story, pause, how, level = 0, ...change } = {}) {
   const task = hub.tables.task.get(id), at = hub.now();
   if (!localZone(hub, task.zone)) fail("usage", "only the home of a task can change it");
   if (task.state === state && !Object.keys(change).length) return task;
@@ -148,6 +148,10 @@ export function move(hub, id, state, by, { text, story, pause, level = 0, ...cha
     change.spec = cleanSpec;
   }
   if (state === "held" && task.state !== state) change.back ??= task.state;
+  if (state !== task.state && ["doing", "landing", "done", "dropped"].includes(state)) {
+    if (change.waits === undefined) change.waits = null;
+    if (change.lacks === undefined) change.lacks = null;
+  }
   const ownerRow = change.owner ? hub.tables.session.get(change.owner) : null;
   hub.tables.task.set(id, {
     machine: change.owner ? (ownerRow?.origin === "program" ? hub.ledger?.id ?? "here" : machineOf(hub, change.owner)) : undefined,
@@ -162,7 +166,7 @@ export function move(hub, id, state, by, { text, story, pause, level = 0, ...cha
     const who = story ? by : change.owner ?? by;
     const reason = text && (story || ["held", "dropped", "done"].includes(state));
     hub.emit("task." + state, { at, ref: "task/" + id, zone: task.zone, by, level, story: story ?? (reason && state === "done" ? "task.finished" : undefined),
-      data: { from: task.state, title: task.title, who, ...(pause && { pause }), round: change.round ?? task.round, epoch: change.epoch ?? task.epoch, ...(["ready", "waiting"].includes(state) && { for: change.lacks ?? task.lacks ?? "place" }), ...(reason && { what: text, n: change.tries }) }, detail: reason ? text : undefined });
+      data: { from: task.state, title: task.title, who, ...(pause && { pause }), ...(how && { how }), round: change.round ?? task.round, epoch: change.epoch ?? task.epoch, ...(["ready", "waiting"].includes(state) && { for: change.lacks ?? task.lacks ?? "place" }), ...(reason && { what: text, n: change.tries }) }, detail: reason ? text : undefined });
   }
   else hub.touch("task/" + id);
   if (state === "done" && task.kind === "request") (hub.modules.human.syncRequestReview ?? hub.modules.human.raiseFinishedReview)(hub, task);
@@ -792,7 +796,12 @@ export function close(hub, id, how, { last, rounds, ...facts }, why, result = {}
     return row;
   }
   const reported = hub.tables.trouble.count("task = ? AND solved IS NULL AND era IS NULL AND class IN ('test', 'repository')", t.id);
-  return move(hub, t.id, next, by, { ...change, level: reported || next !== "held" ? 1 : 2, text, story: "task.repeated" });
+  const undecided = how === "undecided" && !tries;
+  return move(hub, t.id, next, by, {
+    ...change, ...(how === "undecided" && { how }),
+    level: reported || next !== "held" || undecided ? 1 : 2,
+    text, story: undecided ? undefined : "task.repeated"
+  });
 }
 
 function startRound(hub, t, change, by, text, continuing, repeat = false) {
@@ -1024,6 +1033,9 @@ export const task = {
   waitFor, accept, extendBudget, appendCondition, updateRequest, pauseForPoint, approvePlan, releaseAfterFailure, clearStartFailures,
   planOrder(hub, request) {
     return move(hub, request.id, "ready", "hub", { owner: null });
+  },
+  setBranch(hub, id, branch) {
+    if (id && branch && !hub.tables.task.get(id)?.branch) hub.tables.task.set(id, { branch });
   },
   sql: `CREATE TABLE IF NOT EXISTS task (
     id TEXT PRIMARY KEY, number INTEGER NOT NULL UNIQUE, zone TEXT, kind TEXT NOT NULL, title TEXT, zh TEXT, state TEXT NOT NULL, priority INTEGER NOT NULL DEFAULT 2,
@@ -1297,6 +1309,9 @@ export const task = {
   on: {
     "edge.*": { at: () => "each", run(hub, { kind, ref }) {
       if (kind === "edge.valid") hub.tx(() => weighTree(hub, ref.slice(5)));
+      if (hub.live.helm) hub.after(() => reconcile(hub));
+    } },
+    "zone.moved": { at: () => "each", run(hub) {
       if (hub.live.helm) hub.after(() => reconcile(hub));
     } },
     "task.*": { at: () => "each", run(hub, { ref, kind, data }) {

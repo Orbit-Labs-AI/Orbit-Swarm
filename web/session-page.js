@@ -14,7 +14,7 @@ import { present, use } from "./store.js";
 import { sessionDeeds } from "./session-acts.js";
 import { answerTo, paper, paperTitle } from "./task-page.js";
 import { actor, bare, columns, find, fold, go, href, lines, lookup, nameOf, runText, some, spent, sums, tells, titleOf, whoIs } from "./tell.js";
-import { ago, amount, clock, count, day, exact, FILE, listing, ROLE, SESSION, span, TASK, when } from "./words.js";
+import { ago, amount, clock, count, day, effortName, exact, FILE, listing, ROLE, SESSION, span, TASK, when } from "./words.js";
 
 learn({
   "Time spent": "用时", Tasks: "任务", Context: "上下文", "At work": "工作", "At rest": "空闲", "Waited for its model": "等待模型", "Waited for a person": "等待人工", "Held back": "未公开", "Working time out of total time": "工作时长，不含空闲", "To {who}": "发给 {who}", "From {who}": "来自 {who}", "{n} sent": "发出{n}条", "{n} received": "收到{n}条",
@@ -131,7 +131,7 @@ export function sessionPage(s) {
     body: [
       words && h("p", { class: "standing", key: "now" }, h("span", null, words), now ? h("small", { class: "soft" }, ago(s.moved ?? to, present())) : null),
       at ? h("p", { class: "errand", key: "errand" }, sign(at.state), go("task/" + at.id, titleOf(at))) : errand && !tasks.some(one => titleOf(one) === errand) && h("p", { class: "errand", key: "errand" }, errand),
-      sums([MODELS[s.model] && ["Model", [family(s.model), MODELS[s.model].name, s.effort && h("small", null, s.effort)]], working > 0 && ["At work", span(working), listing([t("Working time out of total time"), stretch(s.since, to)]), "clock"], ...spent(s), s.turns > 0 && ["Answers", count(s.turns), t("How often its model answered, the calls of tools among them"), "rounds"], !hasCurve && s.context > 0 && ["Context", Math.round(s.context) + "%", t("How much it holds in mind; at {share} a fresh session takes over", { share: (s.limit ?? 70) + "%" }), "context"]]),
+      sums([MODELS[s.model] && ["Model", [family(s.model), MODELS[s.model].name, s.effort && h("small", null, effortName(s.effort))]], working > 0 && ["At work", span(working), listing([t("Working time out of total time"), stretch(s.since, to)]), "clock"], ...spent(s), s.turns > 0 && ["Answers", count(s.turns), t("How often its model answered, the calls of tools among them"), "rounds"], !hasCurve && s.context > 0 && ["Context", Math.round(s.context) + "%", t("How much it holds in mind; at {share} a fresh session takes over", { share: (s.limit ?? 70) + "%" }), "context"]]),
       clockOf(s, to, contexts, own),
       columns("session/" + s.name, [
         [s.ended ? "What it did last" : "Lately", (most) => lately(s, most), 13, undefined, 0, "steps"],

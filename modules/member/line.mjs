@@ -5,7 +5,9 @@ import { digest } from "../../core/call.mjs";
 import { memberPurpose } from "../../core/secret.mjs";
 import { terminalOnly } from "../../core/calls.mjs";
 import { Link, lineAddress } from "../../core/link.mjs";
+import { stateDirOf } from "../../core/move.mjs";
 import { PROTOCOL } from "../../core/release.mjs";
+import { isAccessReviewPending } from "../../core/restore.mjs";
 import { access, allows, deviceWrite, fail, onRevoke, personCaller, reading, seesErasure, ticket } from "../../core/rights.mjs";
 import { channel, stream } from "../../core/stream.mjs";
 import { pageVisit } from "../../core/browser.mjs";
@@ -18,6 +20,24 @@ const closed = () => fail(403, "this entrance is closed");
 const invalid = () => fail(400, "check the invitation and try again");
 const missing = () => fail(404, "nothing here");
 const small = value => typeof value === "string" && value.length > 0 && value.length <= 128;
+
+function currentHubMode(hub) {
+  if (hub.readOnly) return "read";
+  if (hub.mode) return hub.mode;
+  if (hub.trial) return "trial";
+  if (hub.rest) return "rest";
+  return "normal";
+}
+
+function checkMemberAdmissionGate(hub) {
+  const mode = currentHubMode(hub);
+  if (mode !== "normal") {
+    throw problemOf("away", "server is in {mode} mode; retry later", { mode }, { case: "retry-later", mode, wait: 5000 });
+  }
+  if (isAccessReviewPending(stateDirOf(hub))) {
+    throw problemOf("away", "access review pending after restore; complete swarm server access-review --approve", {}, { case: "review-pending", wait: 5000 });
+  }
+}
 
 export function invitation(secret, { pin, url }) {
   lineAddress(url);
@@ -128,6 +148,37 @@ async function object(hub, who, body, source, release, check) {
   })();
 }
 
+async function leaderWrite(hub, run) {
+  const result = await deviceWrite(hub, run);
+  return { result, at: hub.ledger ? [hub.ledger.group, ...hub.ledger.last(hub.ledger.group)] : undefined };
+}
+
+async function memberWrite(hub, op, args, run) {
+  if (!hub.ledger) return deviceWrite(hub, run);
+  const helm = hub.live.helm;
+  const leader = helm && (helm.lead() ?? (helm.state?.vote && helm.state.vote !== hub.ledger.id ? helm.state.vote : undefined));
+  if (!leader || leader === hub.ledger.id) return deviceWrite(hub, run);
+  const reply = await hub.peer.request(leader, op, args, 15000);
+  const at = reply?.at;
+  if (!Array.isArray(at) || at.length !== 3) throw fail(503, "the leader cannot confirm this result");
+  try {
+    await hub.ledger.reached({ [at[0]]: at[1] }, { ms: 5000 });
+    if (hub.ledger.sumAt(at[0], at[1]) !== at[2]) throw Error("sum");
+  } catch { throw fail(503, "the leader cannot confirm this result"); }
+  return reply.result;
+}
+
+export function joinWrites(hub) {
+  hub.peer?.handle("member.join", async (args, from) => {
+    if (!hub.peer.copies().includes(from)) throw closed();
+    return leaderWrite(hub, () => hub.modules.member.joinDevice(hub, args));
+  });
+  hub.peer?.handle("member.withdraw", async (args, from) => {
+    if (!hub.peer.copies().includes(from)) throw closed();
+    return leaderWrite(hub, () => hub.modules.member.withdrawPending(hub, args.id, args.pin));
+  });
+}
+
 export function acceptMember(hub, details) {
   const lines = hub.live.memberLines ??= new Map();
   let reset = 0, attempts = 0;
@@ -139,6 +190,7 @@ export function acceptMember(hub, details) {
       && (turn == null || hub.tables.attached.get(end)?.turn === turn);
     const release = (action, valid) => releaseMember(hub, valid ? () => current() && valid() : current, action);
     function bind(row) {
+      checkMemberAdmissionGate(hub);
       if (!row || row.state === "cut" || row.until != null && row.until <= hub.now()) throw closed();
       if (end && end !== row.id) throw closed();
       end = row.id;
@@ -149,6 +201,7 @@ export function acceptMember(hub, details) {
       opened = row.state === "open";
     }
     async function speak(kind, body, response, source) {
+      checkMemberAdmissionGate(hub);
       if (!body || typeof body !== "object" || Array.isArray(body)) throw fail(400, "supply a request");
       let row = device();
       if (!row) {
@@ -159,9 +212,10 @@ export function acceptMember(hub, details) {
         if (++attempts > 30) throw fail(429, "too many attempts; wait a minute");
         const version = protocol(body);
         if (!small(body.name) || !small(body.secret) || !small(body.version) || body.system != null && !small(body.system)) throw invalid();
-        const result = await release(() => deviceWrite(hub, () => {
+        const joiner = { code: body.secret, device: body.name, pin, version: body.version, system: body.system };
+        const result = await release(() => memberWrite(hub, "member.join", joiner, () => {
           if (!current()) throw closed();
-          return hub.modules.member.joinDevice(hub, { code: body.secret, device: body.name, pin, version: body.version, system: body.system });
+          return hub.modules.member.joinDevice(hub, joiner);
         }));
         return release(() => {
           row = device();
@@ -193,7 +247,7 @@ export function acceptMember(hub, details) {
         });
       }
       if (kind === "bye" && row.id === end && row.state === "waits")
-        return release(() => deviceWrite(hub, () => hub.modules.member.withdrawPending(hub, end, pin)));
+        return release(() => memberWrite(hub, "member.withdraw", { id: end, pin }, () => hub.modules.member.withdrawPending(hub, end, pin)));
       if (!opened || !current() || row.id !== end || row.state !== "open") throw closed();
       if (kind === "bearer") {
         if (typeof body.pin !== "string" || !/^[a-f0-9]{64}$/.test(body.pin)) throw closed();

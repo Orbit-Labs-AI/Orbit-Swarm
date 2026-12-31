@@ -70,7 +70,7 @@ test("guide-install: stock-PATH install.sh, PATH export, and swarm version (READ
   const mirror = path.join(tmp, "mirror");
   signRelease({
     coreTrees: [packed.treeDir], outDir: mirror, privateKeyPem: key.private_pem, keyEpoch: 1,
-    version: "0.1.0", minVersion: "0.1.0", publishedAt: "2026-12-31T09:00:00Z", xz: false
+    version: "0.1.0", minVersion: "0.1.0", publishedAt: "2026-12-31T09:00:00Z", xz: false, allowPartial: true
   });
 
   const userHome = path.join(tmp, "home"), swarmHome = path.join(userHome, ".orbit-swarm"), binDir = path.join(userHome, ".local/bin");

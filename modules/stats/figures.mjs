@@ -7,7 +7,7 @@ import { compile } from "../../core/rule.mjs";
 import { board as registerBoard, get as getType } from "../type/registry.mjs";
 import { mergeBins, quantileOfBins } from "./bins.mjs";
 import { allBooks } from "./book.mjs";
-import { compareAtCommonMix, bootstrapInterval, sortedQuantile } from "./quality.mjs";
+import { compareAtCommonMix, bootstrapInterval, sortedQuantile, wilson } from "./quality.mjs";
 import { computeFiguresEtag, resolveScope } from "./rights.mjs";
 import { MAX_FIGURES, nearest, parseTimeInput, readBookSlots, shapeFigure, canCompareMark, visibleMarks } from "./read-slice.mjs";
 import { buildSlots, DAY, HOUR, localDayBounds, localWeekBounds, validateTz, WEEK } from "./time.mjs";
@@ -317,7 +317,39 @@ export function allRegisteredBuilders(hub) {
         const { sums, bins } = makeBookAccessors(h, name, moduleName, ctx);
         const asked = { ...ctx, since: ctx.slots[0], until: ctx.slots.at(-1), sums, bins };
         const res = def.run(h, asked) ?? {};
-        return res?.figure ? res : shapeFigure({ name, ...def, ...res });
+        if (res?.figure) return res;
+        const merged = { name, ...def, ...res };
+        if (merged.low == null && merged.high == null) {
+          if (merged.unit === "share" && Number.isFinite(merged.n) && merged.n >= 5) {
+            const good = merged.good != null ? merged.good : (merged.value != null ? Math.round(merged.value * merged.n) : null);
+            if (good != null) {
+              const ci = wilson(good, merged.n);
+              if (ci.low != null && ci.high != null) { merged.low = ci.low; merged.high = ci.high; }
+            }
+          } else if (Array.isArray(merged.values) && merged.values.length >= 8 && ["ms", "ratio", "dollar", "count", "share"].includes(merged.unit)) {
+            const nums = merged.values.filter(v => typeof v === "number" && Number.isFinite(v));
+            if (nums.length >= 8) {
+              const ci = bootstrapInterval(nums, arr => arr.reduce((a, b) => a + b, 0) / arr.length);
+              if (ci.low != null && ci.high != null) { merged.low = ci.low; merged.high = ci.high; }
+            }
+          }
+        }
+        if ((!Array.isArray(merged.lines) || !merged.lines.length) && ctx.slots.length > 2 && def.slotLines !== false) {
+          const points = [];
+          let anyPoint = false;
+          for (let i = 0; i < ctx.slots.length - 1; i++) {
+            const s0 = ctx.slots[i], s1 = ctx.slots[i + 1];
+            const slotCtx = { ...ctx, slots: [s0, s1] };
+            const acc = makeBookAccessors(h, name, moduleName, slotCtx);
+            const sr = def.run(h, { ...slotCtx, since: s0, until: s1, sums: acc.sums, bins: acc.bins }) ?? {};
+            const val = sr?.figure ? sr.figure.value : sr.value;
+            const pt = val != null && Number.isFinite(Number(val)) ? Number(val) : null;
+            if (pt != null) anyPoint = true;
+            points.push(pt);
+          }
+          if (anyPoint) merged.lines = [{ key: "all", value: merged.value ?? null, low: merged.low ?? null, high: merged.high ?? null, n: merged.n ?? 0, points }];
+        }
+        return shapeFigure(merged);
       };
       builder.def = def;
       map[name] = builder;

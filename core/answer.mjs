@@ -30,7 +30,7 @@ class Problem extends Error {
   constructor(code, words, more) {
     super(words.say);
     const answer = { error: code, status: errors[code].status, say: words.say };
-    for (const key of ["case", "option", "value", "choices", "near", "wait", "trouble", "line"]) if (Object.hasOwn(more, key)) answer[key] = more[key];
+    for (const key of ["case", "option", "value", "choices", "near", "wait", "trouble", "line", "mode"]) if (Object.hasOwn(more, key)) answer[key] = more[key];
     if (more.next) answer.next = [more.next].flat().slice(0, 2);
     this.#answer = answer;
     Object.assign(this, words, answer);
@@ -58,7 +58,7 @@ export function remoteProblem(body, status) {
   const code = body?.error;
   if (!Object.hasOwn(errors, code) || typeof body.say !== "string") return null;
   const more = {};
-  for (const key of ["case", "option", "value", "choices", "near", "wait", "trouble", "next"]) {
+  for (const key of ["case", "option", "value", "choices", "near", "wait", "trouble", "next", "mode"]) {
     if (body[key] !== undefined) more[key] = body[key];
   }
   const err = new Problem(code, { say: body.say, pattern: body.pattern ?? body.say, values: body.values ?? {} }, more);
@@ -147,7 +147,7 @@ export function errorBody(error, lang) {
   const code = error.error ?? error.code ?? (error.status === 404 ? "missing" : Object.keys(errors).find(k => errors[k].status === error.status));
   if (!Object.hasOwn(errors, code) || code === "broken") return finish(original);
   const result = { error: code, status: errors[code].status, say: error.say ?? error.message };
-  for (const key of ["case", "line", "rows", "id", "next", "offset", "wait"]) if (error[key] !== undefined) result[key] = error[key];
+  for (const key of ["case", "line", "rows", "id", "next", "offset", "wait", "mode"]) if (error[key] !== undefined) result[key] = error[key];
   return finish(result);
 }
 

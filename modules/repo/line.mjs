@@ -19,6 +19,7 @@ import { warnConflicts } from "./bundle.mjs";
 import { askForSignIn, ensurePull, forgeIO, kick, landed, localHost } from "./sync.mjs";
 
 const live = hub => hub.live.repo ??= { lines: new Map(), blocked: new Map(), watching: new Map() };
+const onHold = (hub, config) => Boolean(hub.modules.human?.halted?.(hub, { zone: config.zone })?.length);
 const digest = data => "sha256:" + hash("sha256", JSON.stringify(data));
 const terminal = new Set(["met", "unmet", "undecided"]);
 const items = row => row.groups.flat();
@@ -293,11 +294,14 @@ async function finish(hub, row) {
 }
 
 async function step(hub, config, store, row) {
+  if (onHold(hub, config)) return;
   const io = { ...transport(hub, config, undefined, { reviewed: items(row) }), ...forgeIO(hub, config), valid: record => valid(hub, record),
+    halted: () => onHold(hub, config),
     persist: record => hub.tx(() => persist(hub, record)), finish: record => finish(hub, record) };
   if (!["moving", "pushing"].includes(row.state)) {
-    if (!valid(hub, row)) return hub.tx(() => persist(hub, { ...row, state: "superseded" }, true));
+    if (!valid(hub, row)) return hub.tx(() => { persist(hub, { ...row, state: "superseded" }, true); hub.after(() => queue(hub, config, true)); });
     if (row.probe && !await verdict(hub, row)) return;
+    if (onHold(hub, config)) return;
     const next = decide(row.groups.length, row.answers);
     if (next.action === "check") return prove(hub, config, store, row, next);
     row.proof = row.answers.full.proof;
@@ -321,9 +325,12 @@ async function step(hub, config, store, row) {
         }
       });
     }
+    if (onHold(hub, config)) return;
     row = await intent(store, { ...row, state: "gating" }, io);
   }
+  if (onHold(hub, config)) return;
   const result = await move(store, row, io);
+  if (result.paused) return;
   if (result.state === "landed") {
     await deliverOnce(hub, config, store, result);
     await cleanup(hub);
@@ -415,7 +422,7 @@ async function deliverOnce(hub, config, store, row) {
 
 async function advance(hub, id) {
   let config = hub.tables.repo.get(id);
-  if (hub.closing || !config) return;
+  if (hub.closing || !config || onHold(hub, config)) return;
   const open = hub.tables.landing.first("WHERE store_id=? AND trunk=? AND ended IS NULL", config.store_id, config.base);
   if (open && open.repo !== id) {
     const { blocked } = live(hub);
@@ -426,20 +433,27 @@ async function advance(hub, id) {
   let row = open?.journal;
   if (!row) {
     const pending = undelivered(hub, config);
-    if (pending) await deliverOnce(hub, config, storeOf(hub, config), pending);
+    if (pending) {
+      await deliverOnce(hub, config, storeOf(hub, config), pending);
+      if (onHold(hub, config)) return;
+    }
   }
   if (!row || !["moving", "pushing"].includes(row.state)) {
     if (["held", "diverged"].includes(config.trunk_state)) return;
     config = await trunk(hub, config, true);
-    if (!config) return;
+    if (!config || onHold(hub, config)) return;
     if (row && row.tip !== config.trunk_tip) {
       hub.tx(() => persist(hub, { ...row, state: "superseded" }, true));
       row = null;
     }
   }
   const store = storeOf(hub, config);
+  if (onHold(hub, config)) return;
   row ??= await prepare(hub, config, store);
-  if (row) await step(hub, config, store, row);
+  if (row) {
+    if (onHold(hub, config)) return;
+    await step(hub, config, store, row);
+  }
 }
 
 export function trunk(hub, initial, landing = false) {
@@ -558,6 +572,10 @@ export async function reverse(hub, args) {
     const later = intervals.filter(i => i.landing > wanted[0].landing && JSON.parse(i.files ?? "[]").some(f => result.conflict.includes(f)));
     throw problemOf("clash", "Conflict: {files} after {tasks}", { files: result.conflict.join(", "), tasks: later.map(i => i.task).join(", ") });
   }
+  const revertedTasks = [...new Set([...wanted.map(i => i.task), ...(task ? [task.id] : [])])];
+  const dependents = [...new Set(revertedTasks.flatMap(tid =>
+    hub.store.all("SELECT task FROM edge WHERE needs = ? AND state = 'valid'", tid).map(r => r.task)
+  ))].filter(dep => !revertedTasks.includes(dep));
   const ref = "refs/swarm/revert/" + result.commit;
   if (await readRef(store.dir, ref) !== result.commit) await update(store, ref, result.commit);
   const commit = args.commit ?? (fn => hub.tx(fn));
@@ -566,19 +584,29 @@ export async function reverse(hub, args) {
     const name = "revert/" + result.commit.slice(0, 16);
     const fix = hub.modules.task.add(hub, { zone: config.zone, kind: "fix", state: "landing", priority: 0,
       branch: name, title: "Revert " + wanted.map(i => i.task).join(", "), why: args.why,
-      spec: { repo: config.name, revert: wanted.map(i => i.task), restore: task?.id, checks: args.checks ?? task?.spec?.checks } }, args.by);
+      spec: { repo: config.name, revert: wanted.map(i => i.task), ...(dependents.length && { dependents }), restore: task?.id, checks: args.checks ?? task?.spec?.checks } }, args.by);
     hub.tables.branch.add({ id: branchId(config.id, name), repo: config.id, zone: fix.zone, task: fix.id, name,
       head: result.commit, base: config.base, base_sha: tip, state: "handed", epoch: fix.epoch, round: fix.round, updated: hub.now() });
     hub.after(() => queue(hub, config));
     return fix;
   });
-  return task ? { id: row.id, say: row.id + " queued a checked revert", next: ["swarm landing list"] } : row.id;
+  const depNote = dependents.length ? " (dependent tasks: " + dependents.join(", ") + ")" : "";
+  return task ? { id: row.id, dependents, say: row.id + " queued a checked revert" + depNote, next: ["swarm landing list"] } : row.id;
 }
 
 export function start(hub) {
   const state = live(hub);
   state.detach = localHost(hub);
   state.off = hub.listen(({ events, remote }) => {
+    for (const e of events) {
+      if (e.kind === "halt.off") hub.after(() => {
+        for (const config of hub.tables.repo.all()) {
+          if (!hub.tables.repo_local.get(config.id) || onHold(hub, config)) continue;
+          if (undelivered(hub, config) || hub.tables.landing.count("repo=? AND ended IS NULL", config.id) ||
+              hub.tables.task.count("zone=? AND state='landing'", config.zone)) queue(hub, config, true);
+        }
+      });
+    }
     if (remote) return;
     for (const e of events) {
       if (e.kind === "repo.bound") watchLocal(hub, hub.tables.repo.get(e.data.repo));

@@ -23,7 +23,8 @@ learn({
   "It wakes {n} at rest.": "会唤醒 {n} 个空闲的 Agent。", "Reading it costs about {cost}.": "全部读完约需 {cost}。", "Reading it takes about {n} tokens.": "全部读完约需 {n} Token。",
   "{n} points": "{n} 条需求", "It becomes {n} points": "将拆成 {n} 条", "Show me the plan before anything begins": "先让我确认计划再开始", "At most": "费用上限", "Wanted by": "希望完成时间", "Request handed in": "需求已提交", "Sent to {n}": "已发送给 {n} 位收件人", Sent: "已发送", "Look at it": "查看",
   "Another window has other words here: “{text}”": "另一个窗口在这里写了不同的内容：“{text}”", "Take those": "使用那份", "Keep mine": "保留当前内容", "Bringing {name}": "正在上传{name}", "{name} did not arrive: {why}": "{name}上传失败：{why}", "is too large": "文件过大", "no answer": "没有回应",
-  "Keep it in": "保存到", "Choose a zone": "选择分区",
+  "Keep it in": "保存到", "Choose a zone": "选择分区", "Choose a zone.": "请选择分区。",
+  "Add task": "添加任务", "Task created": "任务已创建", "Task title": "任务标题", Title: "标题",
   "This text is too long for a message. It can go along as a file.": "内容超过消息上限，可以改为附件发送。", "Send it as a file": "改为附件", "The form did not come: {why}": "表单加载失败：{why}", "Enter for a new line, {key} to send": "Enter 换行，{key}发送"
 });
 
@@ -59,7 +60,7 @@ const put = (draft, change) => { Object.assign(draft, change); about.error = und
 const set = (draft, name, value) => put(draft, { data: { ...draft.data, [name]: value } });
 
 /** The zone that a draft is about, if any. A type that holds in a single zone ("core:release") is written there. */
-const zoneOf = ({ type, data }) => { const [, own] = /^(.+):/.exec(type ?? "") ?? []; return own && !isUnder(data.zone, own) ? own : data.zone; };
+const zoneOf = ({ type, data }) => { const [, own] = /^(?:task\/)?([^:]+):/.exec(type ?? "") ?? []; return own && !isUnder(data.zone, own) ? own : data.zone; };
 /** Whom it goes to: as somebody has said, or else as its type says, whose "here" is the zone of the draft. */
 const readersOfDraft = (draft, kind) => draft.to ?? (kind.form?.options?.find(({ name }) => name === "to")?.value ?? []).map((one) => (zoneOf(draft) ? one.replace(/^@here\b/, "@" + zoneOf(draft)) : one));
 /** What goes to the hub: the verb with its arguments, made of the draft and of what its type says. Only what was given goes along. */
@@ -68,6 +69,10 @@ export function callOfDraft(draft, kind = kindAt(draft.type)) {
   const zone = zoneOf(draft) ?? (verbs.has(kind.verb) && !may(kind.verb, "*") ? placeFor(draft, kind.verb) : ""), common = { text, ...(files.length && { file: files }), ...(zone && { zone }), ...of("task") };
   if (kind.id === "order") return ["order", { ...common, ...of("request"), ...(data.look && { look: true }), ...of("budget"), ...filled([{ name: "due", kind: "time" }], data) }];
   const single = filled(options.filter(({ name }) => !taken || taken.includes(name)), data), own = filled(fields, data), rule = (name, task) => (task ? { [name]: task + ".state == 'done'" } : {}); // a type of one's own may have fields of these names
+  if (kind.isTask) {
+    const line = Object.entries(own).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : v}`);
+    return ["task.add", { title: text, zone, type: kind.taskType, ...(line.length && { line }) }];
+  }
   if (kind.verb === "decide") return ["decide", { ...common, zone: undefined, to }];
   return ["send", { type: draft.type, ...common, to, ...single, ...rule("when", data.afterTask), ...rule("until", data.untilTask), ...(Object.keys(own).length && { data: own }) }];
 }
@@ -77,6 +82,10 @@ const isKnown = (kind) => Boolean(kind.id === "order" || kind.form || kind.error
 function missing(draft, kind) {
   if (!draft.text.trim()) return { name: "text", say: t("Write something first.") };
   if (kind.id === "order") return undefined;
+  if (kind.isTask) {
+    if (!zoneOf(draft)) return { name: "zone", say: t("Choose a zone.") };
+    return firstWrong(writtenFields(kind, draft.data), draft.data);
+  }
   if (!readersOfDraft(draft, kind).length) return { name: "to", say: t("Say whom it is for.") };
   return firstWrong([...writtenFields(kind, draft.data), ...(kind.form?.options ?? []).filter(({ name }) => isGiven(draft.data[name]))], draft.data);
 }
@@ -110,13 +119,13 @@ async function submit(event, draft) {
   about.busy = false;
   if (how === "refused") { about.error = { name: reply.option ?? "text", say: reply.say, isLarge: reply.error === "large" }; show(draft.place, about.error.name); return changed(); }
   if (how === "cut") return; // this device keeps nothing any more, and the page is about to go
-  if (kind.id !== "order") localStorage.setItem(LAST, draft.type);
+  if (kind.id !== "order" && !kind.isTask) localStorage.setItem(LAST, draft.type);
   shut();
   if (how === "kept" || how === "unsure") return;
   const kept = keptAs({ state: how, reply });
   if (kept) return tell(...kept);
-  const words = kind.id === "order" ? "Request handed in" : reply.state === "planned" ? "Scheduled" : reply.readers > 1 ? "Sent to {n}" : "Sent";
-  tell(t(words, { n: count(reply.readers) }), reply.id !== undefined && { name: "Look at it", href: hrefOf((kind.id === "order" ? "task/" : "message/") + reply.id) });
+  const words = kind.id === "order" ? "Request handed in" : kind.isTask ? "Task created" : reply.state === "planned" ? "Scheduled" : reply.readers > 1 ? "Sent to {n}" : "Sent";
+  tell(t(words, { n: count(reply.readers) }), reply.id !== undefined && { name: "Look at it", href: hrefOf((kind.id === "order" || kind.isTask ? "task/" : "message/") + reply.id) });
 }
 
 /** The zone where an address is at home, as far as the page knows. */
@@ -201,19 +210,20 @@ const points = (list) => h("div", { class: "field", key: "points" }, h("span", {
 export function composer(place, { isWindow, shut } = {}) {
   const draft = draftOf(place);
   draft.type ??= lastWritten();
-  const all = kinds(), kind = kindAt(draft.type), { data } = draft, isOrder = kind.id === "order", isMore = place.startsWith("request/"), fields = writtenFields(kind, data), { error, trial } = about, errorAt = (name) => (error?.name === name ? error.say : undefined), change = (name, value) => set(draft, name, value);
-  const to = isOrder ? [] : readersOfDraft(draft, kind), readers = trial?.readers ?? (to.length === 1 ? readersOf(to[0]) : undefined), own = fields.filter(({ name }) => !ENDS.includes(name)), first = own.filter((one) => one.must || isGiven(data[one.name])), rest = own.filter((one) => !first.includes(one)), isLong = draft.text.length > LONGEST && !isOrder, files = data.file ?? [], known = new Set([...own, ...fields].map(({ name }) => name));
-  const told = error && !["text", "to"].includes(error.name) && !known.has(error.name) && !ENDS.includes(error.name) ? error.say : undefined;
-  const cost = trial && !isOrder ? [trial.wakes > 0 && t("It wakes {n} at rest.", { n: count(trial.wakes) }), trial.cost > 0 ? t("Reading it costs about {cost}.", { cost: money(trial.cost) }) : trial.tokens > 0 && t("Reading it takes about {n} tokens.", { n: count(trial.tokens) })].filter(Boolean) : [];
-  const name = isOrder ? "Hand it in" : kind.verb === "decide" ? "Settle it" : readers > 1 ? t("Send to {n}", { n: count(readers) }) : "Send";
+  const all = kinds(), kind = kindAt(draft.type), { data } = draft, isOrder = kind.id === "order", isTask = Boolean(kind.isTask), isMore = place.startsWith("request/"), fields = writtenFields(kind, data), { error, trial } = about, errorAt = (name) => (error?.name === name ? error.say : undefined), change = (name, value) => set(draft, name, value);
+  const to = isOrder || isTask ? [] : readersOfDraft(draft, kind), readers = trial?.readers ?? (to.length === 1 ? readersOf(to[0]) : undefined), own = fields.filter(({ name }) => !ENDS.includes(name)), first = own.filter((one) => one.must || isGiven(data[one.name])), rest = own.filter((one) => !first.includes(one)), isLong = draft.text.length > LONGEST && !isOrder && !isTask, files = data.file ?? [], known = new Set([...own, ...fields].map(({ name }) => name));
+  const told = error && !["text", "to", ...(isTask ? ["zone"] : [])].includes(error.name) && !known.has(error.name) && !ENDS.includes(error.name) ? error.say : undefined;
+  const cost = trial && !isOrder && !isTask ? [trial.wakes > 0 && t("It wakes {n} at rest.", { n: count(trial.wakes) }), trial.cost > 0 ? t("Reading it costs about {cost}.", { cost: money(trial.cost) }) : trial.tokens > 0 && t("Reading it takes about {n} tokens.", { n: count(trial.tokens) })].filter(Boolean) : [];
+  const name = isOrder ? "Hand it in" : isTask ? "Add task" : kind.verb === "decide" ? "Settle it" : readers > 1 ? t("Send to {n}", { n: count(readers) }) : "Send";
   const keys = (event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.isComposing) void submit(event, draft); };
   const picker = h("input", { key: "files", type: "file", multiple: true, hidden: true, onchange: (event) => { void attach(draft, [...event.target.files]); event.target.value = ""; } });
   return h("form", { key: "compose " + place, class: "compose", onsubmit: (event) => submit(event, draft), onkeydown: keys, ondragover: (event) => event.preventDefault(), ondrop: (event) => { if (!event.dataTransfer.files.length) return; event.preventDefault(); void attach(draft, [...event.dataTransfer.files]); } },
     draft.other && h("p", { class: "other", key: "other", role: "status" }, h("span", null, t("Another window has other words here: “{text}”", { text: draft.other.text.slice(0, 80) })), h("button", { type: "button", class: "button", onclick: () => { decide(draft, false); changed(); } }, t("Take those")), h("button", { type: "button", class: "button", onclick: () => { decide(draft, true); changed(); } }, t("Keep mine"))),
     !isMore && kindLine(draft, all, shut), !isMore && h("p", { class: "says", key: "says" }, sentences(saysOfKind(all.find((one) => one.id === draft.type) ?? kind))),
-    !isOrder && h("div", { class: "field" + (errorAt("to") ? " wrong" : ""), key: "to", "data-field": "to" }, h("label", { class: "field-name", for: place + "-to" }, t("To")), h("div", { class: "field-room" }, addressField(place + "-to", to, (all) => put(draft, { to: all }), { label: t("To") }), isWrong(errorAt("to")))),
-    h("div", { class: "field" + (isOrder ? " whole" : "") + (errorAt("text") ? " wrong" : ""), key: "text", "data-field": "text" }, isOrder ? null : h("label", { class: "field-name", for: place + "-text" }, t("Text")), h("div", { class: "field-room" },
-      h("textarea", { key: "in", id: place + "-text", rows: isOrder ? 5 : 2, placeholder: t(HINTS[kind.id] ?? "What you want to say"), "aria-label": t("Text"), value: draft.text, oninput: (event) => put(draft, { text: event.target.value }),
+    isTask && [whereField(draft), isWrong(errorAt("zone"))],
+    !isOrder && !isTask && h("div", { class: "field" + (errorAt("to") ? " wrong" : ""), key: "to", "data-field": "to" }, h("label", { class: "field-name", for: place + "-to" }, t("To")), h("div", { class: "field-room" }, addressField(place + "-to", to, (all) => put(draft, { to: all }), { label: t("To") }), isWrong(errorAt("to")))),
+    h("div", { class: "field" + (isOrder ? " whole" : "") + (errorAt("text") ? " wrong" : ""), key: "text", "data-field": "text" }, isOrder ? null : h("label", { class: "field-name", for: place + "-text" }, t(isTask ? "Title" : "Text")), h("div", { class: "field-room" },
+      h("textarea", { key: "in", id: place + "-text", rows: isOrder ? 5 : isTask ? 1 : 2, placeholder: t(isTask ? "Task title" : HINTS[kind.id] ?? "What you want to say"), "aria-label": t(isTask ? "Title" : "Text"), value: draft.text, oninput: (event) => put(draft, { text: event.target.value }),
         onpaste: (event) => { const all = [...event.clipboardData.files]; if (all.length) { event.preventDefault(); void attach(draft, all); } }, drawn: (node) => { if (isWindow && !node.wasHere) { node.wasHere = true; requestAnimationFrame(() => { node.focus(); node.setSelectionRange(node.value.length, node.value.length); }); } } }),
       isWrong(errorAt("text")), (isLong || error?.isLarge) && h("p", { class: "field-wrong", key: "long" }, t("This text is too long for a message. It can go along as a file."), " ", h("button", { type: "button", class: "button", onclick: () => asFile(draft) }, t("Send it as a file"))))),
     isOrder && trial?.points?.length > 1 && points(trial.points),
@@ -225,7 +235,7 @@ export function composer(place, { isWindow, shut } = {}) {
     error?.name === "file" && files.some((one) => one.source) && h("div", { class: "field", key: "shelf" }, h("span", { class: "field-name" }, t("Keep it in")), h("div", { class: "field-room" }, choice("Keep it in", { "": "Choose a zone", ...Object.fromEntries([...state.zones.keys()].filter((zone) => may("write", zone)).map((zone) => [zone, { name: zoneName(zone) }])) }, data.zone ?? "", (zone) => change("zone", zone || undefined)))),
     h("footer", { key: "foot" }, h("button", { type: "submit", class: "button strong", disabled: about.busy || !isKnown(kind) || files.some((one) => !one.value && !one.why), "aria-busy": about.busy ? "true" : null, tip: t("Enter for a new line, {key} to send", { key: /Mac|iPhone/.test(navigator.platform) ? "⌘Enter" : "Ctrl+Enter" }) }, t(about.busy ? "Sending…" : name)),
       picker, h("button", { type: "button", class: "button quiet-one", onclick: (event) => event.currentTarget.parentNode.querySelector("input[type=file]").click() }, t("Attach")),
-      !isOrder && kind.verb === "send" && h("button", { type: "button", class: "button quiet-one", "aria-pressed": String(about.isTimed), onclick: () => { about.isTimed = !about.isTimed; changed(); } }, t("At a time or again")),
+      !isOrder && !isTask && kind.verb === "send" && h("button", { type: "button", class: "button quiet-one", "aria-pressed": String(about.isTimed), onclick: () => { about.isTimed = !about.isTimed; changed(); } }, t("At a time or again")),
       (rest.length > 0 || (isOrder && !isMore)) && h("button", { type: "button", class: "button quiet-one", "aria-pressed": String(about.isMore), onclick: () => { about.isMore = !about.isMore; changed(); } }, t("More")),
       cost.length > 0 && h("p", { class: "soft" }, sentences(cost))));
 }

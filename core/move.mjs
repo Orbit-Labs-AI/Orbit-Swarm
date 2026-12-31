@@ -296,19 +296,88 @@ export function getKeyRotationState(hub, now = hub.now()) {
   return { current, next, pins, approvedDevices, acknowledgedDevices, unacknowledgedDevices };
 }
 
-function changeKey(hub, action, now) {
+function planKeyChange(hub, action, now, { disconnect = false } = {}) {
   const { front, current, staged } = readKeys(hub);
+  let disconnectedDevices = [];
+  let acknowledgedDevices = [];
   if (action === "cutover") {
     if (!staged) throw problemOf("state", "no staged next key to cut over to; run swarm server key --next first");
-    const { unacknowledgedDevices: pending } = getKeyRotationState(hub, now);
-    if (pending.length) throw Object.assign(problemOf("state", "these devices have not accepted the next pin: " + pending.join(", ")),
-      { unacknowledged: pending });
+    const state = getKeyRotationState(hub, now);
+    acknowledgedDevices = state.acknowledgedDevices;
+    const unacked = state.unacknowledgedDevices;
+    if (unacked.length && !disconnect) {
+      throw Object.assign(
+        problemOf("state", "these devices have not accepted the next pin: " + unacked.join(", "), {}, { next: "swarm server key --cutover --disconnect" }),
+        { unacknowledged: unacked }
+      );
+    }
     if (now - staged.at < overlap) throw problemOf("state", "allow 30 days of overlap before cutover");
+    if (disconnect && unacked.length) disconnectedDevices = [...unacked];
   }
   const own = action === "now" ? identity() : action === "cutover" ? staged.own : front?.own ?? identity();
   const pending = action === "next" ? staged ?? { own: identity(), at: now } : null;
   const active = { ...pinInfo(own.pin), createdAt: current?.fingerprint === own.pin ? current.createdAt ?? now : now };
   const pins = pending ? [own.pin, pending.own.pin] : [own.pin];
+  return { front, staged, own, pending, active, pins, disconnectedDevices, acknowledgedDevices };
+}
+
+// Group-replicated revocations (device, invite, member.cut) must commit through helm.propose on paired clusters.
+function revokeDevicesForKeyChange(hub, action, now, disconnectedDevices) {
+  if (action === "now") {
+    const cutPeople = new Set();
+    for (const row of hub.tables.device.all("WHERE state!='cut'")) {
+      hub.tables.device.set(row.id, {
+        state: "cut",
+        code: null,
+        cut: now,
+        ...(row.kind !== "node" && { pin: null })
+      });
+      if (row.kind === "node") {
+        cutPeople.add(row.person);
+        hub.emit("member.cut", {
+          class: "access",
+          ref: "person/" + row.person,
+          zone: null,
+          by: "user",
+          data: { who: row.person, end: row.id, why: "Disconnected during emergency server key rotation; re-invite required." }
+        });
+      }
+    }
+    for (const inv of hub.tables.invite.all("WHERE revoked IS NULL")) {
+      hub.tables.invite.set(inv.id, { revoked: now });
+    }
+    for (const person of cutPeople) hub.touch("person/" + person);
+    return;
+  }
+  if (action === "cutover" && disconnectedDevices.length) {
+    for (const devId of disconnectedDevices) {
+      const dev = hub.tables.device.get(devId);
+      if (!dev || dev.state === "cut") continue;
+      const affected = hub.tables.device.all("WHERE (id=? OR via=?) AND state!='cut'", devId, devId);
+      for (const row of affected) {
+        hub.tables.device.set(row.id, {
+          state: "cut",
+          code: null,
+          cut: now,
+          ...(row.kind !== "node" && { pin: null })
+        });
+      }
+      hub.emit("member.cut", {
+        class: "access",
+        ref: "person/" + dev.person,
+        zone: null,
+        by: "user",
+        data: { who: dev.person, end: devId, why: "Disconnected during server key cutover; re-invite required." }
+      });
+      hub.touch("person/" + dev.person);
+    }
+  }
+}
+
+// Local TLS identity and key-state tables (front, server_key_state, key_ack, local_page, setting)
+// are per-machine and must commit locally rather than inside helm.propose (which rolls back non-group tables).
+function applyLocalKeyState(hub, action, now, plan) {
+  const { front, staged, own, pending, active, pins, disconnectedDevices } = plan;
   if (!front) {
     const { board, life, incarnation } = hub.modules.watch.generation(hub);
     hub.tables.front.put({ id: 1, own, board, life, incarnation });
@@ -317,19 +386,45 @@ function changeKey(hub, action, now) {
   if (!staged || !pending) hub.store.run("DELETE FROM key_ack");
   hub.store.run("INSERT OR REPLACE INTO setting VALUES ('server.fingerprint',?)", JSON.stringify(own.pin));
   if (action === "now") {
-    hub.store.run("UPDATE device SET state='cut',cut=?,pin=CASE WHEN kind='node' THEN pin END WHERE state!='cut'", now);
     hub.store.run("DELETE FROM local_page");
-    hub.after(() => hub.live.webKeys?.links.clear());
-    hub.store.run("UPDATE invite SET revoked=? WHERE revoked IS NULL", now);
     hub.store.run("INSERT OR REPLACE INTO setting VALUES ('auth.invalidBefore',?)", JSON.stringify(now));
+    hub.after(() => {
+      hub.live.webKeys?.links.clear();
+      for (const line of [...(hub.live.memberLines?.values() ?? [])]) try { line.close(); } catch {}
+    });
+  } else if (action === "cutover" && disconnectedDevices.length) {
+    const cutSet = new Set(disconnectedDevices);
+    if (hub.tables.local_page) {
+      for (const lp of hub.tables.local_page.all()) {
+        if (lp.issuer?.end && cutSet.has(lp.issuer.end)) hub.tables.local_page.drop(lp.id);
+      }
+    }
+    hub.after(() => {
+      if (hub.live.webKeys?.links) {
+        for (const [k, v] of [...hub.live.webKeys.links]) {
+          if (v?.issuer?.end && cutSet.has(v.issuer.end)) hub.live.webKeys.links.delete(k);
+        }
+      }
+      for (const devId of disconnectedDevices) {
+        const line = hub.live.memberLines?.get(devId);
+        if (line) try { line.close(); } catch {}
+      }
+    });
   }
   const nextKeyId = pending && pinInfo(pending.own.pin).keyId;
   const say = pending ? `Staged next key ${nextKeyId}.` : action === "now"
-    ? "Emergency key rotation complete; re-invite approved devices." : `Promoted server key ${active.keyId}.`;
+    ? "Emergency key rotation complete; re-invite approved devices."
+    : disconnectedDevices.length
+      ? "Promoted server key " + active.keyId + "; disconnected unacknowledged devices (" + disconnectedDevices.join(", ") + ") — re-invite required."
+      : `Promoted server key ${active.keyId}.`;
   hub.emit("hub.key", { ref: "machine/" + machineName(hub), zone: null, by: "hub", level: 1,
-    class: "access", text: say, data: { action } });
+    class: "access", text: say, data: { action, ...(disconnectedDevices.length && { disconnectedDevices }) } });
   return { ok: true, action, currentKeyId: active.keyId, pins, say, ...(pending ? { nextKeyId } : { fingerprint: own.pin }),
     ...(action === "now" && { sessionsInvalidatedBefore: now, reinviteRequired: true }),
+    ...(action === "cutover" && {
+      disconnectedDevices,
+      ...(disconnectedDevices.length && { reinviteDevices: disconnectedDevices, reinviteRequired: true })
+    }),
     next: pending ? "swarm server key --cutover" : "swarm server show" };
 }
 
@@ -353,13 +448,31 @@ export async function rotateServerKey(hub, args, caller, { now = hub.now(), dist
   if (!atTerminal(caller)) throw problemOf("right", "only the local installation owner may rotate server keys");
   const flags = ["next", "cutover", "now"].filter(flag => args[flag]);
   if (flags.length > 1) throw problemOf("usage", "pass only one of --next, --cutover or --now");
+  const disconnect = Boolean(args.disconnect);
+  if (disconnect && flags[0] !== "cutover") throw problemOf("usage", "use --disconnect with --cutover");
   if (!flags.length) {
     const view = getKeyRotationState(hub, now);
     return { ok: true, ...view, say: view.current ? `Current server key ${view.current.keyId}.` : "No public identity yet." };
   }
   const action = flags[0];
-  const apply = () => changeKey(hub, action, now);
-  const result = action === "now" ? await deviceWrite(hub, apply) : (caller.commit ?? (fn => hub.tx(fn)))(apply);
+  const plan = planKeyChange(hub, action, now, { disconnect });
+  if (caller?.dry && action === "cutover") {
+    const { active, pins, acknowledgedDevices, disconnectedDevices } = plan;
+    const say = disconnectedDevices.length
+      ? "Would promote server key " + active.keyId + " and disconnect unacknowledged devices (" + disconnectedDevices.join(", ") + "); re-invite required."
+      : "Would promote server key " + active.keyId + ".";
+    return {
+      ok: true, dry: true, action, currentKeyId: active.keyId, pins,
+      acknowledgedDevices, disconnectedDevices,
+      ...(disconnectedDevices.length && { reinviteDevices: disconnectedDevices, reinviteRequired: true }),
+      say, next: "swarm server key --cutover" + (disconnectedDevices.length ? " --disconnect" : "")
+    };
+  }
+  if (action === "now" || (action === "cutover" && plan.disconnectedDevices.length)) {
+    await deviceWrite(hub, () => revokeDevicesForKeyChange(hub, action, now, plan.disconnectedDevices));
+  }
+  const commitLocal = caller.commit ?? (fn => hub.tx(fn));
+  const result = commitLocal(() => applyLocalKeyState(hub, action, now, plan));
   await hub.flushed();
   if (hub.live.public) {
     if (action === "next") hub.modules.member.syncPublicPins?.(hub);

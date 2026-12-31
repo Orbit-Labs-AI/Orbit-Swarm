@@ -1,4 +1,7 @@
 import { fail } from "../../core/answer.mjs";
+import { graphOf } from "../task.mjs";
+import { graph, pulls, weight } from "./aim.mjs";
+import { history } from "./plan.mjs";
 import { CODES } from "../trouble/codes.mjs";
 import { dayOf } from "../../core/clock.mjs";
 
@@ -128,6 +131,14 @@ export function giveWay(hub, task, request) {
   if (!hub.setting("stepAside") || task.priority !== 0) return;
   if (hub.store.value("SELECT 1 FROM dispatch_pause WHERE reason='urgent' AND resumed IS NULL LIMIT 1")) return;
   const day = dayOf(hub).since;
+  const open = graphOf(hub, "state NOT IN ('done','dropped')");
+  let pullOf = weight;
+  try {
+    const { duration } = history(hub);
+    pullOf = pulls(graph(open), duration, hub.now());
+  } catch (err) {
+    if (!/dependency cycle/i.test(err?.message ?? "")) throw err;
+  }
   const rows = [];
   for (const row of hub.tables.lease.all("WHERE state='held' AND what='work' AND session IS NOT NULL")) {
     const t = hub.tables.task.get(row.task);
@@ -136,9 +147,9 @@ export function giveWay(hub, task, request) {
     if (!s || s.state === "blocked" || s.ask) continue;
     if (request.agent.model && request.agent.model !== s.model) continue;
     const stepped = hub.store.value("SELECT 1 FROM dispatch_pause WHERE session=? AND day=?", row.session, day);
-    rows.push({ ...row, priority: t.priority, pull: [8,4,2,1][t.priority], stepped });
+    rows.push({ ...row, priority: t.priority, pull: pullOf(t), stepped });
   }
-  const candidate = aside(rows, request);
+  const candidate = aside(rows, { ...request, priority: request.priority ?? task.priority });
   if (candidate) return pause(hub, candidate, "urgent", { task: task.id });
 }
 

@@ -125,6 +125,8 @@ test("Trial 5 (#36890): cross-version 0.1.1 lead pairs cleanly with 0.1.0-built-
   assert.equal(fol.store.get("SELECT digest FROM ruleset WHERE id=1").digest, leadRulesetDigest);
   assert.equal(activeSet(fol).id, 1);
   assert.deepEqual(lead.ledger.picture.compare(fol.ledger.picture.sums()), []);
+  assert.equal(lead.tables.trouble.count("code='version.old'"), 0);
+  assert.equal(fol.tables.trouble.count("code='version.old'"), 0);
 });
 
 test("Trial 5 (#36890): real bootstrap failure is surfaced cleanly and lead never leaks *1 block reservations on retry", { timeout: 15000 }, async t => {
@@ -172,4 +174,42 @@ test("Trial 5 (#36890): real bootstrap failure is surfaced cleanly and lead neve
   const retrySeq = await lead.ledger.numbers.grant({ requests: reqs, seed: 1 }, "laptop");
   assert.equal(retrySeq, firstSeq);
   assert.equal(lead.store.value("SELECT count(*) FROM block WHERE ledger='laptop'"), blocksAfterFirst);
+});
+
+test("Trial 5 (#36933): the leader raises an actionable upgrade trouble when an older follower rejects its picture", { timeout: 15000 }, async t => {
+  const lead = kernel(t), fol = kernel(t);
+  await lead.start();
+  await fol.start();
+  const [ac, at] = (await lead.do("link.init", { words: ["studio"], options: { port: 0 } })).split(" ");
+  const bc = await fol.do("link.init", { words: ["laptop"], options: { lead: "studio" } });
+
+  // A shipped 0.1.0 follower rejects the newer built-in catalogue in its strict #bootstrap and loops.
+  fol.ledger.picture.install = () => { throw new Error("the picture would hide a local branch or trimmed frontier"); };
+
+  await lead.do("link.add", { words: [bc] });
+  const offline = once(fol.peer, "offline");
+  await fol.do("link.add", { words: [ac], options: { at } });
+  await offline;
+
+  const until = async (fn, ms = 6000) => {
+    const stop = Date.now() + ms;
+    while (Date.now() < stop) {
+      const value = fn();
+      if (value) return value;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    throw Error("timed out waiting for the leader trouble");
+  };
+  const trouble = await until(() => lead.tables.trouble.all().find(row => row.code === "version.old"));
+  assert.equal(trouble.class, "network");
+  assert.equal(trouble.thing, "machine/laptop");
+  assert.match(trouble.what, /laptop/);
+  assert.match(trouble.what, /0\.1\.0/);
+  assert.match(trouble.what, /swarm update/);
+  assert.equal(trouble.state, "human");
+  const events = () => lead.events.count("kind='peer.drift' AND code='version.old'");
+  assert.equal(events(), 1);
+  await new Promise(resolve => setTimeout(resolve, 800));
+  assert.equal(events(), 1);
+  assert.equal(lead.tables.trouble.all().filter(row => row.code === "version.old").length, 1);
 });

@@ -322,9 +322,12 @@ export async function trial(hub, id, { run, spend }) {
 }
 
 export function unrecognized(hub, id, odd, count) {
-  if (odd * 100 <= count || hub.tables.harness.get(id)?.state !== "good") return false;
-  hub.tables.harness.set(id, { state: "new", why: "protocol changed" });
+  if (count < 100 || odd * 100 <= count || hub.tables.harness.get(id)?.state !== "good") return false;
+  hub.tables.harness.set(id, { state: "trying", why: "protocol changed" });
   hub.count("fault.harness");
+  hub.later?.("harness.canary/" + id, 0, () => {
+    if (!hub.closing) check(hub, id).catch(() => {});
+  });
   return true;
 }
 
@@ -419,7 +422,7 @@ export function offers(hub, { harness, model, needs = [], not = [], apart, perso
         if (apart && [apart].flat().includes(family)) continue;
         choices.push({ harness: row.id, machine: row.machine ?? hub.ledger?.id ?? "here", can, keeps: can.keeps,
           account: account.id, same: account.same ?? null, model: id, name: m.name ?? data.name ?? id,
-          family, window: m.window ?? data.window,
+          family, window: m.window ?? data.window ?? 200_000,
           levels: m.levels ?? data.levels ?? (data.level ? [data.level] : []),
           price: m.price ?? null, hour: m.hour ?? null, room: row.most ?? null, sessions: row.sessions ?? [],
           ...(includeUntried && { ready }) });

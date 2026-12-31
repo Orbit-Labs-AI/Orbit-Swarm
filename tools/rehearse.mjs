@@ -53,9 +53,10 @@ function sign(base) {
   }
   let previousIndex;
   for (const version of [before, after]) {
-    const release = packCore({ version, outDir: join(base, "stage"), nodeBin, archives: false });
+    const release = packCore({ version, outDir: join(base, "stage"), nodeBin, official: true, archives: false });
+    assert.equal(readJsonSafe(join(release.treeDir, "app", "package.json"))?.makers, "https://swarm-team.fhxgs.cc");
     previousIndex = signRelease({ coreTrees: [release.treeDir], outDir: mirror, version, xz: false, previousIndex,
-      privateKeyPem: key.private_pem, installShPath: join(CODE, "install.sh") }).index;
+      privateKeyPem: key.private_pem, installShPath: join(CODE, "install.sh"), allowPartial: true }).index;
   }
   return { mirror, pin: key.pubkey_b64 };
 }

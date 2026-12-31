@@ -940,7 +940,10 @@ export const CMD_ZH = Object.freeze({
   "server.leave": { say: "将此成员设备与服务器断开连接，同时保留本地工具" },
   "server.key": {
     say: "使用双指纹重叠确认机制轮换服务器 TLS 身份密钥",
-    about: { next: "在正式切换前预置下一版 TLS 密钥" }
+    about: {
+      next: "在正式切换前预置下一版 TLS 密钥",
+      disconnect: "切换时明确断开尚未确认新指纹的设备（需重新邀请）"
+    }
   },
   "server.move": { say: "逐步将分区与主节点身份迁移到已配对的对端服务" },
   "server.rest": {
@@ -1025,7 +1028,7 @@ export const CMD_ZH = Object.freeze({
     }
   },
   "task.chain": { say: "显示某项任务的全部前置依赖与后续依赖链" },
-  "task.drop": { say: "取消该任务并标记为不再执行" },
+  "task.drop": { say: "取消该任务并标记为不再执行", about: { defer: "先暂停任务，并在撤销窗口结束后再执行取消" } },
   "task.fail": { say: "以验证者身份记录不通过结论：问题所在、观察现象与预期结果" },
   "task.free": { say: "恢复已暂停的任务，或在检查失败后开启新一轮" },
   "task.give": { say: "将任务及其整个任务包转交给另一个会话" },
@@ -1100,7 +1103,12 @@ export const CMD_ZH = Object.freeze({
   },
   uninstall: {
     say: "干净卸载本程序拥有的文件，或取消注册已停止的看板",
-    about: { "confirm-path": "要取消注册的精确看板目录路径" }
+    about: {
+      "confirm-path": "要取消注册的精确看板目录路径",
+      "keep-data": "保留看板数据（默认）",
+      "remove-data": "同时删除看板数据、工作区和钥匙串条目",
+      force: "已弃用；不会跳过未保存的 Git 检查"
+    }
   },
   up: { say: "启动守护进程与调度服务（即使此前曾手动停止）" },
   update: {

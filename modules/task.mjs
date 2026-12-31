@@ -7,7 +7,7 @@ import { access, allows, local, may, stagedBriefCaller } from "../core/rights.mj
 import { contextOf, explicit, graphOf, lookup, OVER, row, taskReads } from "./task/reads.mjs";
 import { chief, leads, machineOf } from "../core/hub.mjs";
 import { halt, lift } from "./human/halt.mjs";
-import { halted } from "./human/halt-scope.mjs";
+import { halted, previewHalt } from "./human/halt-scope.mjs";
 import { assertion } from "./log.mjs";
 import { oneOf, short, some } from "../core/text.mjs";
 import { familyOf, keyOf, resolveModel } from "./session/models.mjs";
@@ -1035,10 +1035,16 @@ export function assignments(assign, finishTake) {
         return finishTake ? finishTake(hub, taken, caller) : taken;
       }
     },
-    "task.give": { right: "lead", also: { to: "say" }, at: taskHome, waits: true,
+    "task.give": { right: "lead", also: { to: "say" }, at: taskHome, waits: true, preview: true,
       say: "pass a task and its pack to another session", args: "<id:task> <to:agent>", eg: ["swarm task give T12 @ben"],
       async run(hub, { id, to }, caller) {
-        await saveBeforeTransfer(hub, editable(hub, id), to);
+        const t = editable(hub, id);
+        if (caller.dry) {
+          const p = previewHalt(hub, "task/" + t.id, { now: false });
+          const facts = [...p.facts, `handing ${t.id} to ${to} saves current work and transfers ownership`];
+          return { preview: true, scope: p.scope, facts, summary: facts.join("; "), say: facts.join("; ") };
+        }
+        await saveBeforeTransfer(hub, t, to);
         return caller.commit(() => assign(hub, editable(hub, id), to, caller, { transfer: true }));
       }
     },
@@ -1321,10 +1327,15 @@ export const task = {
       say: "record an exception without overriding a person or a landing check", args: "<id:task> <why:text...>", eg: ["swarm task accept T9 \"good enough for the demo\""],
       run: (hub, { id, why }, caller) => accept(hub, editable(hub, id), caller, why)
     },
-    "task.hold": { right: "work", undo: "task.free", at: taskHome,
+    "task.hold": { right: "work", undo: "task.free", at: taskHome, preview: true,
       say: "pause the task until it is freed", args: "<id:task> [why:text...]", eg: ["swarm task hold T12"],
       run(hub, { id, why }, caller) {
         const { t, human } = pausable(hub, id, caller);
+        if (caller.dry) {
+          const p = previewHalt(hub, "task/" + t.id, { now: false });
+          const facts = [...p.facts, `pausing ${t.id} holds current work until resumed`];
+          return { preview: true, scope: p.scope, facts, summary: facts.join("; "), say: facts.join("; ") };
+        }
         if (human) halt(hub, "task/" + t.id, { why }, caller);
         inform(hub, t, caller.name, "paused");
         const pause = human && (t.state === "doing" ? t.owner : t.state === "verify" ? t.verifier : null);
@@ -1341,11 +1352,32 @@ export const task = {
         inform(hub, t, caller.name, "released");
       }
     },
-    "task.drop": { right: "work", at: taskHome, say: "it will not be done", args: "<id:task> <why:text...>", eg: ["swarm task drop T14 \"nobody needs it\""],
-      run(hub, { id, why }, caller) {
+    "task.drop": { right: "work", undo: "task.free", at: taskHome, preview: true,
+      say: "it will not be done", about: { defer: "Pause first and drop after the undo window" }, args: "<id:task> <why:text...> --defer?", eg: ["swarm task drop T14 \"nobody needs it\""],
+      run(hub, { id, why, defer }, caller) {
         const task = editable(hub, id);
         within(hub, caller, task.zone);
         protect(hub, task, caller);
+        if (caller.dry) {
+          const p = previewHalt(hub, "task/" + task.id, { now: false });
+          const waitSec = hub.setting("undoFor");
+          const outcome = defer ? `pauses ${task.id} first and drops it after ${waitSec} s unless undone` : `stops ${task.id} and marks it dropped`;
+          const facts = [...p.facts, outcome];
+          return { preview: true, scope: p.scope, facts, summary: facts.join("; "), say: facts.join("; ") };
+        }
+        if (defer) {
+          const pause = access(hub, caller).human && (task.state === "doing" ? task.owner : task.state === "verify" ? task.verifier : null);
+          if (task.state !== "held") {
+            inform(hub, task, caller.name, "paused");
+            move(hub, task.id, "held", caller.name, { level: 1, text: why, pause });
+          }
+          const due = hub.now() + hub.setting("undoFor") * 1000;
+          const h = halt(hub, "task/" + task.id, {
+            why, now: false,
+            then: { verb: "task.drop", args: { id: "T" + task.number, why }, at: due }
+          }, caller);
+          return { id: task.id, n: task.number, state: "held", haltId: h.id, deferred: true, queued: { due } };
+        }
         liftPauses(hub, task, caller);
         move(hub, task.id, "dropped", caller.name, { level: 1, text: why });
       } }

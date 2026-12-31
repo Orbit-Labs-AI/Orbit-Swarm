@@ -354,7 +354,8 @@ test("L2 stranger installs from a signed mirror in a clean temp HOME and runs RE
     minVersion: pkg.version,
     publishedAt: "2026-12-31T00:00:00Z",
     installShPath: path.join(CODE, "install.sh"),
-    xz: !!native
+    xz: !!native,
+    allowPartial: true
   });
   for (const { file, sha256: expected } of Object.values(index.releases[pkg.version].targets[target]))
     assert.equal(sha256(fs.readFileSync(path.join(mirror, file))), expected, file);
@@ -424,9 +425,12 @@ test("L2 stranger installs from a signed mirror in a clean temp HOME and runs RE
   assert.match(runSwarm(["server", "backup"]), /^ok:/);
   assert.match(runSwarm(["down"]), /ended/);
 
-  // Clean uninstall documented in README
+  // Clean uninstall keeps board data by default, and --remove-data removes it cleanly
   runSwarm(["uninstall", "--yes"]);
   assert.equal(fs.existsSync(swarmBin), false);
+  assert.equal(fs.existsSync(path.join(swarmHome, "current")), false);
+  assert.equal(fs.existsSync(swarmRoot), true);
+  execFileSync(process.execPath, [path.join(CODE, "bin/swarm"), "uninstall", "--remove-data", "--yes"], { env, encoding: "utf8", timeout: 15_000 });
   assert.equal(fs.existsSync(swarmHome), false);
   assert.equal(sha256(fs.readFileSync(zshrc)), beforeZsh);
 });

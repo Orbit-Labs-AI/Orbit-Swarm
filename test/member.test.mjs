@@ -199,8 +199,9 @@ test("M2 a roster projects visible grants and devices without credentials or pri
   const own = roster(admin).find(row => row.id === "ana");
   assert.equal(own.deviceCount, 1);
   assert.deepEqual(own.grants, [{ zone: "docs", right: "admin", until: null }]);
-  assert.equal(roster(reader).find(row => row.id === "ana").deviceCount, 0);
-  assert.deepEqual(h.read("person", { id: "ana" }, reader).devices, []);
+  assert.deepEqual(roster(reader).find(row => row.id === "ana").grants, [{ zone: "docs", right: "admin", until: null }]);
+  assert.equal(roster(reader).find(row => row.id === "ana").deviceCount, null);
+  assert.equal(h.read("person", { id: "ana" }, reader).devices, null);
   const [device] = h.read("person", { id: "ana" }, admin).devices;
   assert.equal(device.system, "synthetic");
   assert.equal(device.seen, "1000");

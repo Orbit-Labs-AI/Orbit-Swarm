@@ -10,7 +10,7 @@ import { hold, originalObject, originals, recover, retire, retired } from "../co
 import { visibleObjects } from "../core/window.mjs";
 import { cut, prefix } from "../core/closing.mjs";
 import { move, resumeMoves } from "../core/home.mjs";
-import { PROTOCOL } from "../core/release.mjs";
+import { PROTOCOL, compareSemver } from "../core/release.mjs";
 import pkg from "../package.json" with { type: "json" };
 import { expectWipes } from "../core/erasure.mjs";
 import { fingerprint, identity, Link, listener, negotiate, records, secure, ssh } from "../core/link.mjs";
@@ -46,6 +46,7 @@ async function* journal(hub, have, from, stream, link) {
 export class Peers extends EventEmitter {
   #night;
   #syncFailures = new Map();
+  #stalled = new Map();
   #offClock;
   #nightSteady = 0;
   #comparing = new Set();
@@ -97,6 +98,31 @@ export class Peers extends EventEmitter {
 
   handle(kind, fn) { this.handlers.set(kind, fn); }
   syncError(id) { return this.#syncFailures.get(id)?.message; }
+  #stalledFollowing(remote, link) {
+    const { hub, own } = this, { ledger } = hub, info = link?.info;
+    if (!ledger || !info || link.sealed || own.witness) return;
+    let older = false;
+    try { older = compareSemver(info.version, pkg.version) < 0; } catch {}
+    const fresh = !info.heads?.[ledger.seed];
+    const behind = ledger.acked(remote, ledger.seed) < ledger.seq(ledger.seed);
+    if (!fresh || !behind) { this.#stalled.delete(remote); return; }
+    const now = hub.now(), prior = this.#stalled.get(remote);
+    const entry = prior && now - prior.at <= 60000 && prior.version === info.version
+      ? { ...prior, count: prior.count + 1, at: now }
+      : { count: 1, at: now, version: info.version, reported: false };
+    this.#stalled.set(remote, entry);
+    if (entry.count < 3 || entry.reported) return;
+    entry.reported = true;
+    const update = older
+      ? remote + " runs " + info.version + ", older than this machine's " + pkg.version +
+        ", and cannot apply this board's newer built-in types and rulesets. Run swarm update on " + remote + ", then reconnect."
+      : remote + " runs " + info.version + " and cannot apply this board's built-in types and rulesets after 3 tries. " +
+        "Run swarm update on " + remote + " if it is an older installation, or check it for local work, then reconnect.";
+    hub.emit("peer.drift", {
+      by: "hub", ref: "machine/" + remote, thing: "machine/" + remote, level: 2, class: "network", code: "version.old",
+      text: update, data: { peer: remote, version: info.version, attempts: entry.count }
+    });
+  }
   #syncFailed(remote, link, error) {
     if (this.hub.closing || link.done || !error || error.name === "AbortError" || error.code === "away"
         || error.message === "ledger stream ended" || error.message === "link closed during replay") return;
@@ -349,6 +375,7 @@ export class Peers extends EventEmitter {
         this.sockets.delete(link);
         if (this.links.get(remote) !== link) return;
         this.links.delete(remote);
+        this.#stalledFollowing(remote, link);
         hub.later("clock:" + remote);
         this.emit("offline", remote, error);
         const fail = this.#syncFailures.get(remote);
@@ -463,6 +490,7 @@ export class Peers extends EventEmitter {
       if (entry.ack) {
         const { board, life, incarnation } = link.info;
         ledger.ack(from, entry.ack, this.copies(), { board, life, incarnation, objects: entry.objects });
+        if (ledger.acked(from, ledger.seed) > 0) this.#stalled.delete(from);
         const helm = this.hub.live.helm, initial = first && !!ledger.seq(ledger.seed);
         const kid = helm?.state.leader && ledger.acked(from, ledger.group) >= ledger.seq(ledger.group)
           && this.hub.store.value("SELECT kid FROM sealing");

@@ -21,21 +21,27 @@ learn({
 
 /** What a person writes himself, in the order in which he needs it. Answers come from the message that they belong to, notices from the hub, results from whoever did the work. */
 const ORDER = ["note", "question", "vote", "approval", "relay", "dialogue", "announcement", "decision"], OTHERS = ["answer", "notice", "result"];
+const TASK_BUILTINS = new Set(["build", "decision", "design", "docs", "fix", "module", "repair", "request", "research", "task", "test", "verify"]);
 /** A request isn't a message, but it is written in the same place: one says what one wants, and to whom it goes is not one's concern. */
 const REQUEST = { id: "order", title: "Request", about: "A wish of yours, or a whole list of them.", differs: "The lead reads it, plans the work and gives it out; you see here how far each point is.", verb: "order", form: { fields: [], options: [] } };
 const VERBS = { decision: "decide" };
 
-/** All types of messages that somebody may write, own ones after the built-in ones. */
+/** All types of messages (and non-abstract custom task types) that somebody may write, own ones after the built-in ones. */
 export function kinds() {
   const rows = typesOf("message"), at = (id) => ORDER.indexOf(id);
   const known = rows.length ? rows : ORDER.map((id) => ({ id, name: "message/" + id, title: id.replace(/^./, (c) => c.toUpperCase()) }));
-  return [REQUEST, ...known.filter(({ id, aside }) => !aside && !OTHERS.includes(id)).map((one) => ({ ...one, isOwn: at(one.id) < 0 })).sort((a, b) => a.isOwn - b.isOwn || at(a.id) - at(b.id))];
+  const customTasks = typesOf("task").filter((one) => !one.abstract && !TASK_BUILTINS.has(one.id)).map((one) => ({ ...one, id: "task/" + one.id, taskType: one.id, isTask: true, isOwn: true, verb: "task.add" }));
+  return [REQUEST, ...known.filter(({ id, aside }) => !aside && !OTHERS.includes(id)).map((one) => ({ ...one, isOwn: at(one.id) < 0 })).sort((a, b) => a.isOwn - b.isOwn || at(a.id) - at(b.id)), ...customTasks];
 }
-export const nameOfKind = (one) => titled(one, one.id);
+export const nameOfKind = (one) => titled(one, one.taskType ?? one.id);
 export const saysOfKind = (one) => [one.about, one.differs].filter(Boolean).map(translated);
 /** Everything about one of them: its fields, what may be given with a single message, and what an answer to it carries. It is asked for as soon as somebody chooses it. */
 export function kindAt(id) {
   if (id === "order") return REQUEST;
+  if (id.startsWith("task/")) {
+    const { data, error } = use("kind " + id, "type", { type: id }, { every: 60_000 });
+    return { id, taskType: id.slice(5), isTask: true, verb: "task.add", ...data, error };
+  }
   const { data, error } = use("kind " + id, "type", { type: "message/" + id }, { every: 60_000 });
   return { id, verb: VERBS[id] ?? "send", ...data, error };
 }

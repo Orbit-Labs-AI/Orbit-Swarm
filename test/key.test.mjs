@@ -410,7 +410,7 @@ test("J6.2, J6.1, J7.1 CLI key add hints --store file without hub trouble when k
   signRelease({
     coreTrees: [corePacked.treeDir], piTrees: [piPacked.treeDir], outDir: mirror,
     privateKeyPem: key.private_pem, keyEpoch: 1, version: "0.1.0", minVersion: "0.1.0",
-    publishedAt: "2026-12-31T00:00:00Z", installShPath: path.join(CODE, "install.sh"), xz: false
+    publishedAt: "2026-12-31T00:00:00Z", installShPath: path.join(CODE, "install.sh"), xz: false, allowPartial: true
   });
   // Advertise an xz target alongside gz to prove installArchive selects gz when xz is missing on PATH
   const idx = JSON.parse(fs.readFileSync(path.join(mirror, "releases.json"), "utf8"));

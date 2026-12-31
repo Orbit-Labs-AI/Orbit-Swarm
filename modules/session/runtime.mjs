@@ -9,9 +9,9 @@ import { mask } from "../../core/scrub.mjs";
 import { read as readSource } from "../../core/origin.mjs";
 import { adapter, check as checkHarness, effectiveGood, offers, unrecognized } from "../../harness/index.mjs";
 import { enforce, lacks, prepare as kitFor } from "../../harness/kit.mjs";
-import { recoverFailed } from "./rescue.mjs";
+import { recoverFailed, sweepArchives } from "./rescue.mjs";
 import { Shifts, wake } from "./shift.mjs";
-import { charge, measure, pressure, retry, finish } from "./care.mjs";
+import { charge, measure, pressure, finish } from "./care.mjs";
 import { localZone } from "../zone.mjs";
 import { back } from "./visit.mjs";
 import { tryHarness } from "./trial.mjs";
@@ -424,7 +424,10 @@ export function report(hub, s, r, row) {
     for (const [, state] of r.states) session.change(hub, s.name, { state, ask: fields.ask, why: fields.why });
     if (r.final && !row.why) fields.state = "lost";
   }
-  session.change(hub, s.name, fields, { progress: !r.faults.length && r.ended?.how !== "fault" && !!(r.step || r.said) });
+  session.change(hub, s.name, fields, {
+    progress: !r.faults.length && r.ended?.how !== "fault" && !!(r.step || r.said),
+    trial: Boolean(row.request?.trial)
+  });
   const allowanceFault = r.faults.find(f => f.class === "allowance");
   if (allowanceFault && moving && !row.request?.trial) {
     const until = allowanceFault.until ?? (hub.now() + 30 * 60_000);
@@ -631,8 +634,11 @@ async function release(hub, row) {
       hub.after(() => { try { hub.modules.session.go(hub, s.name, "T" + work.number + " was released. Continue from where you stopped."); } catch {} });
     }
   }
-  if (s.state === "lost" && !row.request?.trial) retryLost(hub, s);
-  else if (!row.request?.trial && ["working", "starting"].includes(s.state) &&
+  if (s.state === "lost" && !row.request?.trial && s.noted?.pendingRecover) {
+    const { pendingRecover: _pr, ...noted } = s.noted;
+    hub.tables.session.set(s.name, { noted });
+    hub.after(() => hub.modules.session.recover(hub, s.name, "session.lost"));
+  } else if (!row.request?.trial && ["working", "starting"].includes(s.state) &&
       ["program ended", "unconfirmed pipe write"].includes(row.why)) {
     hub.after(() => {
       const cur = hub.tables.session.get(s.name);
@@ -668,26 +674,6 @@ function handleAllowanceFault(hub, name, until) {
     } catch {}
   }
   armAllowanceRetry(hub, name, until);
-}
-
-function retryLost(hub, s) {
-  if (retryAfterHalt(hub, s)) return;
-  const n = s.noted?.failures ?? 0, delay = retry(n);
-  if (delay == null) {
-    if (s.before && !s.opened) {
-      hub.emit("session.failed", { ref: "session/" + s.name, zone: s.zone, data: { who: s.name, tries: n, why: s.why } });
-      hub.count("agent.failed", 1, { zone: s.zone });
-      hub.modules.session.close(hub, s.name, "launch failed");
-      return;
-    }
-    if (s.ended || s.after || s.noted?.target || s.noted?.rescuing) return;
-    hub.tables.session.set(s.name, { noted: { ...s.noted, rescuing: true } });
-    hub.count("agent.failed", 1, { zone: s.zone });
-    hub.order("session.rescue", { key: s.name + "/" + s.shift, data: { session: s.name, n: s.shift, tries: n, why: s.why } });
-    return;
-  }
-  hub.tables.session.set(s.name, { noted: { ...s.noted, failures: n + 1 } });
-  hub.later("retry/" + s.name, delay, () => hub.modules.session.recover(hub, s.name));
 }
 
 export function runtime(hub) {
@@ -727,8 +713,7 @@ function resumeStopped(hub, name) {
   const assigned = task?.state === "doing" ? task.owner : task?.state === "verify" ? task.verifier : null;
   const active = assigned === name || parent && assigned === parent.name && parent.task === s.task &&
     !parent.ended && !parent.held && !parent.after && !s.noted?.reported;
-  const current = hub.modules.session.change(hub, name, { state: active ? "lost" : "idle", ask: null });
-  if (active) retryLost(hub, current);
+  hub.modules.session.change(hub, name, { state: active ? "lost" : "idle", ask: null });
 }
 
 export function restore(hub, opts = {}) {
@@ -812,6 +797,12 @@ async function restoreInner(hub, { rest = false } = {}) {
         activeFolders: hub.modules.env?.active?.(hub), maxRemove: 100, budgetMs: 200
       });
     } catch (error) { hub.fault("session.restore.shifts", error); }
+    const runArchiveSweep = async () => {
+      if (hub.closing) return;
+      try { await sweepArchives(hub); } catch (error) { hub.fault("session.archives", error); }
+      if (!hub.closing) hub.later("session.archives", 86_400_000, runArchiveSweep);
+    };
+    await runArchiveSweep();
     if (process.platform === "darwin" && !hub.closing) {
       hub.after(async () => {
         try {
@@ -919,10 +910,19 @@ export const jobs = {
           if (error.code !== "LEASE_UNAVAILABLE") {
             try { scheduled(() => hub.modules.telemetry?.recordError?.(hub, error, { zone: current?.zone })); } catch {}
           }
-          if (current && !current.ended && !current.held && current.shift === row.n)
+          if (current && !current.ended && !current.held && current.shift === row.n) {
             hub.modules.session.close(hub, row.session, why, "hub", {
               failure: { cause: error.code ?? error.error ?? error.message ?? "launch failed", why: error.message ?? "launch failed" }
             });
+            if (error.code !== "LEASE_UNAVAILABLE") {
+              hub.emit("session.failed", {
+                ref: "session/" + row.session, zone: current.zone, by: "hub", level: 2,
+                class: "crash", code: "start.failed", thing: "session/" + row.session,
+                text: mask(error.message || why).slice(0, 300),
+                data: { who: row.session, session: row.session, task: current.task, why: error.message ?? why, code: "start.failed", thing: "session/" + row.session, exhausted: true }
+              });
+            }
+          }
           if (error.code === "LEASE_UNAVAILABLE") return false;
           error.noEffect = true;
         }

@@ -228,6 +228,10 @@ test("S1-09(1) help and nativeHelp render localized Chinese when lang=zh while p
   assert.equal(zhError({ say: "there is no notice type notice/bogus-type-xyz (swarm type list --board notice)" }), "没有通知类型 notice/bogus-type-xyz（运行 swarm type list --board notice 查看）。");
   assert.match(zhError({ say: "unknown command: swarm help" }), /未知命令/);
   assert.match(zhError({ say: "The hub was stopped. Start it with swarm up." }), /调度服务已停止/);
+  assert.equal(zhError({ say: "<id> is missing" }), "缺少必需参数：<id>。");
+  assert.equal(zhError({ say: "there is no such local file" }), "没有这个本地文件。");
+  assert.equal(zhError({ say: "a vote needs options: --set options=…" }), "投票缺少必填字段 options：请加 --set options=…。");
+  assert.equal(zhError({ say: "there is no zone nosuchzone; choose core" }), "没有分区 nosuchzone；可选分区：core。");
 
   const enPriceSet = help(table, ["price", "set"]);
   assert.match(enPriceSet, /--read\s+USD per million cached-read tokens/);

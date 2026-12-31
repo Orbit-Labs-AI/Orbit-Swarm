@@ -143,7 +143,7 @@ Agent 作为独立系统进程运行在平台隔离层内（macOS 使用 Seatbel
 
 ## 子系统一览
 
-Orbit Swarm 包含 36 个注册模块、331 条命令（224 个写操作与 107 个读操作）、207 张 SQL 表、286 种事件及 19 个类型化错误码，协议版本为 `1.1`。自动生成参考见[模块](docs/modules.md)、[命令](docs/commands.md)、[HTTP 地址](docs/http.md)与[错误](docs/errors.md)。
+Orbit Swarm 包含 36 个注册模块、331 条命令（224 个写操作与 107 个读操作）、208 张 SQL 表、288 种事件及 19 个类型化错误码，协议版本为 `1.1`。可查阅[功能矩阵数据库](docs/reference/features.zh-CN.md)，或浏览自动生成参考：[模块](docs/modules.md)、[命令](docs/commands.md)、[HTTP 地址](docs/http.md)与[错误](docs/errors.md)。
 
 | 分层 | 核心子系统 | 主要模块 | 文档 |
 | --- | --- | --- | --- |
@@ -223,9 +223,9 @@ swarm demo
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/architecture-zh-dark.svg">
-    <img src="docs/assets/diagrams/architecture-zh-light.svg" alt="Orbit Swarm 四层核心架构图。第一层统一入口与安全门禁：命令行 swarm、网页与移动端 PWA（:4724 与 :4725 SSE）、HTTP API、MCP 工具与程序身份统一汇入横向门禁条，依次经模块声明注册表、五级分区权限（ACL）与 guard 防护（密钥拦截与提示词防御）。第二层持久化调度服务内核：单一 Node 26 进程承载 36 个模块与零轮询事件总线，包含共享类型与规则引擎的统一三看板抽象（消息看板、任务看板、资料库与产物）以及编排与控制平面四支柱（调度与额度、分区与隔离、检查与代码库、守护、故障与遥测）。第三层持久化存储与高可用底座：SQLite WAL 账本（board.db）、SHA-256 内容寻址存储、系统钥匙串、AES-256-GCM 加密备份与小于 1 秒自动拉起的看守进程。第四层左右分栏：左侧为沙箱化 Agent 运行时（macOS Seatbelt 与 Linux bubblewrap 加 cgroups 隔离独立 Git 工作树，运行 Claude Code、Codex、Pi 及 Antigravity、Copilot、OpenCode、DSH、Qwen Code、Kimi、goose 等 ACP Agent）；右侧为分布式对等集群与远程成员（PQ-TLS 1.3 全双工与多数派见证切换的对等调度节点、带分区裁剪视图与离线 --once 队列的成员设备，以及 GitHub 与模型服务商）。" width="100%">
+    <img src="docs/assets/diagrams/architecture-zh-light.svg" alt="Orbit Swarm 核心架构图，左栏为四层递进结构，右栏为自研五层协议栈。左栏：入口与门禁（命令行、网页/PWA、HTTP/SSE、MCP 与机器人经声明注册、五级权限与安全防护进入核心，SSE 实时回传）、Hub 核心（36 个模块，统一三看板接入调度与配额、分区与隔离、检查与代码库、守护与遥测）、香槟金色分布式统一抽象层（统一标号与寻址 #58、T12、A12、swarm:/zone，按分区归属与离线 --once 队列，SQLite WAL board.db、内容对象、钥匙串与备份、看守进程）以及执行与多机集群（Seatbelt 与 bubblewrap 系统沙箱隔离 Claude Code、Codex、Pi、Antigravity 与 ACP，右侧为金色 *1:57 复制账本连接的 Mac mini 对等节点、笔记本与手机远程成员以及 GitHub 与模型接口）。右栏：自研五层协议栈，每层以编号与直观图形组件呈现（L5 类型化看板操作、L4 权限与安全防护、L3 成帧与统一寻址、L2 多数派账本复制、L1 PQ-TLS · h2 · 套接字）。" width="100%">
   </picture><br>
-  <em>四层核心架构：统一入口与安全门禁、含三看板与控制平面的单一调度进程、SQLite WAL 持久化底座，以及沙箱 Agent 运行时与分布式对等集群。</em>
+  <em>核心架构：统一门禁与三看板 Hub 内核、提供统一标号与寻址的分布式统一抽象层、沙箱运行时与多机集群，以及自研五层协议栈。</em>
 </p>
 
 依赖严格向下单向流动：入口（命令行、`127.0.0.1:4724` 上的 HTTP、Unix 套接字 `hub.sock`、MCP、网页端）调用已声明模块，模块调用 `core/`。单个调度服务进程以 WAL 模式写入唯一的 SQLite 数据库（`node:sqlite`，开启 `fullfsync=ON`、`checkpoint_fullfsync=ON`、`secure_delete=ON`，WAL 上限 8 MiB）。每次变更先提交落盘，再经 SSE（`Last-Event-ID`）广播事件。调度与唤醒基于事件与显式截止时间，不使用轮询。可规则化的逻辑留在服务端，需要判断的工作交给 Agent 与人。基于 Node 26 构建，零 npm 依赖。完整设计见 [Wiki 第 1 章](docs/wiki/01-structure.zh-CN.md)。
@@ -275,6 +275,7 @@ Orbit Swarm 负责协作调度，不替代模型进行规划或代码评审；�
 | 快速上手 | [安装](#安装)与[最初十分钟](docs/guide/start.zh-CN.md) |
 | 分步教程 | [7 篇实践教程](docs/README.zh-CN.md#教程)，覆盖 Agent 接入、需求执行、审批、协作、运维与自定义类型 |
 | 架构 Wiki | [11 章核心文档](docs/README.zh-CN.md#wiki)，从进程拓扑到故障恢复 |
+| 功能数据库 | [功能矩阵数据库](docs/reference/features.zh-CN.md)，将全部 68 项功能映射到模块、数据表、命令与文档 |
 | 自动生成参考 | [命令](docs/commands.md) · [HTTP 地址](docs/http.md) · [错误](docs/errors.md) · [模块](docs/modules.md) · [术语表](docs/glossary.md) |
 
 执行 `swarm doctor` 诊断本机环境问题，处理方法见[出了问题怎么办](docs/wiki/11-when-something-fails.zh-CN.md)。缺陷反馈请提交 [GitHub Issue](https://github.com/Orbit-Labs-AI/Orbit-Swarm/issues)，安全漏洞请按 [SECURITY.zh-CN.md](SECURITY.zh-CN.md) 私下报告，提交修改前请阅读 [CONTRIBUTING.zh-CN.md](CONTRIBUTING.zh-CN.md)。

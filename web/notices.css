@@ -72,6 +72,12 @@ main.notices > .notice-book { margin-top: var(--s12); }
 .points-of > li > b { color: var(--soft); font-weight: var(--medium); }
 .points-of > li > :is(p, textarea) { grid-column: 2 / -1; margin-bottom: var(--s8); }
 .points-of > .back > span { color: var(--warn); }
+.points-of > li > .point-meta { font-size: var(--small); margin-bottom: var(--s4); }
+.points-of > li > .point-diff { font-size: var(--small); color: var(--warn); margin-bottom: var(--s4); }
+.decided-without { display: grid; gap: var(--s8); margin-top: var(--s8); padding-top: var(--s12); border-top: 1px solid var(--line); }
+.decided-without h3 { font-size: var(--small); color: var(--soft); font-weight: var(--medium); }
+.without-of { display: grid; gap: var(--s4); }
+.without-of > li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--s12); }
 .steps-of { display: grid; gap: var(--s16); }
 .steps-of > li > * + * { margin-top: var(--s4); }
 .steps-of > li > :not(.tick) { margin-inline-start: calc(var(--icon) + var(--s8)); }

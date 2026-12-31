@@ -1,4 +1,4 @@
-import { again, forget, offer, takeBack, waiting, withdraw } from "./act.js";
+import { again, confirmTouch, forget, offer, takeBack, waiting, withdraw } from "./act.js";
 import { doneWith, wishOf } from "./deeds.js";
 import { h } from "./dom.js";
 import { reload, shutSince } from "./gate.js";
@@ -16,7 +16,7 @@ learn({
   "Cut off. You see what was there at {clock}.": "连接已断开，当前显示{clock}的内容。", "Connect now": "立即重连", "# act waits": "{n}条等待发出", "# acts wait": "{n}条等待发出",
   "This browser can't keep what you write: closing the page loses what isn't sent yet.": "此浏览器无法保存你写的内容，关闭页面会丢失尚未发出的部分。", "Your sign-in has run out. Open the page with a new link; what you have written stays here.": "登录已过期。请用新的链接打开页面，已写的内容会保留。",
   "Waits to be sent: {what}": "等待发出：{what}", Undo: "撤销", "Not done: {what}": "未执行：{what}", "This may have happened: {what}": "可能已经执行：{what}", "Not sent for a day: {what}": "已超过一天没有发出：{what}",
-  "Look first": "先查看", "It is settled": "已确认", "Do it again": "重新执行", "Send it": "仍然发出", "Leave it": "不再发出", "Good": "知道了",
+  "Look first": "先查看", "It is settled": "已确认", "Do it again": "重新执行", "Send it": "仍然发出", "Leave it": "不再发出", "Good": "知道了", "Confirm with passkey to send": "使用通行密钥确认并发送", "Passkey confirmation needed: {what}": "需要通行密钥确认：{what}",
   "A new version is ready. It opens when you have finished writing.": "新版本已就绪，写完后自动载入。", "Open it now": "立即载入", "This page is older than the server, and loading it again has not helped.": "页面版本比服务器旧，重新载入后仍未更新。",
   "The server has too much to do just now. What is missing here comes by itself.": "服务器正忙，缺少的内容稍后会自动出现。",
   "There is no line to the server. The page opens by itself as soon as there is one.": "连不上服务器，恢复连接后页面会自动打开。", "There is no line to the server; the last one was at {when}. The page opens by itself as soon as there is one.": "连不上服务器，上次连接是{when}。恢复连接后页面会自动打开。",
@@ -63,14 +63,15 @@ export function bar() {
   if (!state.ready) return null;
   if (state.isOld && !isWriting() && reload()) return null;
   const all = waiting(), kept = all.filter((one) => one.state === "kept"), refused = all.findLast((one) => one.state === "refused"), unsure = all.find((one) => one.state === "unsure"), at = now();
-  const cut = cutSince(), slow = kept.find((one) => at - one.at > SLOW);
-  if (cut === undefined && !slow && kept.length) wake(kept[0].at - state.skew + SLOW);
+  const cut = cutSince(), touchKept = kept.find((one) => one.needsTouch), plainKept = kept.filter((one) => !one.needsTouch), slow = plainKept.find((one) => at - one.at > SLOW);
+  if (cut === undefined && !slow && plainKept.length) wake(plainKept[0].at - state.skew + SLOW);
   const lines = [];
   if (state.who?.as) lines.push(line("preview", t("Viewing as {who} (read-only).", { who: state.who.as }), ["Exit preview", () => choose({ as: undefined })]));
   if (state.isOut) lines.push(line("out", t("Your sign-in has run out. Open the page with a new link; what you have written stays here.")));
   else if (cut) lines.push(line("cut", [state.line ? t("The server of {by} can't be reached. You see what was there at {clock}.", { by: host(), clock: clock(cut) }) : t("Cut off. You see what was there at {clock}.", { clock: clock(cut) }), kept.length > 0 && " " + some(kept.length, "act waits", "acts wait")], ["Connect now", connect]));
   else if (shutSince()?.isBusy && Date.now() - shutSince().since > SLOW) lines.push(line("busy", t("The server has too much to do just now. What is missing here comes by itself.")));
-  else if (slow) lines.push(line("slow", kept.length > 1 ? some(kept.length, "act waits", "acts wait") : t("Waits to be sent: {what}", { what: wishOf(slow) })));
+  else if (touchKept) lines.push(line("touch " + touchKept.key, [t("Passkey confirmation needed: {what}", { what: wishOf(touchKept) }), touchKept.reply?.say ? " " + touchKept.reply.say : null], ["Confirm with passkey to send", () => void confirmTouch(touchKept.key)], ["Leave it", () => void forget(touchKept.key)]));
+  else if (slow) lines.push(line("slow", plainKept.length > 1 ? some(plainKept.length, "act waits", "acts wait") : t("Waits to be sent: {what}", { what: wishOf(slow) })));
   if (isAtRisk() || (!isLasting() && kept.length)) lines.push(line("risk", t("This browser can't keep what you write: closing the page loses what isn't sent yet.")));
   if (unsure) {
     const isLate = unsure.error === "late", what = wishOf(unsure), see = !isLate && unsure.ref && h("a", { key: "see", class: "button", href: hrefOf(unsure.ref) }, t("Look first"));

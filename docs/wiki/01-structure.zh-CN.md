@@ -95,4 +95,4 @@ Agent 从不直接打开 `board.db`，仅通过三条隔离通道与调度服务
 
 当单机容量不足或需要多地协作时，Orbit Swarm 通过复制账本把分区分别交给单一写者主机托管；详见[第 7 章](07-people-and-machines.zh-CN.md)。长期运维与备份策略见[第 8 章](08-running-for-months.zh-CN.md)。
 
-从当前程序直接生成的参考清单：[命令](../commands.md)、[HTTP](../http.md)、[错误](../errors.md)、[模块](../modules.md)和[术语表](../glossary.md)。
+从当前程序直接生成的参考清单：[功能矩阵数据库](../reference/features.zh-CN.md)、[命令](../commands.md)、[HTTP](../http.md)、[错误](../errors.md)、[模块](../modules.md)和[术语表](../glossary.md)。

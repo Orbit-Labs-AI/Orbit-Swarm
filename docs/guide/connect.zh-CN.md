@@ -53,7 +53,7 @@ Codex · 0.180.0 · good · 7/7 steps passed
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/steps/tried-zh-dark.webp">
-    <img src="../assets/steps/tried-zh-light.webp" alt="三个 Harness：Codex、Claude Code 和 Pi，写明版本、账户和模型，试用的每一步都打了勾：启动、收到消息、使用工具、可中途停止、结束、可恢复会话、跨会话记忆。" width="1064">
+    <img src="../assets/steps/tried-zh-light.webp" alt="十个编程 Harness（Codex、Claude Code、Pi、Antigravity、OpenCode、DeepSeek Harness、goose、Qwen Code、Kimi 与 GitHub Copilot CLI），写明版本、账户和模型，试用的每一步都打了勾：启动、收到消息、使用工具、可中途停止、结束、可恢复会话、跨会话记忆。" width="1064">
   </picture>
 </p>
 

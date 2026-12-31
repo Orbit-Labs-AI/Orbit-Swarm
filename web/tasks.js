@@ -14,6 +14,7 @@ import { learn, t as say } from "./say.js";
 import { progress as scale } from "./scale.js";
 import { changed, finishedHours, isOpen, isPast, slice, state, use } from "./store.js";
 import { grouped, isWay, ORDER, wayChoice } from "./ways.js";
+import { tellsOf, typeName, typesOf } from "./types.js";
 import { clock, count, KIND, some, TASK } from "./words.js";
 import { BUSY, isWork, OVER } from "./work.js";
 
@@ -60,7 +61,7 @@ export function tasks({ show, only = "", kind = "", of = "", tag = "", by = "", 
   const states = { open: { name: "Unfinished", note: count(unfinished), tip: "All that is neither finished nor dropped" }, ...Object.fromEntries(ORDER.filter(n).map((s) => [s, { name: TASK[s], sign: s, note: count(n(s)), tip: SIGNS[s].says }])), all: { name: "Everything", note: count(total) }, ...(isAlone && { chain: { name: "This chain", note: count(ties.ids.length + 1), tip: "What comes before and after one task" } }) };
   return [
     opening(title, facts, {
-      cuts: [isAlone ? null : partChoice("Kind", here.filter(isIn), "kind", kind, pick("kind"), (k) => KIND[k]), tags, cluster, zone], views: ["State", states, choice, (value) => refine({ only: value })], how: wayChoice(by, view === "graph" ? "zone" : "state"),
+      cuts: [isAlone ? null : partChoice("Kind", here.filter(isIn), "kind", kind, pick("kind"), (k) => KIND[k] ?? typeName("task", k), (k) => { const found = typesOf("task").find((one) => one.id === k); return found ? tellsOf(found).join(" ") : undefined; }), tags, cluster, zone], views: ["State", states, choice, (value) => refine({ only: value })], how: wayChoice(by, view === "graph" ? "zone" : "state"),
       side: [deed("graph", "Graph", () => refine({ show: "graph" }), { pressed: view === "graph" }), deed("list", "List", () => refine({ show: "list" }), { pressed: view === "list" })] }),
     ties ? chainBar({ ...ties, alone: isAlone }) : null,
     guarded("tasks as a " + view, () => (view === "graph" ? drawn : listed)({ open, choice, kind, of, tag, by, rows: here.filter((r) => isIn(r) && (!kind || r.type === kind)), chain: ties && { ...ties, alone: isAlone } })),

@@ -9,7 +9,17 @@ export const CODE = path.resolve(import.meta.dirname, "..");
 export const HOME = os.homedir();
 export const SWARM_HOME = process.env.SWARM_HOME ?? path.join(HOME, ".orbit-swarm");
 export const DEFAULT_ROOT = path.join(SWARM_HOME, "data");
-export const ROOT = process.env.SWARM_ROOT ?? process.env.ORBIT_SWARM_ROOT ?? DEFAULT_ROOT;
+function canonical(p) {
+  const resolved = path.resolve(p), tail = [];
+  for (let at = resolved; ; at = path.dirname(at)) {
+    try { return path.join(fs.realpathSync(at), ...tail); }
+    catch (error) {
+      if ((error.code !== "ENOENT" && error.code !== "ENOTDIR") || at === path.dirname(at)) return resolved;
+      tail.unshift(path.basename(at));
+    }
+  }
+}
+export const ROOT = canonical(process.env.SWARM_ROOT ?? process.env.ORBIT_SWARM_ROOT ?? DEFAULT_ROOT);
 export const STATE = path.join(ROOT, "state");
 export const AGENTS = path.join(ROOT, "agents");
 export const TMP = path.join(ROOT, "tmp");
@@ -25,7 +35,7 @@ export const DEFAULT_FROM = "https://github.com/Orbit-Labs-AI/Orbit-Swarm/releas
 /** Computes all installation and instance paths for an explicit home/root without relying on process-wide globals. */
 export function pathsFor({ home = SWARM_HOME, root, userHome = HOME } = {}) {
   const swarmHome = path.resolve(home);
-  const swarmRoot = path.resolve(root ?? path.join(swarmHome, "data"));
+  const swarmRoot = canonical(root ?? path.join(swarmHome, "data"));
   const homeState = path.join(swarmHome, "state");
   const rootState = path.join(swarmRoot, "state");
   return {
@@ -66,7 +76,8 @@ export function guide(name = "common") {
 }
 
 export const WEB = process.env.SWARM_WEB ?? path.join(CODE, "web");
-export const PORT = Number(process.env.SWARM_PORT ?? 4724);
+export const portFromEnv = (env = process.env) => env?.SWARM_PORT === "0" ? null : Number(env?.SWARM_PORT ?? 4724);
+export const PORT = portFromEnv(process.env);
 
 export const socketAt = (name, root = ROOT, home = SWARM_HOME) => {
   const limit = process.platform === "darwin" ? 104 : 108;

@@ -84,10 +84,20 @@ export function effectiveUrgent(n, now) {
 
 export function nextWake({ state, body, queued, due, rest }) {
   if (!activeStates.includes(state)) return null;
-  if (queued) return queued.due;
+  const waiting = [queued, ...(body?.undo ?? [])].filter(Boolean).map(one => one.due);
+  if (waiting.length) return Math.min(...waiting);
   const next = [rest, body.passReturnAt, state === "below" ? body.climbAt : null, state !== "back" ? due : null]
     .filter(time => time != null);
   return next.length ? Math.min(...next) : null;
+}
+
+export const undoOf = n => n.body?.undo ?? [];
+
+export function withUndo(body, list) {
+  const next = { ...body };
+  if (list?.length) next.undo = list;
+  else delete next.undo;
+  return next;
 }
 
 export function save(hub, n, patch) {
@@ -122,7 +132,7 @@ export function expireOne(hub, n, why) {
     const next = hub.tables.notice.get(n.body.nextBatch);
     if (next?.state === "queued") expireOne(hub, next, why);
   }
-  save(hub, n, { state: "gone", queued: null, did: { gone: why } });
+  save(hub, n, { state: "gone", queued: null, did: { gone: why }, ...(n.body?.undo ? { body: withUndo(n.body, []) } : {}) });
   const ref = "N" + n.id;
   for (const { task } of hub.store.all("SELECT task FROM edge WHERE needs=?", ref)) {
     hub.modules.task.wake(hub, ref, task);
@@ -209,6 +219,8 @@ function project(hub, row, view, full = false, cache = null) {
   out.blocks = cache && !cache.blocked.has("N" + row.id) ? EMPTY_BLOCKS : computeBlocks(hub, row);
   out.may = computeMay(row, type, hub);
   if (type.take("proof") === "touch") out.proof = "touch";
+  const voices = type.take("voices") ?? 1;
+  if (voices > 1) out.voices = voices;
   const lang = view?.lang ?? hub.setting("userLanguage");
   let localPermission = null;
   if (row.type === "permission" && row.source === "session/" + row.data.agent) {

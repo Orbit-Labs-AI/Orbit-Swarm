@@ -160,7 +160,7 @@ test("L3.1 check the whole batch against disk before signing any manifest", t =>
   fs.appendFileSync(path.join(trees[1], "app/README.md"), "post-build change");
   const key = generateKeyPair();
   assert.throws(() => signRelease({
-    coreTrees: trees, outDir: path.join(tmp, "signed"), version: "0.1.2", privateKeyPem: key.private_pem, xz: false
+    coreTrees: trees, outDir: path.join(tmp, "signed"), version: "0.1.2", privateKeyPem: key.private_pem, xz: false, allowPartial: true
   }), /MANIFEST/);
   assert.equal(fs.existsSync(path.join(trees[0], "MANIFEST.sig")), false);
 });
@@ -183,7 +183,8 @@ test("L3.1 offline signing verifies cleanly and rejects 1-byte tamper, foreign M
     outDir: path.join(tmp, "out-bad"),
     privateKeyPem: key1.private_pem,
     version: "0.1.2",
-    xz: true
+    xz: true,
+    allowPartial: true
   }), /mixed release batch/);
 
   const signedDir = path.join(tmp, "signed");
@@ -194,7 +195,8 @@ test("L3.1 offline signing verifies cleanly and rejects 1-byte tamper, foreign M
     keyEpoch: 1,
     version: "0.1.2",
     publishedAt: "2026-12-31T05:00:00Z",
-    xz: true
+    xz: true,
+    allowPartial: true
   });
 
   // Verify index & SHA256SUMS
@@ -256,7 +258,7 @@ test("S141 dual-key rotation, replay/downgrade rejection, equal-date digest chec
     publishedAt: "2026-10-01T00:00:00Z",
     nextKey: { epoch: 2, pubkey_b64: k2.pubkey_b64, valid_from: "2026-11-01T00:00:00Z" },
     yanked: [{ version: "0.0.9", why: "critical bug", stop: true }],
-    xz: false
+    xz: false, allowPartial: true
   });
   const v1 = verifyIndex(r1.rawIndex, r1.indexSig, {}, { embeddedKeys: embedded, now: Date.parse("2026-12-01T00:00:00Z") });
   let trust = advanceTrust({}, v1);
@@ -271,7 +273,7 @@ test("S141 dual-key rotation, replay/downgrade rejection, equal-date digest chec
     publishedAt: "2026-12-01T00:00:00Z",
     // Attempt to weaken stop:true to stop:false on 0.0.9 must NOT weaken local stop
     yanked: [{ version: "0.0.9", why: "downgraded reason", stop: false }, { version: "0.1.1", why: "regressed", stop: false }],
-    xz: false
+    xz: false, allowPartial: true
   });
   const v2 = verifyIndex(r2.rawIndex, r2.indexSig, trust, { embeddedKeys: embedded, now: Date.parse("2026-12-15T00:00:00Z") });
   trust = advanceTrust(trust, v2);
@@ -285,7 +287,7 @@ test("S141 dual-key rotation, replay/downgrade rejection, equal-date digest chec
   const r2Alt = signRelease({
     coreTrees: [p2.treeDir], outDir: path.join(tmp, "o2-alt"),
     privateKeyPem: k2.private_pem, keyEpoch: 2, version: "0.1.2", minVersion: "0.1.1",
-    publishedAt: "2026-12-01T00:00:00Z", notesUrl: "https://example.invalid/alt", xz: false
+    publishedAt: "2026-12-01T00:00:00Z", notesUrl: "https://example.invalid/alt", xz: false, allowPartial: true
   });
   assert.throws(() => verifyIndex(r2Alt.rawIndex, r2Alt.indexSig, trust, { embeddedKeys: embedded, now: Date.parse("2026-12-15T00:00:00Z") }), /equal published_at/);
 
@@ -294,7 +296,7 @@ test("S141 dual-key rotation, replay/downgrade rejection, equal-date digest chec
   const r3 = signRelease({
     coreTrees: [p3.treeDir], outDir: path.join(tmp, "o3"),
     privateKeyPem: k3.private_pem, keyEpoch: 3, version: "0.1.3", minVersion: "0.1.1",
-    publishedAt: "2026-12-20T00:00:00Z", xz: false
+    publishedAt: "2026-12-20T00:00:00Z", xz: false, allowPartial: true
   });
   assert.throws(() => verifyIndex(r3.rawIndex, r3.indexSig, trust, { embeddedKeys: embedded, now: Date.parse("2026-12-25T00:00:00Z") }), /intermediate release/);
 
@@ -316,7 +318,7 @@ test("S141 dual-key rotation, replay/downgrade rejection, equal-date digest chec
   const r2Next = signRelease({
     coreTrees: [p2.treeDir], outDir: path.join(tmp, "o2-next"),
     privateKeyPem: k2.private_pem, keyEpoch: 2, version: "0.1.2", minVersion: "0.1.0",
-    publishedAt: "2026-12-02T00:00:00Z", previousIndex: r2.index, xz: false
+    publishedAt: "2026-12-02T00:00:00Z", previousIndex: r2.index, xz: false, allowPartial: true
   });
   assert.equal(r2Next.index.min_version, "0.1.1");
   assert.equal(r2Next.index.yanked.some(y => y.version === "0.0.9"), true);
@@ -500,12 +502,12 @@ test("signReleaseAsync produces byte-identical archives, signatures, SHA256SUMS,
   const syncRes = signRelease({
     coreTrees: syncTrees, outDir: outSync, privateKeyPem: key.private_pem,
     keyEpoch: 1, version: "0.1.1-rc.1", minVersion: "0.1.0", channel: "beta",
-    publishedAt: built, xz: true
+    publishedAt: built, xz: true, allowPartial: true
   });
   const asyncRes = await signReleaseAsync({
     coreTrees: asyncTrees, outDir: outAsync, privateKeyPem: key.private_pem,
     keyEpoch: 1, version: "0.1.1-rc.1", minVersion: "0.1.0", channel: "beta",
-    publishedAt: built, xz: true, jobs: 2
+    publishedAt: built, xz: true, jobs: 2, allowPartial: true
   });
 
   assert.deepEqual(fs.readdirSync(outAsync).sort(), fs.readdirSync(outSync).sort());

@@ -6,7 +6,7 @@ import { fail } from "../core/answer.mjs";
 import { mask } from "../core/scrub.mjs";
 import { clock } from "../core/text.mjs";
 import { classOfThing, registerCodes } from "./trouble/codes.mjs";
-import { checkFalseAlarms, pause, watchWindow } from "./trouble/retry.mjs";
+import { checkFalseAlarms, pause } from "./trouble/retry.mjs";
 import { planManualJoin, validateStands, active, find, nameOf, onThing } from "./trouble/behind.mjs";
 import { GATE_SQL, dueGate, freshGate, gateClaimProbe, gateFail, gateSucceed, gateView, gateWake } from "./trouble/gate.mjs";
 import { EXPECT_SQL } from "./trouble/expect.mjs";
@@ -17,7 +17,7 @@ import {
   authorizedRows, describeTrouble, listTroubles, priority, protectedCondition, showTrouble, troubleById
 } from "./trouble/views.mjs";
 import {
-  expectsOf, effortOf, watchEffort, advanceEffort, notifyChief, step, releaseBehind, solved, humanAction, timer,
+  expectsOf, effortOf, watchEffort, advanceEffort, notifyChief, step, releaseBehind, solved, watch, humanAction, timer,
   arm, ask, schedule, watchForRelapse, escalate, retry
 } from "./trouble/response.mjs";
 import { classify, observe, take } from "./trouble/admission.mjs";
@@ -101,6 +101,7 @@ export const trouble = {
   repairFor,
   take,
   solved,
+  watch,
   pause,
   authorizedRows,
   protected: protectedCondition,
@@ -210,6 +211,7 @@ export const trouble = {
         done(hub, notice) {
           const row = issue(hub, notice);
           if (row.tries) hub.tables.trouble.set(row.id, { tries: 0 });
+          (hub.live.humanConfirmedRetry ??= new Set()).add(row.id);
           schedule(hub, row, hub.now());
           return { action: "trouble.retry" };
         },
@@ -419,16 +421,19 @@ export const trouble = {
           if (Buffer.byteLength(patch.text) > inline) fail("large", "upload the patch before recording the remedy");
           digest = hub.objects.now(patch.text);
         }
-        const w = watchWindow([], { least: hub.setting("watchLeast") * 60_000 });
-        const due = check.observeImmediately ? hub.now() + w.ms : null;
-        const attempt = (row.attempt ?? 0) + 1;
-        step(hub, row, {
-          state: check.observeImmediately ? "watched" : "helped", remedy: mask(how), run, patch: digest ?? null,
-          fixes: (row.fixes ?? 0) + 1, due, attempt,
-          next: check.observeImmediately ? "Watching for recurrence until " + clock(due, hub.now()) + "." : "Install the signed release and repeat the failing step."
-        }, "Remedy recorded for “{title}”; watching for recurrence.", { by: caller.name, run });
-        if (check.observeImmediately) arm(hub, { ...row, due, attempt });
-        else {
+        if (check.observeImmediately) {
+          watch(hub, row, null, "repair", {
+            by: caller.name,
+            extra: { remedy: mask(how), run, patch: digest ?? null, fixes: (row.fixes ?? 0) + 1 },
+            eventData: { run }
+          });
+        } else {
+          const attempt = (row.attempt ?? 0) + 1;
+          step(hub, row, {
+            state: "helped", remedy: mask(how), run, patch: digest ?? null,
+            fixes: (row.fixes ?? 0) + 1, due: null, attempt,
+            next: "Install the signed release and repeat the failing step."
+          }, "Remedy recorded for “{title}”; install the signed release and repeat the failing step.", { by: caller.name, run });
           hub.at(timer(row));
           if (check.needsSignedInstall) hub.live.awaitingSignedInstall = true;
         }

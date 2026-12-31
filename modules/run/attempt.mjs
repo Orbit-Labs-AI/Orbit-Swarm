@@ -269,6 +269,16 @@ export function startAttempt(hub, grant, { root = places, signal, chunk = () => 
       try {
         await sweepDetached(owner, lease, () => { if (!closed) save(); });
         await done;
+        if (owner?.child) {
+          const deadline = Date.now() + 2000;
+          while (Date.now() < deadline) {
+            const actual = processIdentity(owner.child.pid);
+            if (!actual || actual.group !== pid || actual.born !== owner.child.born) break;
+            try { stopGroup(pid); }
+            catch (error) { if (error.code !== "EPERM") throw error; }
+            await new Promise(resolve => setTimeout(resolve, 10));
+          }
+        }
       } finally {
         group.delete(pid);
       }

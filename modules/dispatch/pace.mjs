@@ -63,14 +63,18 @@ export function account(resource, now, { priority, what, headStart = .2, keepBac
   if (resource.gate || resource.state && resource.state !== "ready") places = 0;
   if (w?.until > now) until = Math.max(until, w.until);
   if (!waking && w?.next > now) until = Math.max(until, w.next);
-  for (const { name, span, used, resets } of windows ?? []) {
+  for (const { name, span, used, resets, estimated } of windows ?? []) {
     if (resets != null && resets <= now) continue;
     const cap = most?.[name] ?? (span === 168 ? most?.week : span === 24 ? most?.day : undefined);
     const long = span > 24 && resets != null;
     const elapsed = long ? clamp(1 - (resets - now) / (span * hour)) : 1;
-    if (used >= 1 || used >= cap || used > 1 - reserve) until = Math.max(until, resets ?? Infinity);
-    else if (long && !urgent && used > headStart + (1 - headStart) * elapsed)
-      until = Math.max(until, resets - span * hour * (1 - used) / (1 - headStart));
+    const paceLine = headStart + (1 - headStart) * elapsed;
+    if (used >= 1 || used >= cap || used > 1 - reserve || (estimated && !urgent && used >= 1 - reserve)) {
+      until = Math.max(until, resets ?? Infinity);
+    } else if (long && !urgent && (estimated ? used >= paceLine : used > paceLine)) {
+      const target = Math.max(now + 60_000, resets - span * hour * (1 - used) / (1 - headStart));
+      until = Math.max(until, target);
+    }
     if (long) scarcity = Math.max(scarcity, clamp((used - elapsed) / Math.max(.02, headStart * (1 - elapsed))));
   }
   return { places: until > now || !Number.isFinite(places) ? 0 : places, scarcity, until: until || undefined };

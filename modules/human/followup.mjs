@@ -1,7 +1,7 @@
 import { post } from "../message.mjs";
 import { commitNotice, queuedCaller } from "./answer.mjs";
 import { recordPersonLook } from "./bell.mjs";
-import { announce, currentNotice, expireOne, readRow, save } from "./notice.mjs";
+import { announce, currentNotice, expireOne, readRow, save, undoOf, withUndo } from "./notice.mjs";
 import { isStillCurrent, sourceFor } from "./notice-actions.mjs";
 import { assertHumanProof } from "./proof.mjs";
 import { isCompleteStructuredPermission, isStandingLifted, localHubId } from "./standing.mjs";
@@ -20,7 +20,7 @@ function asked(n, caller) {
 function pending(hub, id, caller, run) {
   return hub.tx(() => {
     const n = currentNotice(hub, id, caller);
-    if (n.queued) throw fail("clash", "an answer is pending; wait or undo it");
+    if (n.queued || undoOf(n).length) throw fail("clash", "an answer is pending; wait or undo it");
     return run(n, hub.now());
   });
 }
@@ -29,10 +29,18 @@ export function noticeUndo(hub, ref, caller) {
   return hub.tx(() => {
     const n = currentNotice(hub, ref, caller);
     if (n.state === "settled") throw fail("state", `this took effect at ${new Date(n.settled).toISOString()} and can only be corrected: --instead`);
-    if (!n.queued) throw fail("state", "no pending answer to undo");
-    if (asked(n, caller) !== n.queued.by) throw fail("right", "only whoever sent the pending answer can undo it");
-    if (n.queued.due <= hub.now()) throw fail("state", "the undo window has passed; correct it with --instead");
-    save(hub, n, { queued: null });
+    const who = asked(n, caller), undo = undoOf(n);
+    if (n.queued) {
+      if (who !== n.queued.by) throw fail("right", "only whoever sent the pending answer can undo it");
+      if (n.queued.due <= hub.now()) throw fail("state", "the undo window has passed; correct it with --instead");
+      save(hub, n, { queued: null });
+      return { id: n.id, undone: true, state: n.state };
+    }
+    if (!undo.length) throw fail("state", "no pending answer to undo");
+    const mine = undo.find(v => v.by === who);
+    if (!mine) throw fail("right", "only whoever sent the pending answer can undo it");
+    if (mine.due <= hub.now()) throw fail("state", "the undo window has passed; correct it with --instead");
+    save(hub, n, { body: withUndo(n.body, undo.filter(v => v !== mine)) });
     return { id: n.id, undone: true, state: n.state };
   });
 }
@@ -102,7 +110,7 @@ export function noticePass(hub, ref, { to, why, recommend }, caller) {
     const passReturnAt = now + Math.min(DAY, n.due > now ? Math.floor((n.due - now) / 2) : Infinity);
     Object.assign(body, { passReturnAt, passFrom: actor, passTo: target });
     trail.push({ at: now, with: target, why });
-    const row = save(hub, n, { to: [target], person: target, answers: [], rev: n.rev + 1, body, trail });
+    const row = save(hub, n, { to: [target], person: target, body, trail });
     announce(hub, "passed", row, actor, target);
     return { id: n.id, state: "open", to: row.to, rev: row.rev, passReturnAt };
   });
@@ -169,7 +177,7 @@ export function returnDelegatedNotices(hub, person) {
       const to = [...new Set(n.to.map(name => map[name] === person ? person : name))];
       for (const name of Object.keys(map)) if (map[name] === person) delete map[name];
       const body = { ...n.body, delegatedFrom: Object.keys(map).length ? map : undefined };
-      save(hub, n, { to, person: to[0], body, rev: n.rev + 1, answers: [] });
+      save(hub, n, { to, person: to[0], body });
     }
     return delegated.length;
   });
@@ -203,9 +211,19 @@ export function tickNoticeWake(hub, id) {
     const now = hub.now();
     if (!n || n.era || n.wake == null || n.wake > now) return;
     if (n.queued) {
-      const result = commitNotice(hub, n, n.queued, queuedCaller(n.queued));
+      const result = commitNotice(hub, n, n.queued, queuedCaller(n.queued), { queued: true });
       if (!result.cleared && !result.needed) return result;
       n = readRow(hub, id);
+    }
+    for (const vote of undoOf(n).filter(v => v.due <= now)) {
+      const current = readRow(hub, id);
+      if (!current || current.era || !["below","open","back"].includes(current.state)) break;
+      const rest = undoOf(current).filter(v => v.by !== vote.by);
+      const body = withUndo(current.body, rest);
+      save(hub, current, { body });
+      const result = commitNotice(hub, { ...current, body }, vote, queuedCaller(vote), { queued: true });
+      n = readRow(hub, id);
+      if (!result.cleared && !result.needed) return result;
     }
     if (n.state === "below" && n.body.climbAt && n.body.climbAt <= now) {
       noticePass(hub, n.id, {}, { name: n.lies ?? "hub", role: "hub" });
@@ -215,9 +233,9 @@ export function tickNoticeWake(hub, id) {
     if (n.body.passReturnAt && n.body.passReturnAt <= now) {
       const seen = hub.store.value("SELECT 1 FROM notice_seen WHERE notice=? AND person=? AND rev=?", n.id, n.body.passTo, n.rev);
       const back = !seen && n.body.passFrom;
-      const audience = back ? { to: [...new Set([back, ...n.to])], rev: n.rev + 1, answers: [] } : {};
+      const audience = back ? { to: [...new Set([back, ...n.to])] } : {};
       n = save(hub, n, { ...audience, body: { ...n.body, passReturnAt: null } });
     }
-    if (n.state !== "back" && n.due && n.due <= now) return silence(hub, n, now);
+    if (n.state !== "back" && n.due && n.due <= now && !undoOf(n).length) return silence(hub, n, now);
   });
 }

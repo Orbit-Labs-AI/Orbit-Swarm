@@ -240,18 +240,18 @@ test("S31 restart reconciles stopped local work, without restarting a completed 
       VALUES(?,1,'program','closed','{}','play',?,1,2,2,'unconfirmed pipe write')`, name, name);
   }
   await restore(hub);
-  assert.equal(hub.tables.session.get("helper-current").state, "lost");
+  // Trouble owns session.lost retries with [0, 10, 60, 300]: active stopped sessions immediately reopen shift 2 via Trouble.
+  assert.equal(timers.has("retry/current"), false, "no parallel retryLost timer");
   assert.equal(hub.tables.session.get("helper-finished").state, "idle");
   assert.equal(hub.tables.session.get("finished").state, "idle");
-  assert.equal(hub.tables.session.get("current").state, "lost");
   assert.equal(hub.tables.session.get("remote").state, "working");
   assert.equal(hub.tables.session.get("paused").state, "held");
-  await timers.get("retry/current")();
-  assert.equal(jobs.filter(job => job.kind === "session.launch").length, 1);
+  assert.equal(hub.tables.session.get("current").state, "starting");
   assert.equal(hub.tables.session.get("current").shift, 2);
-  await timers.get("retry/helper-current")();
+  assert.equal(hub.tables.session.get("helper-current").state, "starting");
   assert.equal(hub.tables.session.get("helper-current").shift, 2);
   assert.equal(jobs.filter(job => job.kind === "session.launch").length, 2);
+  assert.equal(hub.tables.trouble.count("class='crash' AND code='ended' AND tries=1"), 2);
 });
 
 test("S31 recovery after a lost shift rechecks the current halt before retrying", t => {
@@ -374,17 +374,14 @@ test("S31 (#36908) hub.start() restore closes stopped working/blocked shifts cle
     assert.equal(row.why, "program ended");
   }
   assert.equal(hub.tables.lease.get("here:1").state, "ended", "previous shift lease released");
-  assert.equal(hub.tables.session.get("w-active").state, "lost");
+  // Trouble owns session.lost immediate 0s retry — no parallel retryLost timer; shift 2 opens with byHand preserved.
+  assert.equal(retryTimers.size, 0, "no parallel retryLost timer loop");
   assert.equal(hub.tables.session.get("w-notask").state, "idle");
-  assert.equal(hub.tables.session.get("w-blocked").state, "lost");
   assert.equal(hub.tables.session.get("w-blocked").ask, null);
-  assert.ok(retryTimers.has("retry/w-active"), "active working session scheduled for immediate recovery");
-  assert.ok(retryTimers.has("retry/w-blocked"), "blocked active session scheduled for immediate recovery");
-
-  // Recovery opens shift 2 and preserves byHand from the prior shift.
-  retryTimers.get("retry/w-active")();
   assert.equal(hub.tables.session.get("w-active").shift, 2);
   assert.equal(hub.tables.session.get("w-active").state, "starting");
+  assert.equal(hub.tables.session.get("w-blocked").shift, 2);
+  assert.equal(hub.tables.session.get("w-blocked").state, "starting");
   const shift2Req = JSON.parse(hub.store.value("SELECT request FROM shift WHERE session='w-active' AND n=2"));
   assert.equal(shift2Req.byHand, true);
 });

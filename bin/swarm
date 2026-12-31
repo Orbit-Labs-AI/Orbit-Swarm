@@ -76,14 +76,16 @@ async function server(action, ...rest) {
       return [restored, check, accessReviewAdvice(lang)].join("\n");
     }
     if (action === "access-review") {
-      const { isAccessReviewPending, completeAccessReview } = await import("../core/restore.mjs");
+      const { handleAccessReview } = await import("../core/restore.mjs");
+      const { local } = await import("../core/rights.mjs");
+      const caller = session
+        ? { name: env.SWARM_SESSION || env.ORBIT_SESSION || "agent", person: "user", role: "agent", agent: true, proof: null }
+        : local;
+      const res = handleAccessReview(STATE, { approve: Boolean(options.approve), reviewedBy: "user", caller });
       if (options.approve) {
-        if (session) throw new Error("only the local owner in person may approve post-restore access review");
-        const res = completeAccessReview(STATE, { reviewedBy: "user" });
         return json ? res : (zh ? "已确认恢复后的访问权限，其他设备可以重新接入。" : "Post-restore access review approved. Other devices can reconnect.");
       }
-      const pending = isAccessReviewPending(STATE);
-      return json ? { pending } : pending ? accessReviewAdvice(lang) : zh ? "没有待核对的访问权限。" : "No access review pending.";
+      return json ? res : res.pending ? accessReviewAdvice(lang) : zh ? "没有待核对的访问权限。" : "No access review pending.";
     }
     if (action === "backup-key") {
       if (session) throw new Error("only the local owner in person may manage the backup recovery key");
@@ -159,7 +161,18 @@ async function server(action, ...rest) {
     if (action === "check" && (!rest.length || options.full)) {
       const { checkIntegrityChild } = await import("../core/doctor.mjs");
       const res = await checkIntegrityChild(DB, { full: Boolean(options.full), objects: Boolean(options.full) });
-      if (!res.ok) fail("broken", "integrity check failed: " + res.check);
+      if (!res.ok) {
+        const [{ latestVerifiedBackup }, { writeJsonAtomic }] = await Promise.all([
+          import("../core/backup.mjs"), import("../core/release.mjs")
+        ]);
+        const backupInfo = latestVerifiedBackup(STATE);
+        fs.mkdirSync(STATE, { recursive: true, mode: 0o700 });
+        writeJsonAtomic(path.join(STATE, "corrupt.json"), {
+          at: new Date().toISOString(), check: res.check, db: DB,
+          newestBackup: backupInfo?.name ?? null, newestBackupDir: backupInfo?.dir ?? null, newestPeer: null
+        });
+        fail("broken", "integrity check failed: " + res.check);
+      }
       return json ? res : "ok: " + DB;
     }
     if (action === "backup" && !rest.length) {
@@ -394,7 +407,7 @@ async function main([first, ...rest], { signal = abort.signal, key } = {}) {
   const bareNotice = !first && !json && !session
     ? await (await import("../surface/program.mjs")).showTerminalTelemetryNotice(env)
     : null;
-  if (first === "open" && !help && !json && !session && process.stdout.isTTY && !rest.includes("--no-browser") && !rest.includes("--phone") && !rest.includes("--svg")) {
+  if (first === "open" && !help && !json && !session && process.stdout.isTTY && env.SWARM_NO_OPEN !== "1" && !rest.includes("--no-browser") && !rest.includes("--phone") && !rest.includes("--svg")) {
     const { parse } = await import("../surface/line.mjs");
     const { args } = parse(active.table, words);
     const { url } = await active.do("open", { ...args, browser: true });

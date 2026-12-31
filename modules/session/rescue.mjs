@@ -5,7 +5,7 @@ import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 import { createZstdCompress } from "node:zlib";
-import { AGENTS } from "../../core/paths.mjs";
+import { AGENTS, STATE } from "../../core/paths.mjs";
 import { check as guardCheck } from "../../core/guard.mjs";
 import { mask } from "../../core/scrub.mjs";
 import { alive } from "../../host/identity.mjs";
@@ -230,9 +230,12 @@ export async function recoverFailed(hub, { session: name, n, tries = 4, why } = 
   } catch {}
   hub.modules.session.close(hub, s.name, why || "failed after 4 retries", "hub");
   hub.emit("session.failed", {
-    ref: "session/" + s.name, zone: s.zone,
+    ref: "session/" + s.name, zone: s.zone, by: "hub", level: 2,
+    class: "crash", code: "ended", thing: "session/" + s.name,
+    text: `${s.name} failed after ${tries} restart attempts.`,
     data: {
-      who: s.name, tries, why: why ?? s.why,
+      who: s.name, session: s.name, task: s.task, tries, why: why ?? s.why,
+      code: "ended", thing: "session/" + s.name, exhausted: true,
       ...(successor && { successor: successor.name }),
       ...(rescued.ref && { rescued: rescued.ref }),
       ...(rescued.unsaved?.length && { unsaved: rescued.unsaved.length })
@@ -257,4 +260,57 @@ export async function pack(folder, row) {
     await fs.promises.unlink(source);
     return true;
   } finally { await fs.promises.rm(tmp, { force: true }); }
+}
+
+const DAY_MS = 86_400_000;
+
+export async function sweepArchives(hub, { liveDir = path.join(STATE, "live"), days } = {}) {
+  const keepDays = days ?? (hub.settings?.has?.("streamsFor") ? hub.setting("streamsFor") : 30);
+  const cutoff = hub.now() - keepDays * DAY_MS;
+  const removed = [];
+  if (!liveDir || !fs.existsSync(liveDir)) return { removed };
+  const tryRemoveEmpty = async dir => {
+    try {
+      const entries = await fs.promises.readdir(dir);
+      if (!entries.length) await fs.promises.rmdir(dir);
+    } catch {}
+  };
+  const expired = hub.store?.all?.(
+    "SELECT session, n FROM shift WHERE ended IS NOT NULL AND released IS NOT NULL AND ended < ?",
+    cutoff
+  ) ?? [];
+  const handled = new Set();
+  for (const { session, n } of expired) {
+    const dir = path.join(liveDir, session, String(n));
+    const archive = path.join(dir, "out.zst");
+    handled.add(archive);
+    const st = await fs.promises.lstat(archive).catch(() => null);
+    if (st?.isFile()) {
+      await fs.promises.unlink(archive).catch(() => {});
+      removed.push(archive);
+      await tryRemoveEmpty(dir);
+      await tryRemoveEmpty(path.join(liveDir, session));
+    }
+  }
+  const sessions = await fs.promises.readdir(liveDir, { withFileTypes: true }).catch(() => []);
+  for (const sessEntry of sessions) {
+    if (!sessEntry.isDirectory()) continue;
+    const sessDir = path.join(liveDir, sessEntry.name);
+    const shifts = await fs.promises.readdir(sessDir, { withFileTypes: true }).catch(() => []);
+    for (const shiftEntry of shifts) {
+      if (!shiftEntry.isDirectory() || !/^\d+$/.test(shiftEntry.name)) continue;
+      const dir = path.join(sessDir, shiftEntry.name);
+      const archive = path.join(dir, "out.zst");
+      if (handled.has(archive)) continue;
+      const st = await fs.promises.lstat(archive).catch(() => null);
+      if (!st?.isFile() || st.mtimeMs >= cutoff) continue;
+      const row = hub.store?.get?.("SELECT ended, released FROM shift WHERE session=? AND n=?", sessEntry.name, Number(shiftEntry.name));
+      if (row && (row.ended == null || row.released == null)) continue;
+      await fs.promises.unlink(archive).catch(() => {});
+      removed.push(archive);
+      await tryRemoveEmpty(dir);
+    }
+    await tryRemoveEmpty(sessDir);
+  }
+  return { removed };
 }

@@ -30,7 +30,7 @@ function revise(hub, input, caller) {
   if (n.by !== caller.name && !["lead","hub","user"].includes(caller.role)) {
     throw fail("right", "only whoever asked or a leader can update this notice");
   }
-  if (n.queued) throw fail("clash", "an answer is pending; wait or undo it");
+  if (n.queued || n.body?.undo?.length) throw fail("clash", "an answer is pending; wait or undo it");
   if (input.form && input.form !== n.form) throw fail("usage", "keep the kind of the original question");
   const patch = Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined));
   const merged = { ...n.body, title: n.title, why: n.why, detail: n.detail, due: n.due, ...patch };

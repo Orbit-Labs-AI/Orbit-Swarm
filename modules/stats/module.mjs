@@ -12,7 +12,7 @@ import { fleetSummary } from "./fleet-read.mjs";
 import { FLEET_SQL, detectOddFaults, materializeFleetWeek, pruneDailyFigures } from "./fleet.mjs";
 import { FIGURE_GROUPS, readFigures, registerFigureBoard, statsFact, statsProgress, statsSkill, statsSpent } from "./figures.mjs";
 import { parseTimeInput } from "./read-slice.mjs";
-import { HOUR, utcHour } from "./time.mjs";
+import { DAY, HOUR, MINUTE, utcHour } from "./time.mjs";
 import { heldByAlerts } from "../alert.mjs";
 
 function figureWords(result, lang) {
@@ -35,9 +35,17 @@ function figureWords(result, lang) {
   return figures.map(f => {
     if (f.name === "missed") {
       if (!f.n) return (lang === "zh" ? f.zh + "：未抽样" : f.title + ": not sampled");
-      const strata = (f.rows ?? []).map(r => "  " + r.population + ": " + (r.reviewed >= 5 && r.share != null
-        ? value("share", r.share) + " (" + r.missed + " of " + r.reviewed + ")"
-        : r.missed + " of " + r.reviewed));
+      const strata = (f.rows ?? []).map(r => {
+        if (r.reviewed >= 5 && r.missed === 0 && r.high != null) {
+          const pct = Math.round(r.high * 100);
+          return "  " + r.population + ": " + (lang === "zh"
+            ? `漏拦率至多 ${pct}% (${r.missed} of ${r.reviewed})`
+            : `miss rate at most ${pct}% (${r.missed} of ${r.reviewed})`);
+        }
+        return "  " + r.population + ": " + (r.reviewed >= 5 && r.share != null
+          ? value("share", r.share) + " (" + r.missed + " of " + r.reviewed + ")"
+          : r.missed + " of " + r.reviewed);
+      });
       return [f.title + ": " + f.n + " sampled", ...strata].join("\n");
     }
     if (f.name === "guard") {
@@ -54,6 +62,13 @@ function figureWords(result, lang) {
     if (f.gaps.unpriced) details.push(f.gaps.unpriced + " unpriced");
     if (f.gaps.unjudged) details.push(f.gaps.unjudged + " unjudged");
     if (f.gaps.incomplete || f.gaps.detail?.length) details.push("incomplete");
+    if (f.gaps.completeUntil != null) {
+      const d = new Date(f.gaps.completeUntil);
+      const hhmm = String(d.getUTCHours()).padStart(2, "0") + ":" + String(d.getUTCMinutes()).padStart(2, "0");
+      details.push(lang === "zh" ? `完整到 ${hhmm}` : `complete until ${hhmm}`);
+    }
+    if (f.gaps.missing?.length) details.push((lang === "zh" ? "缺少 " : "missing ") + f.gaps.missing.join(", "));
+    if (f.gaps.skew > 0) details.push(lang === "zh" ? `时钟偏差 ${f.gaps.skew} 次` : `${f.gaps.skew} clock skew`);
     const goalText = f.goal && typeof f.goal === "object"
       ? (lang === "zh"
         ? ` · 目标 ${f.goal.rule}：${f.goal.of} 段中 ${f.goal.kept} 段达标`
@@ -63,6 +78,69 @@ function figureWords(result, lang) {
     const keys = split && f.split !== false ? f.lines.filter(l => split.keys.includes(l.key)) : [];
     return [line, ...keys.map(l => "  " + l.key + ": " + value(f.unit,l.value))].join("\n");
   }).join("\n");
+}
+
+function reconcileBookList(hub, list, h0, h1) {
+  let checked = 0, repaired = 0;
+  const wrong = [];
+  for (const book of list) {
+    if (![book.table, ...book.deps ?? []].every(name => name === "event" || hub.tables[name])) continue;
+    const fold = hub.store.get("SELECT since, until FROM fold WHERE book = ?", book.name);
+    let hours;
+    if (!fold) {
+      hours = [];
+      for (let h = h0; h < h1; h++) hours.push(h);
+    } else {
+      const startH = Math.max(h0, Math.floor(fold.since / HOUR));
+      const endH = Math.min(h1, Math.floor(fold.until / HOUR));
+      if (startH >= endH) continue;
+      const set = new Set(hub.store.all(
+        "SELECT DISTINCT h.hour FROM hour h CROSS JOIN line l ON l.id = h.line WHERE l.book = ? AND h.hour >= ? AND h.hour < ?",
+        book.name, startH, endH
+      ).map(r => r.hour));
+      if (book.name === "turns") {
+        for (const r of hub.store.all(
+          "SELECT DISTINCT CAST(hour / ? AS INTEGER) AS h FROM usage WHERE hour >= ? AND hour < ?",
+          HOUR, startH * HOUR, endH * HOUR
+        )) set.add(r.h);
+      }
+      hours = [...set].sort((a, b) => a - b);
+    }
+    for (const h of hours) {
+      if (hub.store.value("SELECT 1 FROM stale WHERE book = ? AND hour = ?", book.name, h)) continue;
+      const res = checkBookHour(hub.store, book, h, {
+        repair: true,
+        onWrong: m => wrong.push({
+          book: m.book, hour: m.hour, lines: m.lines,
+          old: { lines: m.was.length, n: m.was.reduce((s, r) => s + Number(r.n ?? 0), 0) },
+          new: { lines: m.is.length, n: m.is.reduce((s, r) => s + Number(r.n ?? 0), 0) }
+        })
+      });
+      if (!res.skipped) checked++;
+      if (res.repaired) repaired++;
+    }
+  }
+  for (const m of wrong) {
+    hub.emit("stats.wrong", {
+      ref: "book/" + m.book, by: "hub", level: 2,
+      class: "data", code: "sum.wrong", thing: "book/" + m.book,
+      data: { book: m.book, hour: m.hour, lines: m.lines, old: m.old, new: m.new }
+    });
+    hub.count("stats.wrong", 1);
+  }
+  return { checked, repaired, wrong };
+}
+
+export function reconcileNextBook(hub, { now = hub.now() } = {}) {
+  const books = Object.values(allBooks(hub))
+    .filter(book => [book.table, ...book.deps ?? []].every(name => name === "event" || hub.tables[name]));
+  if (!books.length) return { book: null, checked: 0, repaired: 0, wrong: [] };
+  const idx = (hub.live.statsReconcileCursor ?? 0) % books.length;
+  hub.live.statsReconcileCursor = (idx + 1) % books.length;
+  const book = books[idx];
+  const openHour = utcHour(now);
+  const res = reconcileBookList(hub, [book], openHour - 24, openHour);
+  return { book: book.name, ...res };
 }
 
 export const statsModule = {
@@ -130,11 +208,19 @@ export const statsModule = {
   detectOddFaults,
   materializeFleetWeek,
   pruneDailyFigures,
+  join(hub) {
+    hub.peer?.handle("points", async (req, from) => {
+      const { buildLoadPointsFrames } = await import("./capacity.mjs");
+      return buildLoadPointsFrames(hub, req, from);
+    });
+  },
   follow: {
     course: {
       made: 1, kinds: ["task.done", "task.dropped"],
       run(hub, event) {
-        if (event.ref?.startsWith("task/")) writeTaskCourses(hub.store, event.ref.slice(5));
+        if (event.ref?.startsWith("task/")) writeTaskCourses(hub.store, event.ref.slice(5), {
+          onClockError: n => { hub.live.statsClockSkew = (hub.live.statsClockSkew ?? 0) + n; }
+        });
       }
     }
   },
@@ -168,11 +254,23 @@ export const statsModule = {
       }
     }
   },
-  stop(hub) { hub.at("stats retention"); hub.at("stats close"); hub.at("stats forecast"); hub.later("stats plan"); },
+  stop(hub) { hub.at("stats retention"); hub.at("stats close"); hub.at("stats forecast"); hub.at("stats reconcile"); hub.later("stats plan"); },
   start(hub) {
     scheduleClose(hub);
     trim(hub);
     if (hub.owner) hub.later("stats forecast", 0, () => forecastPlans(hub));
+    if (hub.owner && !hub.closing && !hub.store.readOnly) {
+      const scheduleReconcile = () => {
+        if (hub.closing || hub.store.readOnly) return;
+        const now = hub.now();
+        const nextAt = (Math.floor(now / DAY) + 1) * DAY + 4 * HOUR + 30 * MINUTE;
+        hub.at("stats reconcile", nextAt, () => {
+          reconcileNextBook(hub);
+          scheduleReconcile();
+        });
+      };
+      scheduleReconcile();
+    }
     installBookTriggers(hub.store, Object.values(allBooks(hub)).filter(book =>
       [book.table, ...book.deps ?? []].every(name => name === "event" || hub.tables[name])));
   },
@@ -194,50 +292,8 @@ export const statsModule = {
           const b = books[row.book];
           if (b) drainStale(hub.store, new Map([[b.name, b]]), { limit: 64 });
         }
-        let checked = 0, repaired = 0;
-        const wrong = [];
-        for (const book of Object.values(books)) {
-          if (![book.table, ...book.deps ?? []].every(name => name === "event" || hub.tables[name])) continue;
-          const fold = hub.store.get("SELECT since, until FROM fold WHERE book = ?", book.name);
-          let hours;
-          if (!fold) {
-            hours = [];
-            for (let h = h0; h < h1; h++) hours.push(h);
-          } else {
-            const startH = Math.max(h0, Math.floor(fold.since / HOUR));
-            const endH = Math.min(h1, Math.floor(fold.until / HOUR));
-            if (startH >= endH) continue;
-            const set = new Set(hub.store.all(
-              "SELECT DISTINCT h.hour FROM hour h CROSS JOIN line l ON l.id = h.line WHERE l.book = ? AND h.hour >= ? AND h.hour < ?",
-              book.name, startH, endH
-            ).map(r => r.hour));
-            if (book.name === "turns") {
-              for (const r of hub.store.all(
-                "SELECT DISTINCT CAST(hour / ? AS INTEGER) AS h FROM usage WHERE hour >= ? AND hour < ?",
-                HOUR, startH * HOUR, endH * HOUR
-              )) set.add(r.h);
-            }
-            hours = [...set].sort((a, b) => a - b);
-          }
-          for (const h of hours) {
-            if (hub.store.value("SELECT 1 FROM stale WHERE book = ? AND hour = ?", book.name, h)) continue;
-            const res = checkBookHour(hub.store, book, h, {
-              repair: true,
-              onWrong: m => wrong.push({ book: m.book, hour: m.hour, lines: m.lines })
-            });
-            if (!res.skipped) checked++;
-            if (res.repaired) repaired++;
-          }
-        }
-        for (const m of wrong) {
-          hub.emit("stats.wrong", {
-            ref: "book/" + m.book, by: "hub", level: 2,
-            class: "data", code: "sum.wrong", thing: "book/" + m.book,
-            data: { book: m.book, hour: m.hour, lines: m.lines }
-          });
-          hub.count("stats.wrong", 1);
-        }
-        return { checked, repaired, wrong, say: `checked ${checked} hours, repaired ${repaired}` };
+        const out = reconcileBookList(hub, Object.values(books), h0, h1);
+        return { ...out, say: `checked ${out.checked} hours, repaired ${out.repaired}` };
       }
     },
     "stats.close": {

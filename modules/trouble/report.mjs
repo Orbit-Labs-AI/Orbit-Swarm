@@ -167,7 +167,7 @@ export class ReportSender {
   }
 }
 
-const destinationOf = hub => hub.live.reportReceiver ?? (MAKERS && MAKERS + "/report");
+export const destinationOf = hub => hub?.live?.reportReceiver ?? (MAKERS && MAKERS + "/report");
 
 export const reportsOf = hub => hub.live.reportSender ??= new ReportSender(hub.store);
 

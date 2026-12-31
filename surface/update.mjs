@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DEFAULT_FROM, pathsFor } from "../core/paths.mjs";
 import {
-  advanceTrust, negotiateProtocol, PROTOCOL, readJsonSafe, selectRelease, writeJsonAtomic, yankedInfo
+  advanceTrust, MAKERS, negotiateProtocol, PROTOCOL, readJsonSafe, selectRelease, writeJsonAtomic, yankedInfo
 } from "../core/release.mjs";
 import { exportBundle, installArchive, releaseSource } from "./bundle.mjs";
 import { currentVersion, failure, installation, installationLock } from "./installation.mjs";
@@ -94,7 +94,7 @@ function sourceOptions(install, { from, channel, clock, ...options }) {
   };
 }
 
-async function checkRelease(paths, options) {
+export async function checkRelease(paths, options) {
   const install = installation(paths);
   const source = sourceOptions(install, options);
   if (options.bundle) return exportBundle({ ...source, destDir: options.bundle });
@@ -196,4 +196,29 @@ export async function rollbackUpdate(options) {
   }
   await switchGroup(paths, change, options, lock, true);
   return { ok: true, state: change.state, version, preservedPostSwitchWrites: true };
+}
+
+const DAY_MS = 86_400_000;
+
+export async function maybeAutoCheckUpdates({
+  clock = Date, env = process.env, makers = MAKERS, checkFn = checkRelease, ...options
+} = {}) {
+  if (String(env?.DO_NOT_TRACK ?? "").trim() === "1") return { skipped: true, reason: "do-not-track" };
+  if (!makers) return { skipped: true, reason: "self-built" };
+  const paths = pathsFor(options);
+  const install = installation(paths);
+  if (install.autoCheckUpdates !== true) return { skipped: true, reason: "disabled" };
+  const now = clock.now();
+  const state = readJsonSafe(paths.updateFile) ?? {};
+  if (state.lastAutoCheckAt != null && now >= state.lastAutoCheckAt && now - state.lastAutoCheckAt < DAY_MS) {
+    return { skipped: true, reason: "checked-recently", lastAutoCheckAt: state.lastAutoCheckAt };
+  }
+  try {
+    const checked = await checkFn(paths, { ...options, clock });
+    writeJsonAtomic(paths.updateFile, { ...state, lastAutoCheckAt: now, available: checked.available ?? null, upToDate: Boolean(checked.upToDate) });
+    return { skipped: false, ...checked, checkedAt: now };
+  } catch (error) {
+    writeJsonAtomic(paths.updateFile, { ...state, lastAutoCheckAt: now, lastAutoCheckError: String(error?.message ?? error) });
+    return { skipped: true, reason: "error", error: String(error?.message ?? error) };
+  }
 }

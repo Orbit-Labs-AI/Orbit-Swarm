@@ -813,6 +813,7 @@ describe("K5 watch module integration (P4 health, S44 pruning/disk, S147 WAL, M7
     trackFolder(tmp, t);
     const offsite = path.join(tmp, "offsite"), saved = path.join(tmp, "offsite-saved");
     fs.mkdirSync(offsite, { recursive: true });
+    fs.writeFileSync(path.join(offsite, ".swarm-mount"), "");
     const env = { ...process.env };
     for (const k of ["PI_CODING_AGENT", "PI_SESSION_ID", "SWARM_SESSION", "SWARM_KEY", "ORBIT_SESSION", "ORBIT_ZONE", "SWARM_ZONE", "REX_AGENT_DEPTH", "REX_BLOCK"]) delete env[k];
     const cli = args => execFileAsync(process.execPath, ["bin/swarm", ...args], {

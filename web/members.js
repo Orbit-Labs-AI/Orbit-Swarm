@@ -22,7 +22,7 @@ learn({
   Invite: "邀请", Inviting: "正在邀请", "Invited {name}": "已邀请{name}", "Invite somebody": "邀请成员", "Add a device": "添加设备", Name: "名字", "Small Latin letters and digits, as others will address them": "小写字母和数字，别人用它来称呼此人", "May do": "权限", "The invitation holds for": "邀请有效期", "1 day": "1天", "2 days": "2天", "7 days": "7天", "Reason, which {who} reads": "原因，{who}会看到",
   "The first device waits until you have compared six digits": "首台设备要等你核对六位数后才能进入", "Run this on the new device. It is shown only here and only once.": "在新设备上运行这条命令；它只在这里显示一次。", Copy: "复制", Copied: "已复制", Finish: "完成", "{who} is invited": "已邀请{who}", "The new device may come in": "新设备可以加入了",
   "Nobody can come in yet, because the entrance of this server is closed. Open it first, in the terminal: {command}": "服务器的公网入口还没有打开，现在谁也进不来。先在终端打开它：{command}",
-  Devices: "设备", "on {n} devices": "{n} 台设备", "on 1 device": "1 台设备", "no device": "没有设备", "View as {who}": "以{who}视角预览",
+  Devices: "设备", "on {n} devices": "{n} 台设备", "on 1 device": "1 台设备", "no device": "没有设备", "Not shown": "未显示", "View as {who}": "以{who}视角预览",
 });
 Object.assign(DEEDS, {
   "member.request": { name: "Ask for more", doing: "Asking", done: "Asked for more rights: {name}", tells: true, sure: "Whoever manages the zone decides. The answer comes to For you." },
@@ -43,7 +43,7 @@ export function people() {
   const { data } = use("people", "people", {}), me = state.who?.person ?? (state.owner ? "user" : undefined), rows = data?.rows ?? [], now = present();
   const everything = () => [{ zone: "*", right: "admin" }, ...state.zones.values().filter((zone) => zone.isolated).map(({ id }) => ({ zone: id, right: "admin" }))];
   return [...(me && !rows.some((one) => one.id === me) ? [{ id: me, state: "open" }] : []), ...rows].filter((one) => one.state !== "cut")
-    .map((one) => ({ ...one, grants: one.id === "user" ? everything() : (one.grants ?? []).filter(({ until }) => !until || until > now), isMe: one.id === me }))
+    .map((one) => ({ ...one, grants: one.id === "user" ? everything() : Array.isArray(one.grants) ? one.grants.filter(({ until }) => !until || until > now) : null, isMe: one.id === me }))
     .sort((a, b) => b.isMe - a.isMe || (a.id === "guest") - (b.id === "guest") || nameOf(a).localeCompare(nameOf(b)));
 }
 
@@ -55,14 +55,15 @@ const KIND = { node: "Runs agents", page: "Browser", program: "Program" }, SYSTE
 /** Whoever is removed finds these words where the board stood. */
 const reason = (who) => [{ name: "why", kind: "text", max: 200, title: t("Reason, which {who} reads", { who }) }];
 function devices(person) {
-  const { data } = use("person " + person.id, "person", { id: person.id }), rows = (data?.devices ?? []).filter((one) => one.state !== "cut"), who = nameOf(person);
+  const { data } = use("person " + person.id, "person", { id: person.id }), list = data?.devices, rows = (list ?? []).filter((one) => one.state !== "cut"), who = nameOf(person);
   const facts = (one) => listing([t(one.state === "waits" ? "Waits to be let in" : KIND[one.kind] ?? one.kind), SYSTEM[one.system] ?? one.system, one.seen && t("used {ago}", { ago: ago(one.seen, present()) }), one.until && t("valid until {when}", { when: day(one.until) })]);
   return h("section", { key: "devices" }, group(person.isMe ? "Your devices" : t("Devices of {who}", { who }), rows.length ? count(rows.length) : null,
     person.isMe ? may("member.invite") && h("button", { type: "button", class: "button", onclick: () => openInvite(person) }, icon("plus"), h("span", null, t("Add a device")))
       : [isManager() && !state.who?.as ? h("button", { key: "preview", type: "button", class: "button", onclick: () => choose({ as: person.id }) }, h("span", null, t("View as {who}", { who }))) : null,
         person.id !== "guest" && isAdmin() ? does("member.cut", { who: person.id }, { word: true, ref: "person/" + person.id, name: who, label: t("Remove {who}", { who }), title: t("Remove {who}", { who }), follows: t("All devices of {who} are out at once, and the rights and open invitations go with them. Messages and finished work stay.", { who }), needs: reason(who) }) : null]),
-    rows.length ? h("ul", { class: "member-rows" }, rows.map((one) => h("li", { key: one.id }, h("b", null, own(one.id, person.id)), h("small", null, facts(one)),
-      person.isMe || isAdmin() ? does("member.cut", { who: one.id }, { word: true, ref: "device/" + one.id, name: own(one.id, person.id), facts: person.isMe ? [t("If you are looking at this page with it, the page closes.")] : undefined, needs: person.isMe ? undefined : reason(who) }) : null)))
+    list == null ? h("p", { class: "soft", key: "hidden" }, t("Not shown"))
+      : rows.length ? h("ul", { class: "member-rows" }, rows.map((one) => h("li", { key: one.id }, h("b", null, own(one.id, person.id)), h("small", null, facts(one)),
+        person.isMe || isAdmin() ? does("member.cut", { who: one.id }, { word: true, ref: "device/" + one.id, name: own(one.id, person.id), facts: person.isMe ? [t("If you are looking at this page with it, the page closes.")] : undefined, needs: person.isMe ? undefined : reason(who) }) : null)))
       : h("p", { class: "soft" }, t("No device yet."), " ", person.isMe || person.id === "guest" ? null : t("{who} joins with the code of an invitation.", { who })));
 }
 
@@ -89,7 +90,7 @@ function waiting(all) {
 }
 /** What a member may do in each zone that he sees, and the way to ask for more: whoever manages the zone gets a question that he can answer with one press. */
 function ownRights(me) {
-  const rows = state.zones.values().filter((one) => one.state !== "closed").map(({ id }) => ({ id, level: rightIn(id, me.grants, zoneAt).level })).filter(({ level }) => level > 0).toArray();
+  const rows = state.zones.values().filter((one) => one.state !== "closed").map(({ id }) => ({ id, level: rightIn(id, me.grants ?? [], zoneAt).level })).filter(({ level }) => level > 0).toArray();
   return h("section", { key: "own rights" }, group("Your rights", count(rows.length)), h("ul", { class: "member-rows" }, rows.map(({ id, level }) => { const zone = zoneName(id), more = RIGHTS.slice(level + 1); return h("li", { key: id }, h("b", null, zone), h("small", { class: "right-in" }, bars(level), listing([t(NAMES[level]), allows(level)])),
     more.length > 0 && does("member.request", { zone: id }, { word: true, zone: id, ref: "right/" + id, name: zone, title: t("Ask for more rights in {zone}", { zone }), needs: [{ name: "right", kind: "one", title: t("May do"), must: true, choices: more, names: Object.fromEntries(more.map((right) => [right, t(NAMES[RIGHTS.indexOf(right)])])), starts: more[0] }] })); })));
 }
@@ -109,10 +110,10 @@ export function came(all) {
 
 /** Everybody with what he may do and how he comes in. */
 export const members = (all) => h("div", { class: "wide-table stacked", key: "members" }, h("table", null, h("thead", null, h("tr", null, ["Name", "May do", "Devices"].map((name) => h("th", { key: name, scope: "col" }, t(name))))), h("tbody", null, all.map((person) => {
-  const by = Map.groupBy(person.grants.filter(({ zone }) => zone === "*" || person.id !== "user"), ({ right }) => right), n = person.deviceCount ?? 0;
+  const grants = person.grants, by = Map.groupBy((grants ?? []).filter(({ zone }) => zone === "*" || person.id !== "user"), ({ right }) => right), n = person.deviceCount;
   return h("tr", { key: person.id, class: person.id === chosen ? "chosen" : null }, h("th", { scope: "row" }, personHead(person), person.id !== nameOf(person) && !person.isMe && person.id !== "guest" ? h("small", null, "@" + person.id) : null),
-    h("td", null, by.size ? RIGHTS.toReversed().filter((right) => by.has(right)).map((right) => h("span", { key: right, class: "right-in" }, bars(RIGHTS.indexOf(right)), h("span", null, t(NAMES[RIGHTS.indexOf(right)])), h("small", null, listing(by.get(right).map(({ zone }) => placeName(zone)))))) : h("span", { class: "soft" }, t(NAMES[0]))),
-    h("td", null, n ? t(n === 1 ? "on 1 device" : "on {n} devices", { n: count(n) }) : person.id === "user" ? t("This machine") : h("span", { class: "soft" }, person.id === "guest" ? "" : t("no device"))));
+    h("td", null, grants == null ? h("span", { class: "soft" }, t("Not shown")) : by.size ? RIGHTS.toReversed().filter((right) => by.has(right)).map((right) => h("span", { key: right, class: "right-in" }, bars(RIGHTS.indexOf(right)), h("span", null, t(NAMES[RIGHTS.indexOf(right)])), h("small", null, listing(by.get(right).map(({ zone }) => placeName(zone)))))) : h("span", { class: "soft" }, t(NAMES[0]))),
+    h("td", null, person.id === "guest" ? "" : n == null ? h("span", { class: "soft" }, t("Not shown")) : n ? t(n === 1 ? "on 1 device" : "on {n} devices", { n: count(n) }) : person.id === "user" ? t("This machine") : h("span", { class: "soft" }, t("no device"))));
 }))));
 
 /** Inviting somebody, or a device of one's own: a name, where, what may be done there, and for how long it holds. The code comes back once and stands nowhere else. */

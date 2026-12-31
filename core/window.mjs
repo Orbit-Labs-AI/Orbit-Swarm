@@ -283,6 +283,8 @@ export function through(hub, who) {
       return hub.setting(key, zone);
     },
     get complete() { current(); return hub.complete; },
+    get readOnly() { return hub.readOnly; },
+    get mode() { return hub.mode; },
     charge() { if (!hub.store.readOnly) charge(hub, caller); },
     read(name, args) { return read(this, name, args); },
     row(ref) { return row(this, ref); },

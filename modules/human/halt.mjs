@@ -12,7 +12,7 @@ import { fail, parseSpan } from "./types.mjs";
 
 function targetAt(hub, id) {
   const task = taskAt(hub, id);
-  if (task) return { rev: task.changed, state: task.state, owner: task.owner, epoch: task.epoch };
+  if (task) return { rev: task.changed, state: task.state, owner: task.owner, verifier: task.verifier, epoch: task.epoch };
   const session = hub.tables.session.get(id);
   if (session && session.ended == null) return { shift: session.shift, task: session.task, state: session.state };
 }
@@ -268,7 +268,7 @@ function cancelled(hub, spec) {
   if (!current) return "target-gone";
   if (["done","dropped"].includes(current.state)) return "target-finished";
   if (before && current.shift !== before.shift) return "shift-changed";
-  if (before && (current.owner !== before.owner || JSON.stringify(current.epoch) !== JSON.stringify(before.epoch))) return "reassigned";
+  if (before && (current.owner !== before.owner || current.verifier !== before.verifier || JSON.stringify(current.epoch) !== JSON.stringify(before.epoch))) return "reassigned";
   if (spec.rev != null && spec.rev !== current.rev) return "version-changed";
 }
 

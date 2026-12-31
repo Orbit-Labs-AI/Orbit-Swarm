@@ -95,4 +95,4 @@ Splitting state across a separate database, message broker, and cache creates fa
 
 For teams that outgrow one hub, Orbit Swarm replicates the ledger across linked machines and assigns each zone to a single writer; see [chapter 7](07-people-and-machines.md). Long-running operations and backups are covered in [chapter 8](08-running-for-months.md).
 
-Generated reference tables extracted directly from the live build: [commands](../commands.md), [HTTP](../http.md), [errors](../errors.md), [modules](../modules.md), and [glossary](../glossary.md).
+Generated reference tables extracted directly from the live build: [feature database](../reference/features.md), [commands](../commands.md), [HTTP](../http.md), [errors](../errors.md), [modules](../modules.md), and [glossary](../glossary.md).

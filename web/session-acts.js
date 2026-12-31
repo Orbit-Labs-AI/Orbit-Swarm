@@ -43,10 +43,10 @@ export function sessionDeeds(s) {
   const on = { ref: "session/" + s.name, name: s.name, zone: s.zone }, isOurs = s.origin === "hub" && s.state !== "visited", one = { names: [s.name] }, fields = isOurs ? settings(s) : [];
   return [
     may("send", s.zone) && deed("messages", "Write to it", () => openCompose({ type: "note", to: ["@" + s.name], zone: s.zone })),
-    isOurs && does(s.state === "held" ? "agent.go" : "agent.hold", one, on),
+    isOurs && does(s.state === "held" ? "agent.go" : "agent.hold", one, s.state === "held" ? on : { ...on, preview: one }),
     fields.length > 0 && does("agent.set", { name: s.name }, { ...on, needs: fields, follows: "What it holds in mind stays." }),
     mayVisit(s) && deed("terminal", "Open its terminal", () => openScreen(s)),
     holdDeed(s.name, s.zone),
-    isOurs && does("agent.close", one, { ...on, facts: stopsWith(s), instead: s.state === "held" ? undefined : { name: t("Pause instead"), act: () => void press("agent.hold", one, on) } })
+    isOurs && does("agent.close", one, { ...on, preview: one, facts: stopsWith(s), instead: s.state === "held" ? undefined : { name: t("Pause instead"), act: () => void press("agent.hold", one, { ...on, preview: one }) } })
   ];
 }

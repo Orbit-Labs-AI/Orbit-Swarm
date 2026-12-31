@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { testOwnerEnv, trackFolder } from "./cleanup.mjs";
 import { CODE, pathsFor } from "../core/paths.mjs";
 import {
-  atomicSwapSymlink, buildManifest, currentTarget, effectiveTrustedKeys, generateKeyPair, readJsonSafe, sha256, signBytes, writeJsonAtomic
+  atomicSwapSymlink, buildManifest, CANONICAL_TARGETS, currentTarget, effectiveTrustedKeys, generateKeyPair, readJsonSafe, sha256, signBytes, writeJsonAtomic
 } from "../core/release.mjs";
 import { addKey } from "../host/key.mjs";
 import {
@@ -42,8 +42,10 @@ function successfulTrial(_program, _copy, { reverseProgram }) {
   return { ok: true, seconds: 0.1, reverse: reverseProgram ? { ok: true } : undefined };
 }
 
-function buildSignedMirror(tmp, { key, versions, keyEpoch = 1, yanked = [], publishedBase = "2026-12-30T00:00:00Z", withPi = false }) {
+function buildSignedMirror(tmp, { key, versions, keyEpoch = 1, yanked = [], publishedBase = "2026-12-30T00:00:00Z", withPi = false, targets = null }) {
   const target = currentTarget();
+  const targetList = targets ?? [target];
+  const isComplete = withPi && CANONICAL_TARGETS.every(t => targetList.includes(t));
   const mirror = path.join(tmp, `mirror-${versions.at(-1)}`);
   let prevIdx = null;
   const nodeWrapper = path.join(tmp, "node-stub");
@@ -60,15 +62,13 @@ function buildSignedMirror(tmp, { key, versions, keyEpoch = 1, yanked = [], publ
   versions.forEach((ver, idx) => {
     const repo = makeFixtureRepo(tmp, ver);
     const stage = path.join(tmp, `stage-${ver}`);
-    const packed = packCore({ repoDir: repo, outDir: stage, version: ver, target, keyEpoch, nodeBin: nodeWrapper, archives: false });
-    const piTrees = [];
-    if (withPi) {
-      const piPacked = packPi({ piSourceDir: piSrc, outDir: stage, piVersion: "1.12.0", target, keyEpoch, archives: false });
-      piTrees.push(piPacked.treeDir);
-    }
+    const coreTrees = targetList.map(t => packCore({ repoDir: repo, outDir: stage, version: ver, target: t, keyEpoch, nodeBin: nodeWrapper, archives: false }).treeDir);
+    const piTrees = withPi
+      ? targetList.map(t => packPi({ piSourceDir: piSrc, outDir: stage, piVersion: "1.12.0", target: t, keyEpoch, archives: false }).treeDir)
+      : [];
     const pubDate = new Date(Date.parse(publishedBase) + idx * 3600_000).toISOString().replace(/\.\d{3}Z$/, "Z");
     res = signRelease({
-      coreTrees: [packed.treeDir],
+      coreTrees,
       piTrees,
       outDir: mirror,
       privateKeyPem: key.private_pem,
@@ -79,7 +79,8 @@ function buildSignedMirror(tmp, { key, versions, keyEpoch = 1, yanked = [], publ
       yanked,
       installShPath: path.join(CODE, "install.sh"),
       previousIndex: prevIdx,
-      xz: true
+      xz: true,
+      allowPartial: !isComplete
     });
     prevIdx = res.index;
   });
@@ -336,7 +337,7 @@ test("S141 install.sh same-version rerun tolerates 0755 trees, advances verified
   const mirror1 = path.join(tmp, "m1"), mirror2 = path.join(tmp, "m2"), mirrorOld = path.join(tmp, "m-old");
   signRelease({
     coreTrees: [packed.treeDir], outDir: mirror1, privateKeyPem: key.private_pem, keyEpoch: 1,
-    version: "0.1.0", minVersion: "0.1.0", publishedAt: "2026-12-31T09:00:00Z", xz: false
+    version: "0.1.0", minVersion: "0.1.0", publishedAt: "2026-12-31T09:00:00Z", xz: false, allowPartial: true
   });
   const home = path.join(tmp, "swarm-home");
   const run = from => execFileSync("sh", [path.join(CODE, "install.sh"), "--from", from, "--home", home, "--pubkey", key.pubkey_b64, "--no-link"], {
@@ -351,7 +352,7 @@ test("S141 install.sh same-version rerun tolerates 0755 trees, advances verified
     coreTrees: [packed.treeDir], outDir: mirror2, privateKeyPem: key.private_pem, keyEpoch: 1,
     version: "0.1.0", minVersion: "0.1.0", publishedAt: "2026-12-31T10:30:00Z",
     yanked: [{ version: "0.0.9", why: "old defect", stop: true }],
-    nextKey: { epoch: 2, pubkey_b64: nextKey.pubkey_b64, valid_from: "2027-01-01T00:00:00Z" }, xz: false
+    nextKey: { epoch: 2, pubkey_b64: nextKey.pubkey_b64, valid_from: "2027-01-01T00:00:00Z" }, xz: false, allowPartial: true
   });
   run(mirror2);
   const state = JSON.parse(fs.readFileSync(path.join(home, "state/install.json"), "utf8"));
@@ -362,7 +363,7 @@ test("S141 install.sh same-version rerun tolerates 0755 trees, advances verified
   // Older instant with lexicographically greater timestamp string (11:00+02:00 === 09:00Z < 10:30Z) must be rejected
   signRelease({
     coreTrees: [packed.treeDir], outDir: mirrorOld, privateKeyPem: key.private_pem, keyEpoch: 1,
-    version: "0.1.0", minVersion: "0.1.0", publishedAt: "2026-12-31T11:00:00+02:00", xz: false
+    version: "0.1.0", minVersion: "0.1.0", publishedAt: "2026-12-31T11:00:00+02:00", xz: false, allowPartial: true
   });
   assert.throws(() => run(mirrorOld), /older than or conflicts/);
 });
@@ -378,7 +379,7 @@ test("S1-01 install.sh verifies Ed25519 signatures and parses releases.json on s
   const mirror = path.join(tmp, "mirror");
   signRelease({
     coreTrees: [packed.treeDir], outDir: mirror, privateKeyPem: key.private_pem, keyEpoch: 1,
-    version: "0.1.0", minVersion: "0.1.0", publishedAt: "2026-12-31T09:00:00Z", xz: false
+    version: "0.1.0", minVersion: "0.1.0", publishedAt: "2026-12-31T09:00:00Z", xz: false, allowPartial: true
   });
   const home = path.join(tmp, "home"), swarmHome = path.join(home, ".orbit-swarm"), binDir = path.join(home, ".local/bin");
   fs.mkdirSync(home, { recursive: true });
@@ -420,7 +421,7 @@ test("S1-01 install.sh verifies Ed25519 signatures and parses releases.json on s
   const mirrorOld = path.join(tmp, "mirror-old");
   signRelease({
     coreTrees: [packed.treeDir], outDir: mirrorOld, privateKeyPem: key.private_pem, keyEpoch: 1,
-    version: "0.1.0", minVersion: "0.1.0", publishedAt: "2026-12-31T10:00:00+02:00", xz: false
+    version: "0.1.0", minVersion: "0.1.0", publishedAt: "2026-12-31T10:00:00+02:00", xz: false, allowPartial: true
   });
   assert.throws(() => execFileSync("/bin/sh", [
     path.join(CODE, "install.sh"), "--from", mirrorOld, "--home", swarmHome, "--no-link", "--pubkey", key.pubkey_b64
@@ -449,7 +450,7 @@ test("S140 offline bundle exports complete signed mirror (core + Pi + gz + xz + 
   const tmp = makeTemp(t);
   const key = generateKeyPair();
   const trusted = [{ epoch: 1, pubkey_b64: key.pubkey_b64 }];
-  const { mirror } = buildSignedMirror(tmp, { key, versions: ["0.1.2"], withPi: true });
+  const { mirror } = buildSignedMirror(tmp, { key, versions: ["0.1.2"], withPi: true, targets: CANONICAL_TARGETS });
 
   const nonEmpty = path.join(tmp, "non-empty");
   fs.mkdirSync(nonEmpty);
@@ -694,9 +695,6 @@ test("J7.4 detach and inventory-based uninstall protect dirty git worktrees, con
   registerRoot({ home: swarmHome, root: rootA, userHome: fakeHome, id: "work" });
   registerRoot({ home: swarmHome, root: rootB, userHome: fakeHome, id: "ext" });
 
-  // Uninstall refuses when > 1 board registered
-  await assert.rejects(uninstallSwarm({ home: swarmHome, userHome: fakeHome, yes: true }), /multiple boards/);
-
   // Detach rejects missing path without exact typed confirmation (even if caller passes anything else)
   const ghost = path.join(tmp, "ghost-board");
   fs.mkdirSync(ghost);
@@ -719,20 +717,24 @@ test("J7.4 detach and inventory-based uninstall protect dirty git worktrees, con
     serviceInspect: () => ({ bootUnit: "/etc/systemd/system/orbit-swarm.service", stopCommands: ["sudo systemctl disable --now orbit-swarm.service", "sudo rm -f /etc/systemd/system/orbit-swarm.service"] })
   }), /sudo systemctl disable/);
 
-  // Dirty git worktree blocks uninstall unless --force
+  // Dirty git worktree ALWAYS blocks uninstall (even with keepData or force)
   const wt = path.join(rootA, "wt/task-1");
   fs.mkdirSync(wt, { recursive: true });
   execFileSync("git", ["init", "-q"], { cwd: wt });
   fs.writeFileSync(path.join(wt, "dirty.txt"), "uncommitted");
   await assert.rejects(uninstallSwarm({ home: swarmHome, userHome: fakeHome, yes: true }), /unpreserved git work/);
+  await assert.rejects(uninstallSwarm({ home: swarmHome, userHome: fakeHome, yes: true, keepData: true, force: true }), /unpreserved git work/);
 
-  // Worktree modified during shutdown aborts uninstall
+  // Replace dirty worktree with a clean remote-backed checkout, then mutate mid-shutdown -> must abort
+  fs.rmSync(wt, { recursive: true, force: true });
+  const cleanWt = worktree(t, swarmHome, "wt/task-1");
   await assert.rejects(uninstallSwarm({
-    home: swarmHome, userHome: fakeHome, yes: true, force: true,
-    stopBoard: async () => { fs.writeFileSync(path.join(wt, "late.txt"), "written mid-shutdown"); return { surviving: [] }; }
+    home: swarmHome, userHome: fakeHome, yes: true, removeData: true,
+    stopBoard: async () => { fs.writeFileSync(path.join(cleanWt.cwd, "late.txt"), "written mid-shutdown"); return { surviving: [] }; }
   }), /worktrees changed during shutdown/);
+  fs.rmSync(path.join(cleanWt.cwd, "late.txt"), { force: true });
 
-  // User-modified CLI link & user-added file are preserved while owned files are cleanly deleted
+  // User-modified CLI link & user-added file are preserved while owned files and --remove-data board files are cleanly deleted
   const userNote = path.join(swarmHome, "my-notes.txt");
   fs.writeFileSync(userNote, "keep me");
   const stateUserNote = path.join(rootA, "state/custom-user-note.txt");
@@ -752,7 +754,7 @@ test("J7.4 detach and inventory-based uninstall protect dirty git worktrees, con
   fs.unlinkSync(path.join(binDir, "swarm"));
   fs.writeFileSync(path.join(binDir, "swarm"), "#!/bin/sh\necho mine\n", { mode: 0o755 });
 
-  const done = await uninstallSwarm({ home: swarmHome, userHome: fakeHome, yes: true, force: true });
+  const done = await uninstallSwarm({ home: swarmHome, userHome: fakeHome, yes: true, removeData: true });
   assert.equal(done.ok, true);
   assert.ok(fs.existsSync(userNote));
   assert.ok(fs.existsSync(stateUserNote));
@@ -902,14 +904,19 @@ function worktree(t, home, where) {
   return { git, remote, cwd };
 }
 
-test("J7.4 uninstall prunes managed worktrees and bare stores whose commits are saved", async t => {
+test("J7.4 uninstall keeps data by default and prunes clean managed worktrees and bare stores under --remove-data", async t => {
   const home = makeTemp(t);
   const { git, remote, cwd } = worktree(t, home, "wt/task-1");
   const place = worktree(t, home, "places/tool-1");
   const repo = path.join(home, "data/state/repos/repo-1.git");
   git("clone", "--bare", remote, repo);
   git("-C", repo, "fetch", "origin", "refs/heads/main:refs/remotes/origin/main");
-  await uninstallSwarm({ home, yes: true });
+  const kept = await uninstallSwarm({ home, yes: true });
+  assert.equal(kept.inventory.willRemoveData, false);
+  assert.equal(fs.existsSync(cwd), true);
+  assert.equal(fs.existsSync(repo), true);
+  assert.equal(fs.existsSync(place.cwd), true);
+  await uninstallSwarm({ home, yes: true, removeData: true });
   assert.equal(fs.existsSync(cwd), false);
   assert.equal(fs.existsSync(repo), false);
   assert.equal(fs.existsSync(place.cwd), false);
@@ -923,7 +930,7 @@ test("J7.4 ignored output and remote-backed detached heads do not block uninstal
   const { git } = worktree(t, home, "wt/detached");
   git("checkout", "--detach");
   git("branch", "-D", "main");
-  const result = await uninstallSwarm({ home, yes: true });
+  const result = await uninstallSwarm({ home, yes: true, removeData: true });
   assert.equal(result.ok, true);
   assert.equal(fs.existsSync(path.join(home, "data/wt/detached")), false);
 });
@@ -934,7 +941,9 @@ test("J7.4 inspect borrowed places before confirmation and after shutdown", asyn
   const note = path.join(cwd, "draft");
   fs.writeFileSync(note, "local work");
   await assert.rejects(uninstallSwarm({ home, yes: true }), /unpreserved git work/);
-  await assert.rejects(uninstallSwarm({ home, yes: true, force: true, stopBoard: () => {
+  await assert.rejects(uninstallSwarm({ home, yes: true, force: true }), /unpreserved git work/);
+  fs.rmSync(note, { force: true });
+  await assert.rejects(uninstallSwarm({ home, yes: true, stopBoard: () => {
     fs.writeFileSync(note, "new local work");
   } }), /worktrees changed/);
   assert.equal(fs.readFileSync(note, "utf8"), "new local work");
@@ -979,7 +988,7 @@ test("J7.4 a truncated crash record is preserved without interrupting the rest o
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, '{"error":');
   fs.writeFileSync(boardDb, "board");
-  const result = await uninstallSwarm({ home, yes: true });
+  const result = await uninstallSwarm({ home, yes: true, removeData: true });
   assert.equal(fs.existsSync(boardDb), false);
   assert.equal(fs.readFileSync(file, "utf8"), '{"error":');
   assert.ok(result.preserved.some(entry => entry.path === fs.realpathSync(file)));
@@ -990,7 +999,7 @@ test("J7.4 unrecorded staging names do not make a user directory disposable", as
   const dir = path.join(home, "data/tmp/.new-notes");
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "todo"), "keep");
-  await uninstallSwarm({ home, yes: true });
+  await uninstallSwarm({ home, yes: true, removeData: true });
   assert.equal(fs.readFileSync(path.join(dir, "todo"), "utf8"), "keep");
 });
 
@@ -1052,12 +1061,12 @@ test("J7.4 uninstall keeps the board recoverable when device credential records 
   fs.mkdirSync(state, { recursive: true });
   const file = path.join(state, "board.db");
   fs.writeFileSync(file, "SQLite format 3\0incomplete");
-  await assert.rejects(uninstallSwarm({ home, userHome: tmp, yes: true }), e =>
+  await assert.rejects(uninstallSwarm({ home, userHome: tmp, yes: true, removeData: true }), e =>
     e.exitCode === 5 && /device key/.test(e.message));
   assert.equal(fs.readFileSync(file, "utf8"), "SQLite format 3\0incomplete");
 });
 
-test("J7.4 uninstall removes board file-store keys via removeBoardKeys when deleting data and preserves them on --keep-data (#34298)", async t => {
+test("J7.4 uninstall removes board file-store keys via removeBoardKeys under --remove-data and preserves them by default and on --keep-data (#34298)", async t => {
   const tmp = makeTemp(t, "swarm-keys-");
   const home = path.join(tmp, "install");
   const root = path.join(home, "data");
@@ -1079,12 +1088,14 @@ test("J7.4 uninstall removes board file-store keys via removeBoardKeys when dele
   for (const file of ["backup-keys.json", "witness-key.json", "door/hub.sock"])
     fs.writeFileSync(path.join(stateDir, file), "synthetic");
 
-  // --keep-data preserves board keys
+  // Default uninstall and --keep-data preserve board keys
+  await uninstallSwarm({ home, userHome: tmp, yes: true });
+  assert.equal(fs.existsSync(path.join(stateDir, "keys.json")), true);
   await uninstallSwarm({ home, userHome: tmp, yes: true, keepData: true });
   assert.equal(fs.existsSync(path.join(stateDir, "keys.json")), true);
 
-  // Full uninstall deletes board keys through removeBoardKeys
-  const res = await uninstallSwarm({ home, userHome: tmp, yes: true });
+  // Explicit --remove-data deletes board keys through removeBoardKeys
+  const res = await uninstallSwarm({ home, userHome: tmp, yes: true, removeData: true });
   assert.equal(fs.existsSync(path.join(stateDir, "keys.json")), false);
   assert.equal(fs.existsSync(path.join(stateDir, "keys-meta.json")), false);
   assert.ok(res.removed.includes("key:my-custom"));
@@ -1199,7 +1210,7 @@ test("S4-05 install.sh localizes usage, install output, PATH hint and errors und
 test("dispatchProgram update prints plain words in English and Chinese while preserving JSON", async t => {
   const tmp = makeTemp(t);
   const key = generateKeyPair();
-  const { mirror } = buildSignedMirror(tmp, { key, versions: ["0.1.0", "0.1.1"] });
+  const { mirror } = buildSignedMirror(tmp, { key, versions: ["0.1.0", "0.1.1"], withPi: true, targets: CANONICAL_TARGETS });
   const fakeHome = path.join(tmp, "home");
   fs.mkdirSync(fakeHome, { recursive: true });
   const swarmHome = path.join(fakeHome, ".orbit-swarm");

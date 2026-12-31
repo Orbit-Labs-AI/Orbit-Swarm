@@ -36,7 +36,7 @@ PUBKEY="$(node --input-type=module -e '
   const packed = packCore({ repoDir: repo, outDir: stage, version: "0.1.0", target: currentTarget(), nodeBin: nodeStub, archives: false });
   signRelease({
     coreTrees: [packed.treeDir], outDir: mirror, privateKeyPem: key.private_pem,
-    version: "0.1.0", installShPath: path.join(repo, "install.sh"), xz: false
+    version: "0.1.0", installShPath: path.join(repo, "install.sh"), xz: false, allowPartial: true
   });
   process.stdout.write(key.pubkey_b64);
 ' "$WORK" "$REPO_DIR" "$MIRROR")"

@@ -47,8 +47,13 @@
 .rows > .beyond { opacity: 0; visibility: hidden; }
 :is(.beside, .still-open) :focus-visible { outline-offset: -2px; }
 .stage .group { min-height: 28px; }
-.stage .group h2 { color: var(--soft); font-size: var(--text); font-weight: var(--medium); }
-.stage .needs h2 { color: var(--ink); font-size: var(--large); font-weight: var(--bold); }
+.stage .group h2 { color: var(--soft); font-size: var(--small); font-weight: var(--medium); }
+.stage .needs .group h2 { color: var(--ink); font-size: var(--large); font-weight: var(--bold); }
+.stage .said-lately .group h2 { color: var(--ink); font-size: var(--text); font-weight: var(--medium); }
+.stage .lately .group h2 { color: var(--soft); font-size: var(--small); font-weight: var(--regular); }
+.stage .needs .group { margin-bottom: var(--s8); }
+.stage .said-lately .group { margin-bottom: var(--s8); }
+.stage .lately .group { margin-bottom: var(--s4); }
 .needs .group > .soft { color: var(--bad); font-size: var(--large); font-weight: var(--bold); }
 .rows > .row { min-height: 0; padding-block: var(--s4); border: 0; }
 .rows > .row.event { grid-template-columns: 40px var(--sign) minmax(0, 1fr); gap: 0 var(--s8); align-items: baseline; }

@@ -283,6 +283,11 @@ these wait for each other: {names} |  | 这些任务相互等待：{names}
 {id} is large: split it where somebody could take over |  | {id} 较大，可在能交接的地方拆开。
 {id} has {n} conditions: these are several tasks |  | {id} 有 {n} 项条件，可能是几个任务。
 list all that the user asks for under ## Points, so that nothing gets lost |  | 请在“## Points”下逐条列出需求，以免遗漏。
+server is in {mode} mode; retry later |  | 服务器当前处于 {mode} 模式，请稍后重试。
+access review pending after restore; complete swarm server access-review --approve |  | 恢复后尚未完成访问权限复核，请先在本机执行 swarm server access-review --approve。
+database is in read-only mode; only the local owner may read while restoring |  | 数据库处于只读模式，恢复完成前仅允许本机主人查看。
+only the local owner in person may approve post-restore access review |  | 只有本机主人本人可以确认恢复后的访问权限。
+use --disconnect with --cutover |  | --disconnect 需与 --cutover 一起使用。
 `;
 
 /** What the hub gives as a reason, a next step or a title: whole sentences without a name in them. test/spoken.test.mjs finds those that are missing here. */
@@ -446,6 +451,9 @@ no signed-in account here for {id} | 本机没有已登录的 {id} 账户
 name the scope of tag {tag} with --zone | 标签 {tag} 在多个分区中存在，请用 --zone 指明分区
 there is no tag {tag}; did you mean {near}? Add a tag with swarm type add tag.json | 没有标签 {tag}，是否想用 {near}？可用 swarm type add tag.json 添加标签
 Linux isolation is unavailable | Linux 隔离不可用
+server is in {mode} mode; retry later | 服务器当前处于 {mode} 模式，请稍后重试。
+Disconnected during server key cutover; re-invite required. | 服务器切换密钥时已断开，需要重新邀请。
+Disconnected during emergency server key rotation; re-invite required. | 服务器紧急更换密钥时已断开，需要重新邀请。
 `;
 learn(Object.fromEntries(REASONS.trim().split("\n").map((line) => line.split(" | ")).flatMap(([text, zh]) => [[text, zh], [text[0].toUpperCase() + text.slice(1), zh]]))); // a reason also begins a sentence
 

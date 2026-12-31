@@ -39,6 +39,18 @@ function seed(t) {
   return hub;
 }
 
+test("chapter close and reopen log lines name the chapter instead of the work", async t => {
+  const hub = kernel(t);
+  addTask(hub, { zone: "core", kind: "request", title: "Release", state: "done" }, "user");
+  await cut(hub, "Atlas work", { zone: "core" });
+  const closed = hub.events.first("WHERE kind='board.cut'");
+  assert.match(closed.text, /“Atlas work”/);
+  assert.doesNotMatch(closed.text, /the work/);
+  await hub.do("chapter.reopen", { words: ["Atlas work"] });
+  const joined = hub.events.first("WHERE kind='board.join'");
+  assert.match(joined.text, /“Atlas work”/);
+});
+
 test("a chapter leaves active discussions and their entire threads current without tagging receipts", async t => {
   const h = kernel(t);
   const from = person(h, "author", { state:"blocked" }), reader = person(h, "recipient", { state:"blocked" });

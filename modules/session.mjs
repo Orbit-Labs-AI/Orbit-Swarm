@@ -24,7 +24,7 @@ import { handIn, move, taskOf } from "./task.mjs";
 
 import { sessionStory } from "./story.mjs";
 import { localZone, boundaryOf } from "./zone.mjs";
-import { reserve, measure, raise, finish, pauses } from "./session/care.mjs";
+import { reserve, measure, raise, finish, pauses, stillThreshold, recentStepDurations } from "./session/care.mjs";
 import { jobs, runtime, restore, stopped, deliver, isPlay, putKit, retryAfterHalt, doorFor } from "./session/runtime.mjs";
 import { wake as wakeShift } from "./session/shift.mjs";
 import { allow, controls, details, callerSession, spoken } from "./session/commands.mjs";
@@ -49,7 +49,7 @@ export const sessionOf = (hub, name) => {
 const later = (hub, name, what, ms, task) => hub.later(`session ${name} ${what}`, ms, task);
 
 /** Changes a session. A new state is an event; everything else only touches its row. */
-export function change(hub, name, fields, { level = 0, story, by = "hub", detail, progress, repeat } = {}) {
+export function change(hub, name, fields, { level, story, by = "hub", detail, progress, repeat, trial = false, code, text } = {}) {
   const before = hub.tables.session.get(name), entries = Object.entries(fields).filter(([key, value]) => value !== undefined && before[key] !== value);
   if (!entries.length && !repeat && !progress) return before;
   hub.tables.session.set(name, Object.fromEntries(entries));
@@ -58,9 +58,18 @@ export function change(hub, name, fields, { level = 0, story, by = "hub", detail
   if (state && (state !== before.state || repeat)) {
     const where = fields.task ?? before.task;
     const title = fields.title ?? before.title ?? (where && hub.tables.task.get(where)?.title);
-    hub.emit("session." + state, { ref, zone: before.zone, by, level, story, detail,
+    const isLostFault = state === "lost" && !trial;
+    const eventLevel = level ?? (isLostFault ? 2 : 0);
+    const faultFields = isLostFault ? {
+      class: "crash",
+      code: code ?? "ended",
+      thing: ref,
+      text: text ?? (fields.why ? `${name} exited unexpectedly (${fields.why}).` : `${name} exited unexpectedly.`)
+    } : {};
+    hub.emit("session." + state, { ref, zone: before.zone, by, level: eventLevel, story, detail, ...faultFields,
       data: { who: name, title, service: serviceOf(fields.account ?? before.account), from: before.state, context: before.context,
-        task: where, progress, what: fields.why } });
+        task: where, progress, what: fields.why,
+        ...(isLostFault ? { session: name, code: faultFields.code, thing: ref, sent: "no" } : {}) } });
     if (state === "lost" && before.state !== "lost") hub.count("agent.lost", 1, { zone: before.zone });
   } else if (progress && (before.noted?.still || before.state === "waiting")) {
     if (before.noted?.still) hub.tables.session.set(name, { noted: { ...before.noted, still: null } });
@@ -376,6 +385,39 @@ function restoreCeilingTasks(hub, name) {
   }
 }
 
+function pausePreamble(hub, s) {
+  if (s.held == null) return "";
+  const since = s.held;
+  const parts = [];
+  const unread = hub.store.value(
+    "SELECT count(*) FROM unread u JOIN message m ON m.id=u.message WHERE u.reader=? AND m.at>=?",
+    s.name, since
+  ) ?? 0;
+  if (unread > 0) parts.push(unread === 1 ? "1 unread message" : unread + " unread messages");
+  const taskEvents = hub.store.all(
+    `SELECT kind, ref, data FROM event
+     WHERE at >= ? AND era IS NULL AND kind IN ('task.changed','task.done','task.dropped','task.ready','task.verify','task.held')
+       AND (ref = ? OR (? IS NOT NULL AND zone = ?))
+     ORDER BY at DESC LIMIT 5`,
+    since, s.task ? "task/" + s.task : "", s.zone ?? null, s.zone ?? null
+  );
+  if (taskEvents.length) {
+    const labels = [...new Set(taskEvents.map(e => {
+      const id = e.ref?.startsWith("task/") ? e.ref.slice(5) : null;
+      const t = id ? hub.tables.task.get(id) : null;
+      const tag = t?.number ? "T" + t.number : (id ?? e.ref);
+      return tag + " " + e.kind.slice(5);
+    }))];
+    parts.push("task updates (" + labels.slice(0, 3).join(", ") + ")");
+  }
+  const haltsLifted = hub.store.value(
+    "SELECT count(*) FROM event WHERE at >= ? AND era IS NULL AND kind = 'halt.off' AND (zone IS NULL OR zone = ?)",
+    since, s.zone ?? null
+  ) ?? 0;
+  if (haltsLifted > 0) parts.push(haltsLifted === 1 ? "1 halt lifted" : haltsLifted + " halts lifted");
+  return parts.length ? "While you were paused: " + parts.join("; ") + ".\n\n" : "";
+}
+
 export function go(hub, name, text, more, caller) {
   let revoked = false;
   const result = hub.tx(() => {
@@ -383,8 +425,9 @@ export function go(hub, name, text, more, caller) {
     if (s.origin !== "hub" || s.ended || s.state === "visited" || s.after) fail("state", "not a managed session");
     const wasCeiling = s.why === "ceiling";
     if (wasCeiling && !(more > 1)) fail("state", "raise the ceiling with --more");
+    const resumeText = pausePreamble(hub, s) + (text ?? "Continue from where you stopped.");
     if (s.end) {
-      hub.modules.resource.controlAgent(hub, s, "go", { text, more });
+      hub.modules.resource.controlAgent(hub, s, "go", { text: resumeText, more });
       change(hub, name, { state: "starting", held: null, why: null, moved: hub.now() });
       if (wasCeiling || more != null) restoreCeilingTasks(hub, name);
       return { session: name, n: s.shift };
@@ -397,16 +440,16 @@ export function go(hub, name, text, more, caller) {
     }
     if (s.state === "idle" && old?.state === "running" && !old.ended) {
       if (s.noted?.reconfigure) {
-        hub.tables.session.set(name, { noted: { ...s.noted, reconfigure: false, pendingGo: { text: text ?? "Continue from where you stopped.", more } } });
+        hub.tables.session.set(name, { noted: { ...s.noted, reconfigure: false, pendingGo: { text: resumeText, more } } });
         endShift(hub, s, "kit changed");
         return { session: name, n: s.shift + 1 };
       }
       ensureDoor(hub, name);
-      if (!shifts.say(name, text ?? "Continue from where you stopped.")) fail("state", "the account cannot take another turn yet");
+      if (!shifts.say(name, resumeText)) fail("state", "the account cannot take another turn yet");
       return { session: name, n: s.shift };
     }
     if (old && old.ended == null && old.state === "closing" && (old.why === "kit changed" || old.why === "configuration changed")) {
-      hub.tables.session.set(name, { noted: { ...s.noted, reconfigure: false, pendingGo: { text: text ?? "Continue from where you stopped.", more } } });
+      hub.tables.session.set(name, { noted: { ...s.noted, reconfigure: false, pendingGo: { text: resumeText, more } } });
       return { session: name, n: s.shift + 1 };
     }
     if (old && old.ended == null) fail("state", "the previous shift has not finished");
@@ -419,7 +462,7 @@ export function go(hub, name, text, more, caller) {
     const current = change(hub, name, { state: "starting", held: null, why: null, moved: hub.now(), ceiling: s.ceiling, ...clearWake });
     if (wasCeiling || more != null) restoreCeilingTasks(hub, name);
     const byHand = Boolean((caller && access(hub, caller).human) || old?.request?.byHand);
-    return shifts.open(current, { ...continuation(hub, current, old), key: randomUUID(), text: text ?? "Continue from where you stopped.", ...(byHand && { byHand: true }) });
+    return shifts.open(current, { ...continuation(hub, current, old), key: randomUUID(), text: resumeText, ...(byHand && { byHand: true }) });
   });
   if (revoked) fail("right", "Review the kit on this device before starting the agent.");
   return result;
@@ -485,13 +528,19 @@ function configure(hub, { name, harness, model, effort, trust }, caller) {
   });
 }
 
-function recover(hub, name) {
+function recover(hub, name, kind) {
   const s = sessionOf(hub, name);
   if (s.ended || s.held || s.after || s.origin && s.origin !== "hub") return;
   if (retryAfterHalt(hub, s)) return;
   if (s.noted?.retryAfterHalt) hub.tables.session.set(name, { noted: { ...s.noted, retryAfterHalt: false } });
   if (s.state === "waiting") return hub.hand(s, "Continue from the last completed step.", { retry: true });
-  if (s.state === "lost" && !hub.store.value("SELECT 1 FROM shift WHERE session=? AND ended IS NULL", name)) {
+  if (s.state === "lost" || (kind === "session.failed" && s.state === "starting")) {
+    if (hub.store.value("SELECT 1 FROM shift WHERE session=? AND ended IS NULL", name)) {
+      if (!s.noted?.pendingRecover) {
+        hub.tables.session.set(name, { noted: { ...s.noted, pendingRecover: true } });
+      }
+      return true;
+    }
     if (s.before && !s.opened) {
       const prior = hub.tables.session.get(s.before);
       if (prior && !prior.after && !prior.held && prior.noted?.target === s.name) {
@@ -503,6 +552,38 @@ function recover(hub, name) {
     }
     return hub.tx(() => go(hub, name, s.told));
   }
+}
+
+export function interrupt(hub, name) {
+  const s = hub.tables.session.get(name);
+  if (!s || s.ended || s.held || s.after || s.origin && s.origin !== "hub") return false;
+  if (s.end) {
+    try { hub.modules.resource.controlAgent(hub, s, "interrupt", {}); return true; } catch { return false; }
+  }
+  const shifts = runtime(hub), row = shifts.get({ session: name, n: s.shift });
+  if (row && row.ended == null && row.state === "running") {
+    if (shifts.append(row, { do: "stop" })) {
+      shifts.order("flush", row);
+      shifts.save(row);
+      return true;
+    }
+  }
+  return endShift(hub, s, "interrupted after silence");
+}
+
+export function reopenConversation(hub, name) {
+  const s = hub.tables.session.get(name);
+  if (!s || s.ended || s.held || s.after || s.origin && s.origin !== "hub") return false;
+  const prompt = "Your previous turn was interrupted because it made no step. Continue from the last completed step.";
+  if (s.origin === "hub") {
+    const hasOpen = Boolean(hub.store.value("SELECT 1 FROM shift WHERE session=? AND ended IS NULL", name));
+    if (hasOpen) {
+      hub.tables.session.set(name, { noted: { ...s.noted, pendingGo: { text: prompt } } });
+      return endShift(hub, s, "reopen after silence");
+    }
+    return hub.tx(() => go(hub, name, prompt));
+  }
+  return hub.hand(s, prompt, { retry: true });
 }
 
 function renew(hub, id) {
@@ -540,13 +621,27 @@ function care(hub, name) {
   }
   if (s.state === "working") {
     if (noted.silent) note({ silent: 0 });
-    const still = hub.setting("stillAfter") * MINUTE;
+    const baseStill = hub.setting("stillAfter") * MINUTE;
+    const still = stillThreshold(recentStepDurations(hub, name, baseStill), baseStill);
     return later(hub, name, "still", still, () => {
       const current = hub.tables.session.get(name);
       if (current?.state !== "working") return;
-      if (!pauses({ last: current.moved, now: hub.now(), still, woke: hub.live.lastWake })) return care(hub, name);
+      const runningOwnTest = (hub.tables.run?.count("session = ? AND state IN ('waiting','preparing','running') AND era IS NULL", name) ?? 0) > 0;
+      const waitingAnswer = Boolean(current.ask) || Boolean(hub.store.value(
+        "SELECT 1 FROM message WHERE sender = ? AND kind = 'question' AND state = 'open' LIMIT 1", name
+      ));
+      const lastActivity = Math.max(current.stepAt ?? 0, current.moved ?? 0) || hub.now();
+      if (runningOwnTest || waitingAnswer || !pauses({ last: lastActivity, now: hub.now(), still, woke: hub.live.lastWake })) {
+        return care(hub, name);
+      }
       note({ still: hub.now() });
-      hub.emit("session.still", { ref: "session/" + name, zone: s.zone, level: 2, data: { who: name } });
+      const mins = Math.max(1, Math.round(still / MINUTE));
+      hub.emit("session.still", {
+        ref: "session/" + name, zone: current.zone, by: "hub", level: 2,
+        class: "hang", code: "still", thing: "session/" + name,
+        text: `${name} has made no step for ${mins} min.`,
+        data: { who: name, session: name, task: current.task, code: "still", thing: "session/" + name, stillMs: still }
+      });
     });
   }
   if (s.state !== "idle") return;
@@ -597,8 +692,15 @@ function silent(hub, name, note) {
   }
   const times = (s.noted?.silent ?? 0) + 1;
   note({ silent: times });
-  if (times > 3) return void hub.emit("session.stuck", { ref: "session/" + name, zone: s.zone, by: "hub", level: 2,
-    data: { who: name, title: (writes[0] ?? tests[0]).title } });
+  if (times > 3) {
+    const work = writes[0] ?? tests[0];
+    return void hub.emit("session.stuck", {
+      ref: "session/" + name, zone: s.zone, by: "hub", level: 2,
+      class: "hang", code: "empty.turns", thing: "session/" + name,
+      text: `${name} stopped 3 times without a report on “${work.title}”.`,
+      data: { who: name, session: name, task: work.id, title: work.title, code: "empty.turns", thing: "session/" + name }
+    });
+  }
   return hub.hand(s, writes.length ? SAY.unfinished(list) : SAY.untested(list));
 }
 
@@ -772,11 +874,141 @@ const rowOf = (s, { owner }, posts) => {
   };
 };
 
+const sessionRetries = {
+  "session.lost": {
+    after: [0, 10, 60, 300],
+    then: "repair",
+    canRetry(hub, row, ev) {
+      if (ev?.data?.exhausted) return false;
+      const s = row.session && hub.tables.session.get(row.session);
+      return Boolean(s && !s.ended && !s.after);
+    },
+    again(hub, row) {
+      const s = row.session && hub.tables.session.get(row.session);
+      if (!s || s.ended || s.after) return;
+      hub.after(() => hub.modules.session.recover(hub, s.name, "session.lost"));
+    },
+    onExhausted(hub, row) {
+      const s = row.session && hub.tables.session.get(row.session);
+      if (!s || s.ended || s.after || s.role === "lead") return false;
+      if (s.origin === "hub" && !s.noted?.target && !s.noted?.rescuing) {
+        if (s.before && !s.opened) {
+          hub.count("agent.failed", 1, { zone: s.zone });
+          hub.emit("session.failed", {
+            ref: "session/" + s.name, zone: s.zone, by: "hub", level: 2,
+            class: "crash", code: "start.failed", thing: "session/" + s.name,
+            text: `${s.name} failed to start after ${row.tries} attempts.`,
+            data: { who: s.name, session: s.name, task: s.task, tries: row.tries, why: s.why, code: "start.failed", thing: "session/" + s.name, exhausted: true }
+          });
+          close(hub, s.name, "launch failed");
+          return false;
+        }
+        hub.tables.session.set(s.name, { noted: { ...s.noted, rescuing: true } });
+        hub.count("agent.failed", 1, { zone: s.zone });
+        hub.order("session.rescue", {
+          key: s.name + "/" + s.shift,
+          data: { session: s.name, n: s.shift, tries: row.tries, why: s.why }
+        });
+      }
+      return false;
+    }
+  },
+  "session.failed": {
+    after: [10, 30],
+    then: "repair",
+    canRetry(hub, row, ev) {
+      if (ev?.data?.exhausted) return false;
+      const s = row.session && hub.tables.session.get(row.session);
+      return Boolean(s && !s.ended && !s.after);
+    },
+    again(hub, row) {
+      const s = row.session && hub.tables.session.get(row.session);
+      if (!s || s.ended || s.after) return;
+      hub.after(() => hub.modules.session.recover(hub, s.name, "session.failed"));
+    },
+    onExhausted(hub, row, _work, ev) {
+      const s = row.session && hub.tables.session.get(row.session);
+      if (!s || s.ended || s.after || s.role === "lead" || ev?.data?.exhausted) return false;
+      const tried = Array.isArray(s.noted?.triedOffers)
+        ? [...s.noted.triedOffers]
+        : [s.harness && s.model ? `${s.harness}/${s.model}` : (s.harness || "")].filter(Boolean);
+      if (tried.length >= 3) return false;
+      const list = offers(hub, { zone: s.zone, person: s.person });
+      const alt = list.find(o => o.harness !== s.harness && !tried.includes(`${o.harness}/${o.model}`))
+        ?? list.find(o => !tried.includes(`${o.harness}/${o.model}`));
+      if (!alt) return false;
+      tried.push(`${alt.harness}/${alt.model}`);
+      hub.tables.session.set(s.name, { noted: { ...s.noted, triedOffers: tried } });
+      if (s.origin === "hub" && s.state !== "visited") {
+        try {
+          const next = succeed(hub, s.name, { harness: alt.harness, model: alt.model, account: alt.account, by: "hub" });
+          hub.tables.session.set(next.name, { noted: { ...next.noted, triedOffers: tried } });
+        } catch {
+          return false;
+        }
+      } else {
+        change(hub, s.name, { harness: alt.harness, model: alt.model, account: alt.account });
+        hub.after(() => hub.modules.session.recover(hub, s.name, "session.failed"));
+      }
+      const zh = hub.setting("userLanguage") === "zh";
+      const msg = zh
+        ? `启动多次失败，已切换至 ${alt.harness}/${alt.model} 重试（第 ${tried.length}/3 种）。`
+        : `Startup failed; switching to ${alt.harness}/${alt.model} (${tried.length}/3).`;
+      Object.assign(row, { state: "retrying", tries: 0, due: null, next: msg });
+      hub.tables.trouble.set(row.id, { state: "retrying", tries: 0, due: null, next: msg });
+      hub.emit("trouble.retrying", {
+        ref: "trouble/" + row.id, machine: row.machine, zone: row.zone, class: row.class, by: "hub",
+        data: { say: msg, title: row.title, trouble: row.id, harness: alt.harness, model: alt.model, triedOffers: tried.length }
+      });
+      return true;
+    }
+  },
+  "session.still": {
+    after: [0, 90, 90],
+    then: "coordinator",
+    canRetry(hub, row) {
+      const s = row.session && hub.tables.session.get(row.session);
+      return Boolean(s && !s.ended && !s.after);
+    },
+    again(hub, row) {
+      const s = row.session && hub.tables.session.get(row.session);
+      if (!s || s.ended || s.after) return;
+      const zh = hub.setting("userLanguage") === "zh";
+      const stage = row.tries;
+      if (stage === 1) {
+        const prompt = zh
+          ? "你已经有一段时间没有新步骤了：当前是否卡住或在等待什么？请简要说明或继续下一步。"
+          : "You have made no step for a while: are you blocked or waiting on something? Reply briefly or continue the next step.";
+        hub.after(() => hub.hand(s, prompt));
+        return {
+          nextDueMs: 90_000,
+          next: zh ? "已询问 Agent，若 90 秒内无进展将中断当前轮次。" : "Asked the agent; will interrupt the current turn in 90 s if there is no progress."
+        };
+      }
+      if (stage === 2) {
+        hub.after(() => hub.modules.session.interrupt(hub, s.name));
+        return {
+          nextDueMs: 90_000,
+          next: zh ? "已中断停滞的轮次，若 90 秒内无进展将重开对话。" : "Interrupted the stalled turn; will reopen the conversation in 90 s if there is no progress."
+        };
+      }
+      if (stage === 3) {
+        hub.after(() => hub.modules.session.reopenConversation(hub, s.name));
+        return {
+          nextDueMs: 90_000,
+          next: zh ? "已重开对话，若 90 秒内无进展将交由协调员处理。" : "Reopened the conversation; will notify the coordinator in 90 s if there is no progress."
+        };
+      }
+    }
+  }
+};
+
 export const session = {
   ...sessionStore,
   audits: { stopped },
+  retries: sessionRetries,
   needs: ["type", "zone", "guard", "post", "env", "check", "task", "message", "context", "usage", "resource", "human", "allowance"],
-  open, close, change, configure, sleep, hold, go, continuation, spoken, recover, renew, succeed, handoff, confirm, quiesce, visit, register, back, care, putKit, resting, restore, jobs, localAsk,
+  open, close, change, configure, sleep, hold, go, continuation, spoken, recover, interrupt, reopenConversation, renew, succeed, handoff, confirm, quiesce, visit, register, back, care, putKit, resting, restore, jobs, localAsk,
   verbs: {
     ...controls,
     note: {

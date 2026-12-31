@@ -14,6 +14,7 @@ const MAX_INDEX_AGE_MS = 180 * 24 * 3600_000;
 
 export const MAKERS = pkg.makers ?? null;
 export const PROTOCOL = Object.freeze({ major: 1, min: 1, max: 1 });
+export const CANONICAL_TARGETS = Object.freeze(["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"]);
 
 // Epoch-1 Ed25519 release signing public key (private half lives only in the release keychain).
 export const DEFAULT_TRUSTED_KEYS = Object.freeze([

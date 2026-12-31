@@ -2,7 +2,7 @@ import { forecast } from "../allowance.mjs";
 import { BUILTIN_BOOKS } from "./book.mjs";
 import { readBookSlots, shapeFigure } from "./read-slice.mjs";
 import { seriesFor, slotOf } from "./series.mjs";
-import { MINUTE } from "./time.mjs";
+import { HOUR, MINUTE, utcHour } from "./time.mjs";
 
 export function figureAllowance(hub, { scope, slots }) {
   const now = hub.now(), rows = [], accounts = new Map();
@@ -107,8 +107,40 @@ export function figureAgents(hub, ctx) {
   }), times);
 }
 
+export function buildLoadPointsFrames(hub, req = {}) {
+  const names = Array.isArray(req.names) ? req.names : ["load.cpu"];
+  const sinceH = Number.isFinite(req.since) ? Math.floor(req.since) : 0;
+  const untilH = Number.isFinite(req.until) ? Math.floor(req.until) : sinceH;
+  const frames = [], skipped = [];
+  const wantCpu = names.includes("load.cpu"), wantMem = names.includes("load.memory");
+  for (const n of names) if (n !== "load.cpu" && n !== "load.memory") skipped.push(n);
+  const buckets = new Map();
+  const bump = (name, hour, machine, val) => {
+    if (val == null || !Number.isFinite(val)) return;
+    const k = name + "|" + hour + "|" + machine;
+    const rec = buckets.get(k) ?? { name, hour, by: { machine }, n: 0, sum: 0, bins: null };
+    rec.n++;
+    rec.sum += val;
+    buckets.set(k, rec);
+  };
+  if ((wantCpu || wantMem) && untilH > sinceH) {
+    for (const row of hub.store.each(
+      "SELECT machine, at, cpu/100.0 cpu, (1.0-free/memory) memory FROM sample WHERE at>=? AND at<?",
+      sinceH * HOUR, untilH * HOUR
+    )) {
+      const h = utcHour(row.at);
+      if (wantCpu) bump("load.cpu", h, row.machine, row.cpu);
+      if (wantMem) bump("load.memory", h, row.machine, row.memory);
+    }
+  }
+  frames.push(...buckets.values());
+  return { frames, end: true, until: untilH * HOUR, skipped };
+}
+
 export function figureLoad(hub, { slots, scope, filters }) {
   const until = slots.at(-1), machines = new Map(), gaps = { until };
+  if (hub.live?.statsClockSkew > 0) gaps.skew = hub.live.statsClockSkew;
+  if (hub.live?.statsOfflineUntil != null) gaps.completeUntil = hub.live.statsOfflineUntil;
   const series = () => ({ sum: 0, n: 0, bins: Array.from({ length: slots.length-1 }, () => [0,0]) });
   const avg = (sum, n) => n ? sum/n : null;
   const total = { cpu: series(), memory: series() };
@@ -140,5 +172,91 @@ export function figureLoad(hub, { slots, scope, filters }) {
     name: "load", group: "agents", title: "Machine load", zh: "机器负载", unit: "share", adds: false,
     value: avg(total.cpu.sum,total.cpu.n), n: total.cpu.n, all: total.cpu.n, grid, lines, gaps,
     beside: { name: "memory", title: "Memory in use", zh: "内存占用", unit: "share", value: avg(total.memory.sum,total.memory.n) }
+  });
+}
+
+export async function readLoadWithPeers(hub, { slots, scope, filters }, {
+  timeoutMs = 2000, peerIds, requestPeer
+} = {}) {
+  const until = slots.at(-1), machines = new Map();
+  const gaps = { until };
+  if (hub.live?.statsClockSkew > 0) gaps.skew = hub.live.statsClockSkew;
+  const series = () => ({ sum: 0, n: 0, bins: Array.from({ length: slots.length - 1 }, () => [0, 0]) });
+  const avg = (sum, n) => n ? sum / n : null;
+  const total = { cpu: series(), memory: series() };
+  function add(machine, kind, at, value, n = 1) {
+    if (!n || value == null || !scope.canSeeMachine(machine) || filters?.machine && machine !== filters.machine) return;
+    const i = slotOf(slots, at);
+    if (i < 0) return;
+    if (!machines.has(machine)) machines.set(machine, { cpu: series(), memory: series() });
+    for (const data of [machines.get(machine)[kind], total[kind]]) {
+      data.sum += value;
+      data.n += n;
+      data.bins[i][0] += value;
+      data.bins[i][1] += n;
+    }
+  }
+  for (const row of hub.store.each(`SELECT machine, at, cpu/100.0 cpu, (1.0-free/memory) memory
+    FROM sample WHERE at>=? AND at<? AND era IS ?`, slots[0], until, filters?.period ?? null)) {
+    add(row.machine, "cpu", row.at, row.cpu);
+    add(row.machine, "memory", row.at, row.memory);
+  }
+  const ids = peerIds ?? hub.peer?.ids?.() ?? [];
+  const ask = requestPeer ?? (id => hub.peer.request(id, "points", {
+    op: "points", v: 1, names: ["load.cpu", "load.memory"],
+    since: utcHour(slots[0]), until: Math.ceil(until / HOUR)
+  }, timeoutMs));
+  const missing = [];
+  let completeUntil = until;
+  const settled = await Promise.all(ids.map(async id => {
+    let timer;
+    try {
+      const res = await Promise.race([
+        Promise.resolve().then(() => ask(id)),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(Error("timeout")), timeoutMs); timer.unref?.(); })
+      ]);
+      if (Array.isArray(res)) {
+        const tail = res.at(-1);
+        if (!tail?.end) return { id, ok: false };
+        return { id, ok: true, frames: res.slice(0, -1), until: tail.until ?? until };
+      }
+      if (!res?.end) return { id, ok: false };
+      return { id, ok: true, frames: res.frames ?? [], until: res.until ?? until };
+    } catch {
+      return { id, ok: false };
+    } finally {
+      clearTimeout(timer);
+    }
+  }));
+  for (const item of settled) {
+    if (!item.ok) {
+      missing.push(item.id);
+      continue;
+    }
+    if (item.until != null && item.until < completeUntil) completeUntil = item.until;
+    for (const f of item.frames) {
+      const machine = f?.by?.machine ?? item.id;
+      const kind = f?.name === "load.memory" ? "memory" : f?.name === "load.cpu" ? "cpu" : null;
+      if (!kind || !f.n) continue;
+      add(machine, kind, f.hour * HOUR, f.sum, f.n);
+    }
+  }
+  if (missing.length) {
+    gaps.missing = missing;
+    const latestLocal = hub.store.value("SELECT max(at) FROM sample WHERE at<?", until);
+    gaps.completeUntil = latestLocal ?? slots[0];
+  } else if (completeUntil < until) {
+    gaps.completeUntil = completeUntil;
+  }
+  const points = data => data.bins.map(([sum, n]) => avg(sum, n));
+  const grid = [...machines].sort(([a], [b]) => a.localeCompare(b)).map(([key, { cpu, memory }]) => ({
+    key, title: key, value: avg(cpu.sum, cpu.n), n: cpu.n, points: points(cpu),
+    memory: avg(memory.sum, memory.n), memoryPoints: points(memory)
+  }));
+  const lines = grid.map(({ key, value, n, points }) => ({ key, value, n, points, low: null, high: null }));
+  return shapeFigure({
+    name: "load", group: "agents", title: "Machine load", zh: "机器负载", unit: "share", adds: false,
+    value: avg(total.cpu.sum, total.cpu.n), n: total.cpu.n, all: total.cpu.n, grid, lines, gaps,
+    beside: { name: "memory", title: "Memory in use", zh: "内存占用", unit: "share", value: avg(total.memory.sum, total.memory.n) }
   });
 }

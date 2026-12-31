@@ -7,13 +7,14 @@ import { family, MODELS, sign } from "./icons.js";
 import { hours, shares, stretch } from "./hours.js";
 import { receivedBy, requestPoints } from "./points.js";
 import { goesOn, oneMore, taskDeeds } from "./task-acts.js";
-import { asOf, zoneName } from "./parts.js";
+import { asOf, group, zoneName } from "./parts.js";
 import { gist, isHollow, isSame, localTitle, plain } from "./plain.js";
 import { hasRounds, limitsOf, loopOf, roundsChart } from "./rounds.js";
 import { heard, language, learn, moves, t, translated } from "./say.js";
 import { present, state, use } from "./store.js";
-import { actor, bare, columns, find, fold, go, href, lines, lookup, nameOf, prose, some, spent, sums, tells, testCounts, titleOf, whoIs } from "./tell.js";
+import { actor, bare, columns, find, fold, go, headed, href, lines, lookup, nameOf, prose, some, spent, sums, tells, testCounts, titleOf, whoIs } from "./tell.js";
 import { track } from "./track.js";
+import { pullRow } from "./work-view.js";
 import { ofHub } from "./hub-words.js";
 import { receivers, wordsOf } from "./said.js";
 import { stopped, waitsOf } from "./waiting.js";
@@ -28,7 +29,7 @@ learn({
   "Clashed {n} with the work of others: {files}": "与他人更改冲突{n}：{files}", "Clashed {n} with the work of others": "与他人更改冲突{n}", "Failed: {what}": "未通过：{what}", "Failed: {what}, and {n} more": "未通过：{what}，另有{n}项",
   "What was wrong": "问题", "ready {span} before": "提前{span}就绪", "ready {span} after the start": "开始后{span}就绪", "still missing": "尚未完成", "began {span} later": "{span}后开始", "had begun already": "已提前开始", "has not begun": "尚未开始",
   "{who} asked {whom}": "{who}向{whom}提问", "{who} after {span}": "{who}，{span}后", "The user decided": "用户决定", Asked: "提问", Decided: "决定", Said: "对话", Trouble: "故障", "solved after {span}": "{span}后解决", "not solved": "尚未解决",
-  "Main line": "主线", "Round {n}": "第{n}轮", Rounds: "轮次", Checks: "检查", Model: "模型", "In all": "全程", "How it stood": "记录", "What it used": "消耗", "From the order to the end, by what it did": "从提出到完成，按做的事划分", "What was used in each stretch of time, in the color of what was going on": "每段时间的消耗，颜色表示当时的阶段",
+  "Main line": "主线", "Round {n}": "第{n}轮", Rounds: "轮次", Checks: "检查", Model: "模型", "In all": "全程", "How it stood": "记录", "What it used": "消耗", Discussions: "讨论", "Pull requests": "合并请求", "From the order to the end, by what it did": "从提出到完成，按做的事划分", "What was used in each stretch of time, in the color of what was going on": "每段时间的消耗，颜色表示当时的阶段",
   "Tests, questions and troubles on the way": "途中的测试、提问和故障", "Attempts until it passed": "通过之前尝试的次数", "{passed} of {all}": "{passed}/{all}",
   "Nothing stands in its way. It waits for a free session.": "前置条件已满足，等待空闲会话接手。", "{who} is at it: {what}": "{who}正在处理：{what}", "{who} is at it.": "{who}正在处理。", "{who} is done; it waits for a tester.": "{who}已提交，等待测试员接手。", "{who} tests it.": "{who}正在测试。",
   "It passed and is being joined to the main line.": "测试已通过，正在合入主线。", "Show its chain": "查看前后关联", "Stopped until somebody decides.": "已暂停，等待决定。", "Since {clock}, {span}": "{clock}开始，已{span}", "Needed first": "前置任务", "Waited for it": "后续任务",
@@ -260,6 +261,27 @@ export function taskPage(task) {
   const wish = ["Asked for", isRequest ? requestPoints(task) : (asked.length || spec.points?.length) && [asked.map(value => prose(value, { room: 240 })), spec.points?.length ? h("ol", null, some(spec.points, p => h("li", { value: p.n }, prose(p.text)), 8)) : null], asked.reduce((n, text) => n + lines(text), 0) + Math.min(9, spec.points?.length ?? 0) + (isRequest ? 6 : 0), undefined, 0, "messages"];
   const rawResult = isOver && (spec.said || attempts.findLast(a => a.note && !TALKS.test(plain(a.note)))?.note), result = spec.answer || (rawResult && (heard(rawResult) ? ofHub(rawResult) : translated(rawResult))), parts = (task.children ?? []).map(id => task.related?.find(one => one.id === id)).filter(Boolean);
   const { steps: way, ahead } = wayOf(task), held = list.filter(one => one.is).length;
+  const discussions = (task.messages ?? []).filter(m => m.text && !m.contextOnly && !isHollow(plain(m.text))).toSorted((a, b) => b.at - a.at).slice(0, 6);
+  const pulls = (task.pulls ?? []).slice(0, 6);
+  const section = (one) => { if (!one?.[1]) return null; const [name, content, , note, , iconName] = one; return h("section", { key: name }, headed(group(name, note), iconName), content); };
+  const proofSections = [
+    ["Rounds", hasRounds(task) && roundsChart(task), 9, loopOf(task), 0, "rounds"],
+    ["Done when", (list.length > 0 || oneMore(task)) && [list.length > 0 && conditions(list, { isJudging: task.state === "verify" }), oneMore(task)], 1.6 * list.length + 2, held ? count(held) + " / " + count(list.length) : askedFor(list), 0, "checks"],
+    ["How it went", rows.length > 0 && steps(rows), 0, undefined, 0, "steps"],
+    !isRequest && wish,
+    ["What happened", spec.actual && tells(spec.actual)],
+    ["Suggested fix", spec.fix && tells(spec.fix)],
+  ].map(section).filter(Boolean);
+  const relatedSections = [
+    ["Parts", parts.length > 0 && partsOf(parts), 0, count(parts.length), 1, "graph"],
+    ["Why", task.why && tells(task.by === "hub" ? ofHub(task.why) : task.why), 0, undefined, 1, "goal"],
+    ["Needed first", came.length > 0 && near(came), 0, count(came.length), 1, "needs"],
+    ["Waited for it", goes.length > 0 && near(goes), 0, count(goes.length), 1, "after"],
+    ["People", crowd.length > 0 && crew(crowd), 0, undefined, 1, "people"],
+    ["Files", files.length > 0 && some(files, paper, 5), 0, count(files.length), 1, "read"],
+    ["Discussions", discussions.length > 0 && h("ul", { class: "talk" }, discussions.map(m => h("li", { key: m.id }, h("p", { class: "step-note" }, listing([nameOf(m.from), clock(m.at)])), word(m)))), 0, count(discussions.length), 1, "messages"],
+    ["Pull requests", pulls.length > 0 && h("div", { class: "list" }, pulls.map(pullRow)), 0, count(pulls.length), 1, "read"],
+  ].map(section).filter(Boolean);
   return {
     facts: [sign(task.state), listing([TASK[task.state], isRequest ? KIND.request + " T" + task.n : KIND[task.type], task.zone && zoneName(task.zone), priority && !isOver && t(priority), ...(isRequest && !isOver ? receivedBy(task) : [])]), asOf(task.zone)], title: titleOf(task), tools: [taskDeeds(task), came.length + goes.length ? toChain(task) : null],
     body: [
@@ -268,17 +290,9 @@ export function taskPage(task) {
       !isRequest && (way.length > 0 || ahead.length > 0) && track({ id: "task/" + task.id, lanes: ["Main line", stageOf(task), "Tested"], pieces: way, ahead, end: isOver ? sign(task.state) : undefined, open: reveal }),
       clockOf(task, pieces, beside),
       isRequest && h("div", { key: "wish" }, columns("wish/" + task.id, [wish])), // his own words with what has become of them come before all else, however long the rest is
-      columns("task/" + task.id, [
-        ["Rounds", hasRounds(task) && roundsChart(task), 9, loopOf(task), 0, "rounds"],
-        ["Done when", (list.length > 0 || oneMore(task)) && [list.length > 0 && conditions(list, { isJudging: task.state === "verify" }), oneMore(task)], 1.6 * list.length + 2, held ? count(held) + " / " + count(list.length) : askedFor(list), 0, "checks"],
-        ["Parts", parts.length > 0 && partsOf(parts), 1.5 * Math.min(13, parts.length), count(parts.length), 1, "graph"],
-        ["How it went", rows.length > 0 && steps(rows), rows.slice(-14).reduce((n, row) => n + .4 + Math.max(1, .7 * lines(row.attempt?.note ?? row.review?.text ?? row.hold?.text ?? row.message?.text)) + (row.answer ? 1.5 : 0), 0), undefined, 0, "steps"],
-        !isRequest && wish,
-        ["What happened", spec.actual && tells(spec.actual), lines(spec.actual)], ["Suggested fix", spec.fix && tells(spec.fix), lines(spec.fix)],
-        ["Why", task.why && tells(task.by === "hub" ? ofHub(task.why) : task.why), lines(task.why), undefined, 1, "goal"],
-        ["Needed first", came.length > 0 && near(came), 1.5 * Math.min(7, came.length), count(came.length), 1, "needs"], ["Waited for it", goes.length > 0 && near(goes), 1.5 * Math.min(7, goes.length), count(goes.length), 1, "after"],
-        ["People", crowd.length > 0 && crew(crowd), 1.5 * Math.min(7, crowd.length), undefined, 1, "people"], ["Files", files.length > 0 && some(files, paper, 5), 1.5 * Math.min(6, files.length), count(files.length), 1, "read"]
-      ])
+      (proofSections.length > 0 || relatedSections.length > 0) && h("div", { class: "sides task-sides" + (proofSections.length && relatedSections.length ? "" : " single"), key: "sides" },
+        proofSections.length > 0 && h("div", { class: "proof-col" }, proofSections),
+        relatedSections.length > 0 && h("div", { class: "related-col" }, relatedSections))
     ]
   };
 }

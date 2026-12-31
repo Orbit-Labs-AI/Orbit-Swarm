@@ -30,7 +30,7 @@ export async function bootTrial(dir, root, readinessMs = 20000, write = false) {
   if (!fs.existsSync(entry)) throw broken("missing program entry " + entry);
   const child = fork(entry, [], {
     execPath, execArgv: [], stdio: ["ignore", "ignore", "pipe", "ipc"],
-    env: { SWARM_ROOT: root, SWARM_HOME: root, HOME: root, SWARM_PORT: "0", SWARM_WEB: webDir, SWARM_MODE: "trial" }
+    env: { SWARM_ROOT: root, SWARM_HOME: root, HOME: root, TMPDIR: os.tmpdir(), SWARM_PORT: "0", SWARM_WEB: webDir, SWARM_MODE: "trial" }
   });
   const exit = once(child, "exit");
   let stderr = "", timer;

@@ -1,4 +1,4 @@
-import { opensIn, through } from "./gate.js";
+import { knock, opensIn, through } from "./gate.js";
 import { refusal } from "./hub-words.js";
 import { belongTo, box, discard, isAtRisk, isLasting, tidy } from "./keep.js";
 import { LIMITS } from "./limits.js";
@@ -111,11 +111,13 @@ const deliver = (key, assertion) => navigator.locks.request("swarm acts " + stat
   if (!one || one.of !== state.mine) { acts.delete(key); return { state: "gone" }; }
   if (isAnswered(one)) return finish(one);
   if (!isOpen(one)) return hold(one);
+  if (one.needsTouch && !assertion) return hold({ ...one, state: "kept", error: "touch", next: undefined }); // assertions live only in memory; never retry bare
   const before = (await box.all()).find((other) => one.ref && other.ref === one.ref && other.at < one.at && isOpen(other));
   if (before) return hold({ ...one, state: "kept", error: "order", next: undefined }); // two acts on one thing go in the order in which they were pressed
   if (now() - one.at >= DAY) return hold({ ...one, state: "unsure", error: "late", next: undefined });
-  if (opensIn()) return hold({ ...one, state: "kept", error: "line", next: now() + opensIn() }).finally(arm); // nobody gets through just now, so it waits where one can see it
-  const trying = await hold({ ...one, state: "sent", tries: one.tries + 1, next: undefined }), reply = await post(trying, assertion), next = follow(trying, reply, now());
+  if (opensIn()) return hold({ ...one, state: "kept", error: "line", next: one.needsTouch ? undefined : now() + opensIn() }).finally(arm); // nobody gets through just now, so it waits where one can see it
+  const trying = await hold({ ...one, state: "sent", tries: one.tries + 1, next: undefined }), reply = await post(trying, assertion), raw = follow(trying, reply, now());
+  const next = raw.state === "kept" && raw.needsTouch ? { ...raw, next: undefined } : raw;
   if (next.state === "cut") { await leave(); return next; }
   if (next.state === "given") { await forget(key); discardWords(one); return { ...next, reply }; }
   if (reply.status === 426) state.isOld = true;
@@ -126,7 +128,7 @@ const deliver = (key, assertion) => navigator.locks.request("swarm acts " + stat
   const about = verbs.get(one.verb), back = verbs.get(about?.undo), until = reply.queued?.due ?? now() + LIMITS.undo; // an answer to a notice waits, and says until when; what holds at once has a verb that turns it round
   if (back && (reply.queued || back.name !== "notice.undo")) offer = { key, verb: one.verb, name: one.name, until, act: { verb: back.name, args: Object.fromEntries(back.args.filter(({ name }) => name in one.args).map(({ name }) => [name, one.args[name]])), more: { ref: one.ref, name: one.name } } };
   return { ...(await finish(next)), reply };
-}).then((one) => { if (!isOpen(one)) for (const other of acts.values()) if (other.error === "order" && other.state === "kept") void deliver(other.key); return one; });
+}).then((one) => { if (!isOpen(one)) for (const other of acts.values()) if (other.error === "order" && other.state === "kept" && !other.needsTouch) void deliver(other.key); return one; });
 const discardWords = ({ place, written }) => place && discard(place, written);
 
 /** An answered act ends as soon as the page has what came of it. Until then it isn't sent again, whatever happens. */
@@ -142,9 +144,9 @@ async function finish(one) {
 /** Only an act that rests has a timer: the next one that is due. */
 function arm() {
   clearTimeout(timer);
-  const next = Math.min(...acts.values().filter((one) => one.state === "kept" && one.next).map((one) => one.next));
+  const next = Math.min(...acts.values().filter((one) => one.state === "kept" && !one.needsTouch && one.next).map((one) => one.next));
   if (next < Infinity) timer = setTimeout(() => {
-    const due = waiting().filter((one) => one.state === "kept" && one.next <= now());
+    const due = waiting().filter((one) => one.state === "kept" && !one.needsTouch && one.next <= now());
     if (!due.length) return arm(); // a timer may ring a moment before its time
     for (const one of due) void deliver(one.key).then(arm);
   }, Math.max(1, next - now()));
@@ -159,13 +161,22 @@ export async function act(verb, args, { on, ref = on?.ref, name, as, draft, isTo
   if (!mayAct(verb)) throw new Error("nobody acts here");
   if (ref && offer?.act.more.ref === ref) offer = undefined; // what is done to it now can't be undone by taking back what came before
   last = Math.max(last + 1, now());
-  const one = { key: crypto.randomUUID().replaceAll("-", ""), of: state.mine, verb, args: shaped(verbs.get(verb), args, last), on: verbs.get(verb)?.fresh ? on : undefined, ref, name, as, place: draft?.place, written: draft?.at, at: last, state: "sent", tries: 0 };
+  const one = { key: crypto.randomUUID().replaceAll("-", ""), of: state.mine, verb, args: shaped(verbs.get(verb), args, last), on: verbs.get(verb)?.fresh ? on : undefined, ref, name, as, place: draft?.place, written: draft?.at, at: last, state: "sent", tries: 0, ...(touch && { needsTouch: true }) };
   const proof = touch ? await confirmation(one.args, post) : null;
   if (proof?.say) return { state: "refused", reply: proof };
   await hold(one);
   const next = await deliver(one.key, proof?.assertion);
   if (isTold && next.state === "refused") await forget(one.key);
   return next;
+}
+/** Runs a fresh in-memory passkey ceremony for a kept act that requires touch, then sends it under the same key. */
+export async function confirmTouch(key) {
+  const one = (await box.get(key)) ?? acts.get(key);
+  if (!one || !isOpen(one)) return { state: "gone" };
+  knock();
+  const proof = await confirmation(one.args, post);
+  if (proof?.say) return { ...(await hold({ ...one, state: "kept", error: "touch", next: undefined }, proof)), reply: proof };
+  return deliver(key, proof?.assertion);
 }
 /** Takes the last act back, as an act of its own. */
 export function takeBack() {
@@ -189,7 +200,7 @@ async function resume() {
   tidy();
   for (const one of await box.all()) { acts.set(one.key, one); last = Math.max(last, one.at); }
   if (acts.size) changed();
-  for (const one of waiting()) if (isAnswered(one) || isOpen(one)) await deliver(one.key);
+  for (const one of waiting()) if (isAnswered(one) || (isOpen(one) && !one.needsTouch)) await deliver(one.key); else if (isOpen(one) && one.needsTouch) await hold({ ...one, state: "kept", error: one.error ?? "touch", next: undefined });
 }
 let live = false, since = 0, table, mine;
 const OUTAGE = 3000;
@@ -199,7 +210,7 @@ onChange(() => {
   if (state.table && (state.table !== table || (state.live && !live && !verbs.size))) { table = state.table; learnVerbs().catch((error) => console.error("verbs", error)); }
   if (state.live !== live) { // after a real outage all that waits goes at once; a line that only blinks says nothing about an act, which then keeps its own pauses
     live = state.live;
-    if (live && Date.now() - since > OUTAGE) for (const one of waiting()) if (one.state === "kept") void deliver(one.key);
+    if (live && Date.now() - since > OUTAGE) for (const one of waiting()) if (one.state === "kept" && !one.needsTouch) void deliver(one.key);
     since = Date.now();
   }
   for (const one of waiting()) if (isAnswered(one) && isCovered(one, state)) void finish(one);
@@ -211,5 +222,5 @@ function missed() {
   if (asking || !state.live || !waiting().some((one) => isAnswered(one) && typeof one.after === "string")) return;
   asking = setTimeout(() => { asking = 0; const one = waiting().find((other) => isAnswered(other) && typeof other.after === "string"); if (one) void load({ after: one.after }); }, LIMITS.receipt);
 }
-addEventListener("online", () => { for (const one of waiting()) if (one.state === "kept") void deliver(one.key); });
+addEventListener("online", () => { for (const one of waiting()) if (one.state === "kept" && !one.needsTouch) void deliver(one.key); });
 addEventListener("beforeunload", (event) => { if (isAtRisk() || (!isLasting() && waiting().some(isOpen))) event.preventDefault(); });

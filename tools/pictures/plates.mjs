@@ -62,7 +62,7 @@ export const plates = {
   },
   operations: {
     grounds: ["light", "dark"],
-    layout: above(window("connections", INNER, 376, () => "#/operations", { css: plain }), window("trouble", INNER, 560, () => "#/trouble/1", { css: plain }))
+    layout: above(window("connections", INNER, 804, () => "#/operations", { css: plain }), window("trouble", INNER, 560, () => "#/trouble/1", { css: plain }))
   },
   figures: {
     grounds: ["light", "dark"],

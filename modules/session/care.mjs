@@ -130,3 +130,33 @@ export function pressure(answer, schedules) {
 
 export const retry = attempt => [0, 10000, 60000, 300000][attempt] ?? null;
 export const pauses = ({ last, now, still, woke }) => now - last >= still && (woke == null || now - woke >= 120000);
+
+export const STILL_MIN_SAMPLES = 3;
+
+/** Stillness threshold: min(stillAfter, max(minMs, 3 * meanStepMs)) once enough steps exist. */
+export function stillThreshold(stepDurations, baseMs, { minSamples = STILL_MIN_SAMPLES, minMs = Math.min(baseMs, 10_000) } = {}) {
+  const valid = Array.isArray(stepDurations)
+    ? stepDurations.filter(v => typeof v === "number" && Number.isFinite(v) && v > 0)
+    : [];
+  if (valid.length < minSamples) return baseMs;
+  const mean = valid.reduce((a, b) => a + b, 0) / valid.length;
+  return Math.min(baseMs, Math.max(minMs, Math.round(3 * mean)));
+}
+
+export function recentStepDurations(hub, name, baseMs, limit = 20) {
+  const rows = hub.store.all(
+    "SELECT shift, at, ms FROM spoken WHERE session = ? AND kind = 'step' ORDER BY id DESC LIMIT ?",
+    name, limit
+  ).reverse();
+  const durations = [];
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    if (typeof r.ms === "number" && Number.isFinite(r.ms) && r.ms > 0) {
+      durations.push(r.ms);
+    } else if (i > 0 && rows[i - 1].shift === r.shift) {
+      const gap = r.at - rows[i - 1].at;
+      if (gap > 0 && gap <= baseMs) durations.push(gap);
+    }
+  }
+  return durations;
+}

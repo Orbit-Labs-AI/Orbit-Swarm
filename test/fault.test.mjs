@@ -466,23 +466,32 @@ test("P11 transient fault healed on retry never creates a repair or human reques
   now = timer1.at;
   await timer1.fn();
   assert.equal(recoveries, 1);
-  // Session makes progress -> heals as retry with zero repair tasks
+  // Session makes progress -> enters watch window, then closes to solved as retry with zero repair tasks
   hub.emit("session.progress", { ref: "session/" + worker.name, zone: "core", by: worker.name, level: 0, text: "Turn succeeded." });
+  const watched1 = hub.tables.trouble.get(tr1.id);
+  assert.equal(watched1.state, "watched");
+  const watchTimer1 = dueTimers.get("trouble " + tr1.id);
+  assert.ok(watchTimer1, "progress must arm a watch-window timer before closing to solved");
+  dueTimers.delete("trouble " + tr1.id);
+  now = watchTimer1.at;
+  await watchTimer1.fn();
   const solved1 = hub.tables.trouble.get(tr1.id);
   assert.equal(solved1.state, "solved");
   assert.equal(solved1.how, "retry");
   assert.equal(solved1.helper, null);
 
-  // 2. Persistent error exhausts retries -> escalates to repair task with all attempts recorded
+  // 2. Persistent error exhausts retries [10s, 30s] -> escalates to repair task with all attempts recorded
   const worker2 = person(hub, "ben", { zone: "core", role: "build" });
-  hub.emit("session.failed", { ref: "session/" + worker2.name, zone: "core", by: worker2.name, level: 2, class: "crash", text: "Process exited 1" });
+  const emitFail = () => hub.emit("session.failed", { ref: "session/" + worker2.name, zone: "core", by: worker2.name, level: 2, class: "crash", code: "start.failed", text: "Process exited 1" });
+  emitFail();
   const [tr2] = hub.read("troubles").rows;
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 2; i++) {
     const tm = dueTimers.get("trouble " + tr2.id);
-    if (!tm) break;
+    assert.ok(tm, "scheduled retry " + i);
     dueTimers.delete("trouble " + tr2.id);
     now = tm.at;
     await tm.fn();
+    emitFail();
   }
   const escalated = hub.tables.trouble.get(tr2.id);
   assert.equal(escalated.state, "helped");

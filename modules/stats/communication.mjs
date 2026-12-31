@@ -216,7 +216,8 @@ export function figureMissed(hub, ctx) {
       { key: "population", title: "population", zh: "样本组" },
       { key: "missed", title: "missed", zh: "漏拦", unit: "count" },
       { key: "reviewed", title: "reviewed", zh: "已审", unit: "count" },
-      { key: "share", title: "rate", zh: "比例", unit: "share" }
+      { key: "share", title: "rate", zh: "比例", unit: "share" },
+      { key: "high", title: "at most", zh: "至多", unit: "share" }
     ],
     rows
   });

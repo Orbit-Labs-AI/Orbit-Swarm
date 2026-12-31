@@ -90,23 +90,155 @@ async function stage(work, dir, from) {
   return manifest(dir);
 }
 
-// Only reuse a lock we can verify, with no unpinned lifecycle downloads.
-async function pinned(dir, setup, sources, tools) {
-  if (setup.length !== 1 || !/^npm ci(?: --ignore-scripts)?$/.test(setup[0]) || !tools.npm) return false;
+const PUBLIC_REGISTRIES = Object.freeze({
+  npm: new Set(["registry.npmjs.org"]),
+  pypi: new Set(["pypi.org", "files.pythonhosted.org"]),
+  cargo: new Set(["crates.io", "index.crates.io", "static.crates.io", "github.com"]),
+  go: new Set(["proxy.golang.org", "sum.golang.org"]),
+  rubygems: new Set(["rubygems.org", "index.rubygems.org"]),
+  maven: new Set(["repo.maven.apache.org", "repo1.maven.org"])
+});
+
+function allowedHttpsUrl(rawUrl, sources, registrySet) {
+  if (!URL.canParse(rawUrl)) return false;
+  const url = new URL(rawUrl);
+  return url.protocol === "https:" && !url.port && !url.username && !url.password &&
+    sources.includes(url.hostname) && (!registrySet || registrySet.has(url.hostname));
+}
+
+function hasAllowedRegistry(sources, registrySet) {
+  return Array.isArray(sources) && sources.length > 0 && sources.every(h => registrySet.has(h));
+}
+
+async function pinnedNpm(dir, cmd, sources, tools) {
+  if (!/^npm ci(?: --ignore-scripts)?$/.test(cmd) || !tools.npm) return false;
   const lock = await fs.readFile(path.join(dir, "package-lock.json"), "utf8").catch(missing);
   const project = await fs.readFile(path.join(dir, "package.json"), "utf8").catch(missing);
   if (!lock || !project) return false;
   const { packages, lockfileVersion } = JSON.parse(lock);
   if (!packages || lockfileVersion < 2 || !Object.hasOwn(packages, "")) return false;
-  const scripts = !setup[0].includes("--ignore-scripts");
+  const scripts = !cmd.includes("--ignore-scripts");
   if (scripts && Object.keys(JSON.parse(project).scripts ?? {}).some(k => /install|prepare|prepublish/.test(k))) return false;
   return Object.entries(packages).every(([name, item]) => {
     if (!name) return true;
     if (scripts && item.hasInstallScript || !/^sha512-[\w+/]{86}==$/.test(item.integrity)) return false;
-    if (!URL.canParse(item.resolved)) return false;
-    const url = new URL(item.resolved);
-    return url.protocol === "https:" && !url.port && !url.username && !url.password && sources.includes(url.hostname);
+    return allowedHttpsUrl(item.resolved, sources);
   });
+}
+
+async function pinnedCargo(dir, cmd, sources, tools) {
+  if (!/^cargo (?:fetch|build|test)(?:\s+.*)?--locked(?:\s|$)/.test(cmd) || !tools.cargo) return false;
+  if (!hasAllowedRegistry(sources, PUBLIC_REGISTRIES.cargo)) return false;
+  const lock = await fs.readFile(path.join(dir, "Cargo.lock"), "utf8").catch(missing);
+  if (!lock) return false;
+  const blocks = lock.split(/^\[\[package\]\]/m).slice(1);
+  if (!blocks.length) return false;
+  let remoteCount = 0;
+  for (const block of blocks) {
+    const srcMatch = /^source\s*=\s*"([^"]+)"/m.exec(block);
+    if (!srcMatch) continue;
+    remoteCount++;
+    const src = srcMatch[1];
+    const urlStr = src.replace(/^(?:registry|sparse)\+/, "");
+    if (!allowedHttpsUrl(urlStr, sources, PUBLIC_REGISTRIES.cargo)) return false;
+    if (!/^checksum\s*=\s*"[a-f0-9]{64}"/m.test(block)) return false;
+  }
+  return remoteCount > 0;
+}
+
+async function pinnedGo(dir, cmd, sources, tools) {
+  if (!/^go mod download(?:\s+all)?$/.test(cmd) || !tools.go) return false;
+  if (!hasAllowedRegistry(sources, PUBLIC_REGISTRIES.go)) return false;
+  const mod = await fs.readFile(path.join(dir, "go.mod"), "utf8").catch(missing);
+  const sum = await fs.readFile(path.join(dir, "go.sum"), "utf8").catch(missing);
+  if (!mod || !sum || /^\s*replace\b/m.test(mod)) return false;
+  const lines = sum.split("\n").map(l => l.trim()).filter(Boolean);
+  if (!lines.length) return false;
+  return lines.every(line => /^\S+\s+\S+\s+h1:[A-Za-z0-9+/]{43}=$/.test(line));
+}
+
+async function pinnedPython(dir, cmd, sources, tools) {
+  if (!hasAllowedRegistry(sources, PUBLIC_REGISTRIES.pypi)) return false;
+  if (/^(?:(?:python3? -m )?pip|uv pip) install(?=.*--require-hashes)(?=.*-r\s+requirements\.txt)/.test(cmd) && (tools.pip || tools.python || tools.python3 || tools.uv)) {
+    const req = await fs.readFile(path.join(dir, "requirements.txt"), "utf8").catch(missing);
+    if (!req) return false;
+    const joined = req.replace(/\\\r?\n/g, " ");
+    const lines = joined.split(/\r?\n/).map(l => l.replace(/#.*$/, "").trim()).filter(Boolean);
+    if (!lines.length) return false;
+    return lines.every(line => {
+      if (/^(?:-e|--editable|-r|-c|--index-url|--extra-index-url|--find-links|git\+|https?:\/\/)/i.test(line)) return false;
+      return /--hash=sha256:[a-f0-9]{64}\b/.test(line);
+    });
+  }
+  if (/^poetry install(?:\s+.*)?$/.test(cmd) && tools.poetry) {
+    const lock = await fs.readFile(path.join(dir, "poetry.lock"), "utf8").catch(missing);
+    if (!lock) return false;
+    const blocks = lock.split(/^\[\[package\]\]/m).slice(1);
+    if (!blocks.length) return false;
+    return blocks.every(block => {
+      if (/type\s*=\s*"(?:git|url|directory|file)"/.test(block)) return false;
+      return /hash\s*=\s*"sha256:[a-f0-9]{64}"/.test(block);
+    });
+  }
+  if (/^uv sync(?:\s+.*)?--(?:frozen|locked)(?:\s|$)/.test(cmd) && tools.uv) {
+    const lock = await fs.readFile(path.join(dir, "uv.lock"), "utf8").catch(missing);
+    if (!lock) return false;
+    const blocks = lock.split(/^\[\[package\]\]/m).slice(1);
+    if (!blocks.length) return false;
+    let checked = 0;
+    for (const block of blocks) {
+      if (/source\s*=\s*\{\s*(?:editable|virtual|path)\s*=/.test(block)) continue;
+      checked++;
+      if (!/hash\s*=\s*"sha256:[a-f0-9]{64}"/.test(block)) return false;
+      const urls = [...block.matchAll(/url\s*=\s*"([^"]+)"/g)].map(m => m[1]);
+      if (urls.some(u => !allowedHttpsUrl(u, sources, PUBLIC_REGISTRIES.pypi))) return false;
+    }
+    return checked > 0;
+  }
+  return false;
+}
+
+async function pinnedRuby(dir, cmd, sources, tools) {
+  if (!/^bundle install(?:\s+.*)?--(?:deployment|frozen)(?:\s|$)/.test(cmd) || !tools.bundle) return false;
+  if (!hasAllowedRegistry(sources, PUBLIC_REGISTRIES.rubygems)) return false;
+  const lock = await fs.readFile(path.join(dir, "Gemfile.lock"), "utf8").catch(missing);
+  if (!lock) return false;
+  const remotes = [...lock.matchAll(/^\s+remote:\s*(\S+)/gm)].map(m => m[1]);
+  if (!remotes.length || !remotes.every(u => allowedHttpsUrl(u, sources, PUBLIC_REGISTRIES.rubygems))) return false;
+  if (/^(?:GIT|PATH)\b/m.test(lock)) return false;
+  const checksumSec = /^CHECKSUMS\r?\n([\s\S]*?)(?:\r?\n\r?\n|$)/m.exec(lock);
+  if (!checksumSec) return false;
+  const checksumLines = checksumSec[1].split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  return checksumLines.length > 0 && checksumLines.every(l => /sha256=[a-f0-9]{64}\b/.test(l));
+}
+
+async function pinnedMaven(dir, cmd, sources, tools) {
+  if (!/^mvn(?:\s+.*)?\s+dependency:go-offline(?:\s|$)/.test(cmd) || !tools.mvn) return false;
+  if (!hasAllowedRegistry(sources, PUBLIC_REGISTRIES.maven)) return false;
+  const pom = await fs.readFile(path.join(dir, "pom.xml"), "utf8").catch(missing);
+  const lock = await fs.readFile(path.join(dir, "maven.lock"), "utf8").catch(missing)
+    ?? await fs.readFile(path.join(dir, "dependencies.lock"), "utf8").catch(missing);
+  if (!pom || !lock) return false;
+  if (/<url>http:\/\//i.test(pom)) return false;
+  const repoUrls = [...pom.matchAll(/<url>(https:\/\/[^<]+)<\/url>/gi)].map(m => m[1].trim());
+  if (repoUrls.some(u => !allowedHttpsUrl(u, sources, PUBLIC_REGISTRIES.maven))) return false;
+  const lines = lock.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith("#"));
+  return lines.length > 0 && lines.every(l => /\b(?:sha256:[a-f0-9]{64}|sha512:[a-f0-9]{128})\b/.test(l));
+}
+
+// Only reuse a lock we can verify, with no unpinned lifecycle downloads.
+export async function pinned(dir, setup, sources, tools) {
+  if (setup.length !== 1 || !tools || !Array.isArray(sources) || !sources.length) return false;
+  const cmd = setup[0];
+  try {
+    if (await pinnedNpm(dir, cmd, sources, tools)) return true;
+    if (await pinnedCargo(dir, cmd, sources, tools)) return true;
+    if (await pinnedGo(dir, cmd, sources, tools)) return true;
+    if (await pinnedPython(dir, cmd, sources, tools)) return true;
+    if (await pinnedRuby(dir, cmd, sources, tools)) return true;
+    if (await pinnedMaven(dir, cmd, sources, tools)) return true;
+  } catch { return false; }
+  return false;
 }
 
 async function take(root, dest, names) {

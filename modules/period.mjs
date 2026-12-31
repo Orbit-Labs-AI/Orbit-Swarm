@@ -186,7 +186,7 @@ function announce(hub, order, by, writer, counts = {}) {
   const { name, op, cutId, state } = order;
   const kind = state === "closing" ? "board.cut" : "board.join";
   hub.emit(writer ? kind + ".hub" : kind, { ref: "period/" + name, by, level: 1,
-    data: { cutId, op, hub: writer ?? here(hub), counts } });
+    data: { title: name, cutId, op, hub: writer ?? here(hub), counts } });
 }
 
 export function acknowledge(hub, name, op, writer, action, counts = {}) {

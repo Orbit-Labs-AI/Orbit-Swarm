@@ -30,12 +30,12 @@ const mayHalt = (zone) => mayAct() && may("halt", zone) && leads(zone, "halt");
 const aim = () => { const { zone } = scope(); return zone && mayHalt(zone) ? zone : mayHalt("*") ? "*" : undefined; };
 export const mayStop = () => aim() !== undefined;
 export const stopName = () => (aim() === "*" ? t("Stop everything") : t("Stop {zone}", { zone: zoneName(aim()) }));
-export const stopAll = () => press("halt", {}, { ref: "halt/*" });
-export const stop = () => (aim() === "*" ? stopAll() : press("halt.zone", { what: aim() }, { ref: "halt/zone/" + aim(), name: zoneName(aim()) }));
+export const stopAll = () => press("halt", {}, { ref: "halt/*", preview: { what: "*" } });
+export const stop = () => (aim() === "*" ? stopAll() : press("halt.zone", { what: aim() }, { ref: "halt/zone/" + aim(), name: zoneName(aim()), preview: { what: aim() } }));
 /** The same beside the name of a zone: it stops, or goes on where it stands still. */
 export function haltDeed(zone) {
   const halt = known?.find((one) => one.scope === "zone/" + zone), on = { zone, ref: "halt/zone/" + zone, name: zoneName(zone) };
-  return mayHalt(zone) && (halt ? does("halt.off", { off: true, id: halt.id }, on) : does("halt.zone", { what: zone }, on));
+  return mayHalt(zone) && (halt ? does("halt.off", { off: true, id: halt.id }, on) : does("halt.zone", { what: zone }, { ...on, preview: { what: zone } }));
 }
 const what = (scope) => { const [kind, id] = scope.split("/"); return scope === "*" ? undefined : kind === "zone" ? zoneName(id) : kind === "task" ? taskName(id) : callOf("@" + id).slice(1); };
 /** What each machine says of a halt. One that hasn't answered counts as at work, and says how many agents that may be. */

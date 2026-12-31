@@ -153,17 +153,19 @@ export function act(swarm, prompt, turn, words, { draftLabels } = {}) {
   const response = converse(swarm, me, task, words, prompt, turn);
   if (response) return response;
   if (me.role !== "plan") return task.state === "doing" ? build(swarm, task, words, draftLabels) : words.handed;
-  if (turn > 1) return words.plan.same;
-  if (task.spec?.words && task.spec.words !== words.order) {
-    const pts = swarm("point", "list", me.task);
-    const list = Array.isArray(pts) && pts.length ? pts : [{ n: "1", v: 1, words: task.title }];
+  const points = () => {
+    const raw = swarm("point", "list", me.task);
+    return (Array.isArray(raw) ? raw : raw?.rows ?? []);
+  };
+  const planFor = list => {
+    const all = list.length ? list : [{ n: "1", v: 1, words: task.title }];
     const rawZones = swarm("zone", "list");
     const zones = Array.isArray(rawZones) ? rawZones : rawZones?.rows ?? [];
     const preferred = zones.find(z => z.id === "atlas") ?? zones.find(z => z.id !== "core" && z.id !== "swarm") ?? zones[0];
     const zone = me.zone || preferred?.id || "core";
     const zoneTitle = zones.find(z => z.id === zone)?.title || zone[0].toUpperCase() + zone.slice(1);
-    const sections = list.map((p, i) => [
-      `### req-t${task.n}-p${i + 1}: ${p.words}`,
+    const sections = all.map(p => [
+      `### req-t${task.n}-p${String(p.n).replace(/[^a-z0-9-]/gi, "-").toLowerCase()}: ${p.words}`,
       `type: research`,
       `why: Requested by the user.`,
       `covers: ${p.n}@${p.v ?? 1}`,
@@ -174,7 +176,13 @@ export function act(swarm, prompt, turn, words, { draftLabels } = {}) {
     writeFileSync("plan.md", book);
     swarm("plan", "load", "plan.md", "--request", me.task);
     return words.plan.whole;
+  };
+  const missing = () => points().filter(p => p.accepted == null && !p.mark && !p.tasks?.length);
+  if (turn > 1) {
+    const open = missing();
+    return open.length ? planFor(open) : words.plan.same;
   }
+  if (task.spec?.words && task.spec.words !== words.order) return planFor(missing());
   const draft = words.book.replace("covers: 3\n", "").replace("covers: 2, 3", "covers: 2");
   writeFileSync("plan.md", draft);
   const first = swarm("write", "core:/plans/T" + task.n + ".md", "plan.md", "--type", "context/plan", "--task", me.task);

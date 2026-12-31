@@ -1,6 +1,6 @@
 import { boundEvidence, mask } from "../../core/scrub.mjs";
 import { short } from "../../core/text.mjs";
-import { causeKey, codeInfo, titleOf, validateFault } from "./codes.mjs";
+import { causeKey, codeInfo, isNeverRetried, titleOf, validateFault } from "./codes.mjs";
 import { errors } from "../../core/answer.mjs";
 import { scheduled } from "../../core/frame.mjs";
 import { checkRecurrence, shouldReopenLeft } from "./retry.mjs";
@@ -8,6 +8,12 @@ import { active, find, nameOf, symptoms } from "./behind.mjs";
 import { notifyChief, step, help, delays, humanAction, timer, watchForRelapse, escalate, respond } from "./response.mjs";
 
 const STORM_SAMPLES_PER_MIN = 10;
+const DEFAULT_CODE_BY_KIND = Object.freeze({
+  "session.lost": "ended",
+  "session.failed": "start.failed",
+  "session.still": "still",
+  "session.stuck": "empty.turns"
+});
 
 const RULES = [
   ["machine", /^machine\./, /ENOSPC|no space left|disk (?:is )?full|out of memory/i, "The machine is out of resources"],
@@ -52,7 +58,7 @@ export function causeOf(e, ctx) {
       scope: ctx.scope ?? "zone",
       class: e.class,
       thing: e.thing ?? e.data.thing,
-      code: e.code ?? e.data?.code ?? "unknown"
+      code: e.code ?? e.data?.code ?? DEFAULT_CODE_BY_KIND[e.kind] ?? "unknown"
     });
   }
   if (e.kind === "session.unreachable") return "pane/" + nameOf(e.ref, "session");
@@ -92,7 +98,7 @@ export function observe(hub, e, stored = true) {
   const { session, task, zone, work, person, scope } = ctx;
   const cause = causeOf(e, ctx);
   const thing = thingOf(e);
-  const code = e.code ?? e.data?.code ?? "unknown";
+  const code = e.code ?? e.data?.code ?? DEFAULT_CODE_BY_KIND[e.kind] ?? "unknown";
 
   function link(id, full = true) {
     const fields = { trouble: id, code, thing };
@@ -150,7 +156,7 @@ export function observe(hub, e, stored = true) {
       const quietMs = hub.setting("quietAfterFix") * 60_000;
       const longHealthy = row.solved != null && (hub.now() - row.solved) >= quietMs;
       const change = {
-        state: "open", solved: null, due: null, count: row.count + 1, tries: longHealthy ? 0 : row.tries,
+        state: "open", solved: null, due: null, how: null, count: row.count + 1, tries: longHealthy ? 0 : row.tries,
         back: rec.back ?? row.back ?? 0, log: e.seq, code, what: e.text || row.what
       };
       step(hub, row, change, "“{title}” returned; the hub reopened the same investigation.", { source: e.seq });
@@ -166,18 +172,20 @@ export function observe(hub, e, stored = true) {
     step(hub, row, { count: row.count + 1, log: e.seq, code, what: e.text || row.what }, "The hub saw “{title}” again.", { source: e.seq });
     if (work && row.helper === work.id && ["landing", "verify"].includes(work.state)) return help(hub, row, work, e);
     if (row.state !== "retrying") return trouble.get(row.id);
+    const ev = hub.events.get(e.seq) ?? e;
+    const faultView = { ...ev, class: ev?.class ?? row.class, code: ev?.code ?? code, thing: ev?.thing ?? thing };
     const retrySpec = hub.retries?.get(e.kind);
     if (retrySpec) {
-      const ev = hub.events.get(e.seq) ?? e;
-      if (row.due != null && row.due > hub.now() && !humanAction(ev) && ev.data?.sent !== "maybe" && ev.data?.sent !== "yes") {
+      if (row.due != null && row.due > hub.now() && !humanAction(faultView) && !isNeverRetried(faultView)) {
         const until = ev.data?.until != null ? Number(ev.data.until) : null;
         if (until != null && until > row.due) return respond(hub, row, work, ev);
         return trouble.get(row.id);
       }
       return respond(hub, row, work, ev);
     }
-    if (!delays[e.kind] || humanAction(hub.events.get(e.seq) ?? e)) return respond(hub, row, work, e);
-    if (row.tries >= delays[e.kind]?.length) return help(hub, row, work, e);
+    if (!delays[e.kind] || humanAction(faultView) || isNeverRetried(faultView) || row.due == null || row.tries >= delays[e.kind]?.length) {
+      return respond(hub, row, work, ev);
+    }
     return trouble.get(row.id);
   }
 

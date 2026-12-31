@@ -60,6 +60,7 @@ describe("K4 isolated try, cold restore, S46 generations and S45 single-item fet
     const board = await createLiveBoard("try-board");
     t.after(() => board.end());
     const remoteDir = fs.mkdtempSync(path.join(root, "try-remote-"));
+    fs.writeFileSync(path.join(remoteDir, ".swarm-mount"), "");
     const key = generateBackupKey();
 
     const snap = await backup({
@@ -95,6 +96,7 @@ describe("K4 isolated try, cold restore, S46 generations and S45 single-item fet
     const board = await createLiveBoard("restore-src");
     t.after(() => board.end());
     const remoteDir = fs.mkdtempSync(path.join(root, "restore-remote-"));
+    fs.writeFileSync(path.join(remoteDir, ".swarm-mount"), "");
     const ks = createBackupKeyStore({ stateDir: board.stateDir });
     const { key } = ks.ensureKey();
 
@@ -214,6 +216,7 @@ describe("K4 isolated try, cold restore, S46 generations and S45 single-item fet
     const board = await createLiveBoard("fetch-board");
     t.after(() => board.end());
     const remoteDir = fs.mkdtempSync(path.join(root, "fetch-remote-"));
+    fs.writeFileSync(path.join(remoteDir, ".swarm-mount"), "");
     const key = generateBackupKey();
 
     const snap = await backup({

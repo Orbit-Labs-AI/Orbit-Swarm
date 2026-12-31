@@ -114,7 +114,7 @@ export function graph(open) {
 }
 
 // Walk upstream once per deadline; the maximum path to each deadline sets its own multiplier.
-function pulls({ sorted, following }, duration, now) {
+export function pulls({ sorted, following }, duration, now) {
   const urge = new Map();
   for (let j = 0; j < sorted.length; j++) {
     const end = sorted[j];

@@ -53,7 +53,7 @@ Measured on 31 December 2026, one trial completed in 21 seconds ($0.007) on Code
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/steps/tried-en-dark.webp">
-    <img src="../assets/steps/tried-en-light.webp" alt="Three agent programs, Codex, Claude Code and Pi, each with its version, account and models, and a check mark for every step of the trial: starts, gets messages, uses tools, stops, ends, goes on later, remembers." width="1064">
+    <img src="../assets/steps/tried-en-light.webp" alt="Ten coding harnesses (Codex, Claude Code, Pi, Antigravity, OpenCode, DeepSeek Harness, goose, Qwen Code, Kimi and GitHub Copilot CLI), each with its version, account and models, and a check mark for every step of the trial: starts, gets messages, uses tools, stops, ends, goes on later, remembers." width="1064">
   </picture>
 </p>
 

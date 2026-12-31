@@ -92,12 +92,22 @@ async function contents({ objectsDir, stateDir }, ms) {
     : answer("ok", checked ? `verified ${checked} object(s)` : "no stored objects to verify");
 }
 
-function backup({ stateDir, backupDir, requireBackup, now }) {
+function backup({ stateDir, backupDir, now }) {
   const dir = backupDir ?? path.join(stateDir, "backups");
-  if (!fs.existsSync(dir)) return answer(requireBackup ? "look" : "unasked", "backup folder not configured");
-  const last = fs.readdirSync(dir).filter(f => !f.startsWith(".")).sort().at(-1);
-  if (!last) return answer("look", "no backups found");
-  const age = (now - fs.statSync(path.join(dir, last)).mtimeMs) / hour;
+  if (!fs.existsSync(dir)) return answer("ok", "no backups yet");
+  const entries = fs.readdirSync(dir).filter(f => !f.startsWith(".")).sort();
+  if (!entries.length) return answer("ok", "no backups yet");
+  const last = entries.at(-1), full = path.join(dir, last);
+  let stat;
+  try { stat = fs.statSync(full); }
+  catch (error) { return answer("broken", `latest backup ${last} is unreadable: ${error.message}`); }
+  if (stat.isDirectory()) {
+    let manifest;
+    try { manifest = JSON.parse(fs.readFileSync(path.join(full, "manifest.json"), "utf8")); }
+    catch (error) { return answer("broken", `latest backup ${last} is corrupt: ${error.message}`); }
+    if (!manifest?.tried?.ok) return answer("broken", `latest backup ${last} did not pass verification`);
+  }
+  const age = (now - stat.mtimeMs) / hour;
   return answer(age > 26 ? "look" : "ok", `latest backup is ${Math.round(age)} h old${age > 26 ? " (> 26 h)" : ""}`);
 }
 
@@ -501,7 +511,7 @@ export async function diagnose(paths, { agent, fix, port, containmentAvailable, 
   const current = ready[0].value;
   const boundRepos = Array.isArray(ready[2].value) ? ready[2].value.map(r => r.user_path).filter(Boolean) : [];
   const activeSessions = new Set((ready[3].value?.rows ?? []).filter(s => s.ended == null).map(s => s.name));
-  return await runDoctor({ ...options, offline: false, hubAlive: true, requireBackup: true, mode: current?.mode, repos: boundRepos,
+  return await runDoctor({ ...options, offline: false, hubAlive: true, mode: current?.mode, repos: boundRepos,
     deadlineMs: Math.max(0, deadline - performance.now()),
     probeHub: async () => ({ ok: true, version: (await health).version, rest: current.mode === "rest" }),
     checkLeftovers: async () => {
@@ -525,6 +535,11 @@ export async function diagnose(paths, { agent, fix, port, containmentAvailable, 
     checkWork: async () => summary((await active.read("troubles", { limit: 50 })).rows.length, "open troubles"),
     makeBackup: current?.mode === "normal" && (async () => { await active.do("server.backup"); return { ok: true }; })
   });
+}
+
+export async function runOfflineDrill({ signal, lang = "en", now = Date.now(), tmpBase } = {}) {
+  const { runDrillExample } = await import("../modules/watch/drill.mjs");
+  return runDrillExample({ signal, lang, now, ...(tmpBase && { tmpBase }) });
 }
 
 export function doctorHarnesses(rows = []) {
@@ -572,8 +587,10 @@ function zhDoctorSay(raw) {
     [/^database file not present$/, "尚未生成数据库文件"],
     [/^no stored objects to verify$/, "暂无已存对象需要校验"],
     [/^verified (\d+) object\(s\)$/, "已校验 $1 个对象"],
-    [/^backup folder not configured$/, "尚未创建备份目录（可运行 swarm server backup）"],
-    [/^no backups found$/, "尚未生成备份"],
+    [/^no backups yet$/, "尚未生成备份（可运行 swarm server backup）"],
+    [/^latest backup (.+) is unreadable: (.+)$/, (_, name, why) => `最近一次备份 ${name} 无法读取：${why}`],
+    [/^latest backup (.+) is corrupt: (.+)$/, (_, name, why) => `最近一次备份 ${name} 已损坏：${why}`],
+    [/^latest backup (.+) did not pass verification$/, (_, name) => `最近一次备份 ${name} 未通过校验`],
     [/^latest backup is (\d+) h old( \(> 26 h\))?$/, (_, h, old) => `最近一次备份在 ${h} 小时前${old ? "（超过 26 小时）" : ""}`],
     [/^created fresh backup$/, "已创建新的备份"],
     [/^no stray agent processes or leftover shift folders$/, "无残留 Agent 进程或会话目录"],

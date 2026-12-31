@@ -8,8 +8,8 @@ const sensitive = /(^|\/)(?:\.github\/workflows|\.gitlab-ci\.yml|\.githooks|\.gi
 export const forbidden = /(^|\/)(?:\.env(?:\.[^/]*)?|[^/]*\.(?:pem|key)|id_ed25519|id_rsa)$/i;
 export const maxBlob = 5 << 20;
 
-function block(why, path, code = "content") {
-  throw Object.assign(new Error("Content gate: " + why + (path ? " in " + JSON.stringify(mask(path)) : "")), { code });
+function block(why, path, code = "content", extra = {}) {
+  throw Object.assign(new Error("Content gate: " + why + (path ? " in " + JSON.stringify(mask(path)) : "")), { code, ...extra });
 }
 
 function highEntropy(text) {
@@ -29,8 +29,27 @@ export function hasSecret(text) {
   return mask(text) !== text || highEntropy(text);
 }
 
-function secrets(text, path) {
-  if (hasSecret(text)) block("possible secret; remove it throughout the history", path);
+async function notifyIfPushed(dir, sha, path, why, { remoteTips, onPushedSecret } = {}) {
+  if (!sha || !remoteTips?.length) return false;
+  for (const tip of remoteTips) {
+    if (!tip) continue;
+    try {
+      if (await ancestor(dir, sha, tip)) {
+        await onPushedSecret?.({ commit: sha, path: path ? mask(path) : null, reason: why });
+        return true;
+      }
+    } catch {}
+  }
+  return false;
+}
+
+function secrets(text, path, ctx) {
+  if (hasSecret(text)) {
+    const why = "possible secret; remove it throughout the history";
+    if (ctx) return { secret: true, why, path };
+    block(why, path, "content", { secretLeak: true, file: path ? mask(path) : null });
+  }
+  return null;
 }
 
 function safePath(row, seen) {
@@ -44,10 +63,14 @@ function safePath(row, seen) {
   }
 }
 
-function checkBlob(row, bytes) {
+async function checkBlob(row, bytes, ctx) {
   if (bytes.length > maxBlob) block("blob exceeds 5 MiB", row.path);
   const text = bytes.toString();
-  secrets(text, row.path);
+  const leak = secrets(text, row.path, ctx);
+  if (leak) {
+    const pushed = await notifyIfPushed(ctx.dir, ctx.sha, row.path, leak.why, ctx);
+    block(leak.why, row.path, "content", { secretLeak: true, pushed, commit: ctx.sha, file: mask(row.path) });
+  }
   if (/^(?:<{7}|>{7})(?:[ \t]|\r?$)/m.test(text)) block("unresolved conflict marker", row.path);
   if (pointer(text) === false) block("invalid LFS pointer", row.path);
   if (row.mode === "120000") {
@@ -58,7 +81,7 @@ function checkBlob(row, bytes) {
   }
 }
 
-export async function scan({ dir }, { base, commit }, { areas, approve, outbound, zone, ref, trunk, reviewed, submodules = false } = {}) {
+export async function scan({ dir }, { base, commit }, { areas, approve, outbound, zone, ref, trunk, reviewed, submodules = false, remoteTips, onPushedSecret } = {}) {
   // Only the home-supplied trunk can advance the review boundary, never a base advertised by the author.
   if (trunk && trunk !== base && await git(dir, ["cat-file", "--batch-check=%(objecttype)"], { stdin: oid(trunk) + "\n" }) === "commit") {
     const { out, code } = await raw(dir, ["merge-base", oid(commit), trunk], { ok: [0, 1] });
@@ -70,8 +93,17 @@ export async function scan({ dir }, { base, commit }, { areas, approve, outbound
     git(dir, ["log", "--no-show-signature", "--format=%H%x00%B%x00", range]),
     listTree(dir, base), listTree(dir, commit),
   ]);
-  secrets(log);
-  const commits = log.split("\0").filter((_, i, a) => !(i % 2) && i < a.length - 1).map(s => oid(s.trim()));
+  const logParts = log.split("\0");
+  const commits = [];
+  for (let i = 0; i + 1 < logParts.length; i += 2) {
+    const sha = oid(logParts[i].trim()), body = logParts[i + 1] ?? "";
+    commits.push(sha);
+    if (hasSecret(body)) {
+      const why = "possible secret; remove it throughout the history";
+      const pushed = await notifyIfPushed(dir, sha, null, why, { remoteTips, onPushedSecret });
+      block(why, null, "content", { secretLeak: true, pushed, commit: sha });
+    }
+  }
   if (!commits.length) commits.push(commit);
   const watched = new Set(), policyWatched = new Set(), outsideArea = new Set(), inspected = new Set();
   const baseline = new Map(original.map(r => [r.path, r.mode + " " + r.id]));
@@ -99,8 +131,16 @@ export async function scan({ dir }, { base, commit }, { areas, approve, outbound
       safePath(row, seen);
       present.add(row.path);
       if (baseline.get(row.path) === row.mode + " " + row.id) continue;
-      secrets(row.path);
-      if (forbidden.test(row.path)) block("forbidden filename", row.path);
+      if (hasSecret(row.path)) {
+        const why = "possible secret; remove it throughout the history";
+        const pushed = await notifyIfPushed(dir, sha, row.path, why, { remoteTips, onPushedSecret });
+        block(why, row.path, "content", { secretLeak: true, pushed, commit: sha, file: mask(row.path) });
+      }
+      if (forbidden.test(row.path)) {
+        const why = "forbidden filename";
+        const pushed = await notifyIfPushed(dir, sha, row.path, why, { remoteTips, onPushedSecret });
+        block(why, row.path, "content", { secretLeak: true, pushed, commit: sha, file: mask(row.path) });
+      }
       if (sha === commit) watch(row.path);
       if (row.type !== "blob") {
         if (!submodules || row.mode !== "160000" || !/^[a-f0-9]{40}$/.test(row.id)) block("unapproved submodule", row.path);
@@ -113,7 +153,7 @@ export async function scan({ dir }, { base, commit }, { areas, approve, outbound
     for (let i = 0; i < pending.length; i += 128) {
       const part = pending.slice(i, i + 128);
       const data = await blobs(dir, part.map(r => r.id));
-      for (const [j, row] of part.entries()) checkBlob(row, data[j]);
+      for (const [j, row] of part.entries()) await checkBlob(row, data[j], { dir, sha, remoteTips, onPushedSecret });
     }
   }
   if (outbound) {

@@ -16,7 +16,7 @@
 | 命令函数 | 331 / 331（224 写 / 107 读） | [commands.md（英文）](../commands.md) |
 | HTTP 路由 | 411（307 个端点节） | [http.md（英文）](../http.md) |
 | 错误码 | 19 | [errors.md（英文）](../errors.md) |
-| Agent Harness | 4 内置 + 7 ACP | `harness/index.mjs` / `harness/acp.json` |
+| Agent Harness | 10 编程（3 原生 + 7 ACP）+ 1 内置 play | `harness/index.mjs` / `harness/acp.json` |
 
 ## 分层目录
 
@@ -120,7 +120,7 @@ Web 工作台、星空拓扑与历史回放、统一 CLI/HTTP/MCP 接口、PWA �
 | `OPS-01` | 故障与遥测 | 故障跟踪、静默窗口与自愈 | 基于内置已知问题库归类异常，支持父子故障关联、退避重试、最长 7 天维护静默窗口以及预览后脱敏提交的诊断报告。 | `swarm trouble list`<br>`swarm trouble fix`<br>`swarm trouble send`（共 11 条命令） | 诊断报告须经预览确认，离开本机前自动剔除私密名称、路径与令牌。 | `0.1.1-rc.1` | [故障排查](../wiki/11-when-something-fails.zh-CN.md) |
 | `OPS-02` | 故障与遥测 | 计价、用量核算与阈值告警 | 维护模型单价表，按会话、任务与分区归集 Token 与等效 API 金额，并触发可配置的阈值告警。 | `swarm price set`<br>`swarm alert add`<br>`swarm alert list`（共 5 条命令） | 已结账周期通过显式调整项修正，不篡改历史用量记录。 | `0.1.1-rc.1` | [Agent 与账户](../wiki/06-agents-and-accounts.zh-CN.md) |
 | `OPS-03` | 故障与遥测 | 统计分析、预测与多机汇总 | 汇总小时与日级工作序列、返工率、沟通指标、容量预测与月度封账报表，并支持变更节点标记。 | `swarm stats show`<br>`swarm stats check`<br>`swarm stats close`（共 4 条命令） | 月度封账剥离陈旧明细前，stats.check 会将小时汇总与原始记录对账校验。 | `0.1.1-rc.1` | [长期运行](../wiki/08-running-for-months.zh-CN.md) |
-| `OPS-04` | 故障与遥测 | 可关闭的匿名遥测 | 安装包在首次运行满 24 小时后按日汇总发送取整的使用与故障计数（含版本与系统），可随时预览或永久关闭。 | `swarm telemetry show`<br>`swarm telemetry off`（共 3 条命令） | 不上传名称、文本、路径或地址；从源码直接运行时默认不发送任何遥测数据。 | `0.1.1-rc.1` | [安全与隐私](../wiki/09-safety-and-privacy.zh-CN.md), [0.1.0 发布说明](../release/0.1.0.zh-CN.md) |
+| `OPS-04` | 故障与遥测 | 默认开启的匿名遥测（一键关闭） | 正式发行版首次告知后默认开启；首份报告满 24 小时后按日发送取整的使用与故障计数（含版本与系统），可通过 swarm telemetry off 一键永久关闭。 | `swarm telemetry show`<br>`swarm telemetry off`（共 3 条命令） | 不上传名称、文本、路径或地址；从源码直接运行时不发送任何遥测数据。 | `0.1.1-rc.1` | [安全与隐私](../wiki/09-safety-and-privacy.zh-CN.md), [0.1.0 发布说明](../release/0.1.0.zh-CN.md) |
 | `UPD-01` | 更新与打包 | 签名发布、原子更新与回滚 | 安装自带 Node 26 的独立发行包，校验 Ed25519 签名，拒绝已撤回版本或不受信任的 key_epoch，并在启动自检失败时自动回滚。 | `swarm update`<br>`swarm uninstall`<br>`surface/update.mjs` | 已撤回版本与不可信 key_epoch 以退出码 4 拒装；原子目录切换保留数据与在途 Agent。 | `0.1.1-rc.1` | [长期运行](../wiki/08-running-for-months.zh-CN.md), [0.1.0 发布说明](../release/0.1.0.zh-CN.md) |
 
 ## Agent Harness 列表

@@ -18,6 +18,15 @@ export const TRACE_DAILY_LIMIT = 30;
 
 export const GATE_PAUSES = Object.freeze([15, 30, 60, 120, 300]);
 export const GATE_LATE_PAUSE = 900;
+export const UNCERTAIN_EFFECT_CLASSES = Object.freeze(["provider", "network", "allowance", "repository", "hub", "service"]);
+
+export function isUncertainEffect(fault, thing = fault?.thing) {
+  const sent = fault?.data?.sent;
+  if (sent !== "yes" && sent !== "maybe") return false;
+  if (fault?.data?.reconcileNeeded === false) return false;
+  const target = String(thing ?? fault?.data?.thing ?? "");
+  return UNCERTAIN_EFFECT_CLASSES.includes(fault?.class) || target.startsWith("service/");
+}
 
 function clampUnit(u) {
   return typeof u === "number" && Number.isFinite(u) ? Math.min(1, Math.max(0, u)) : 0.5;
@@ -170,13 +179,12 @@ export function decide(fault, ctx = {}) {
 
   const info = codeInfo(fault.class, fault.code);
   const humanOnly = isHumanOnly(fault);
-  const uncertainEffect = fault?.data?.sent === "yes" || fault?.data?.sent === "maybe";
 
   // 1. Safety, uncertain external effects and human-only actions first.
   if (humanOnly) {
     return { action: "human", state: "human", cancelRetry: true, reason: "human-only" };
   }
-  if (uncertainEffect && fault.data?.reconcileNeeded !== false && ["provider", "network", "allowance"].includes(fault.class)) {
+  if (isUncertainEffect(fault, row?.thing ?? fault?.thing)) {
     return { action: "unsure", state: "helped", cancelRetry: true, reason: "uncertain-effect" };
   }
   if (fault.level === 3 && row?.state === "retrying" && isNeverRetried(fault, { zoneHeld, halted, stepCrashes })) {

@@ -222,8 +222,8 @@ function harnessSupplies(hub, node, machineHas) {
       ...(h?.most != null && { hardMost: h.most }),
       ...(detected && { _autoSame: detected }),
       state: off || until > hub.now() ? "shut" : "ready",
-      windows: windows.map(({ window: name, used, resets, at }) => ({
-        name, span: span(name), used, resets, at
+      windows: windows.map(({ window: name, used, resets, at, estimated }) => ({
+        name, span: span(name), used, resets, at, ...(estimated && { estimated: true })
       }))
     });
   }

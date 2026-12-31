@@ -4,7 +4,7 @@ import { access, allows, localOwner } from "../../core/rights.mjs";
 import { post } from "../message.mjs";
 import { applyCorrection, applySourceAction, isStillCurrent, sendAnswerLetter, sourceFor } from "./notice-actions.mjs";
 import { deliver } from "./conditions.mjs";
-import { announceRaised, computeMay, currentNotice, expireOne, isDueSoonAuto, save } from "./notice.mjs";
+import { announceRaised, computeMay, currentNotice, expireOne, isDueSoonAuto, save, undoOf, withUndo } from "./notice.mjs";
 import { assertHumanProof, echoTerminalAnswer } from "./proof.mjs";
 import { createStanding } from "./standing.mjs";
 import { fail, getNoticeType } from "./types.mjs";
@@ -80,12 +80,13 @@ function authorize(hub, n, type, caller, instead, queued = false, given = null) 
   const checked = Boolean(caller.page || caller.trust === "outside" || (queued && caller.end && caller.trust && caller.end !== "terminal"));
   const scope = checked ? access(hub, caller) : null;
   if (instead) {
-    const original = n.answers.at(-1)?.by;
+    const voters = new Set(n.answers.filter(v => v.rev === n.rev && v.by !== "hub" && v.how !== "silence" &&
+      canPersonAct(hub, v.by, required(n))).map(v => v.by));
     const isAdmin = scope
       ? allows(scope, "admin", n.zone ?? "*")
       : canPersonAct(hub, actor, { zone: n.zone, right: "admin" });
-    if (actor !== original && !isAdmin) {
-      throw fail("right", `only ${original} or an admin can correct N${n.id}`);
+    if (!voters.has(actor) && !isAdmin) {
+      throw fail("right", `only ${[...voters].join(", ") || "the original voters"} or an admin can correct N${n.id}`);
     }
   } else if (caller.role !== "user" && !n.to.includes(actor)) {
     throw fail("right", `${actor} can't settle N${n.id}: it lies with ${n.to.join(", ")}`);
@@ -113,11 +114,15 @@ function sameAnswer(a, b) {
     && JSON.stringify(a.points) === JSON.stringify(b.points);
 }
 
+function sameVote(a, b) {
+  return a.choice === b.choice && (a.choice != null || a.text === b.text);
+}
+
 function decline(hub, n, type, actor) {
   if (type.rootType !== "question" || n.body.vote || n.form !== "decide" || n.state !== "open") {
     throw fail("right", "only an ordinary question can be sent back with --notmine");
   }
-  if (n.queued) throw fail("clash", "an answer is pending; wait or undo it");
+  if (n.queued || undoOf(n).length) throw fail("clash", "an answer is pending; wait or undo it");
   const leader = leaderAbove(hub, n.by, n.zone, { isHalted: hub.modules.human.halted });
   const result = { id: n.id, state: "below", mark: "notmine", lies: leader?.name ?? null };
   save(hub, n, { state: result.state, lies: result.lies, mark: result.mark, body: { ...n.body, climbAt: null }, wake: null });
@@ -163,7 +168,7 @@ function touchAnswer(hub, n, type, given, caller) {
 
 export function beginTouch(hub, { id, operation }, caller) {
   const n = currentNotice(hub, id, caller), type = getNoticeType(hub, n.type, n.v);
-  if (type.aside || type.take("proof") !== "touch" || !operation || n.queued)
+  if (type.aside || type.take("proof") !== "touch" || !operation || n.queued || undoOf(n).some(v => v.by === (caller.person ?? caller.name)))
     throw fail("state", "Choose a current notice requiring a passkey.");
   const args = argumentsOf(hub.verbs.get("settle"), { args: operation }, hub.now());
   if (currentNotice(hub, args.id, caller).id !== n.id) throw fail("clash", "Read the notice again.");
@@ -185,8 +190,14 @@ export function settleNotice(hub, ref, given, caller) {
     if (given.notmine && !touch) return decline(hub, n, type, actor);
     const a = touch ? touchAnswer(hub, n, type, given, caller) : answerOf(hub, n, type, given, caller, actor, rev);
     if (touch) confirmTouch(hub, n, a, caller);
-    const result = { id: n.id, state: n.state };
-    if (n.queued) {
+    const result = { id: n.id, state: n.state }, voices = type.take("voices") ?? 1;
+    if (voices > 1) {
+      const mine = undoOf(n).find(v => v.by === a.by && v.rev === a.rev);
+      if (mine) {
+        if (sameAnswer(mine, a)) return { ...result, queued: mine, pending: true };
+        throw fail("clash", "an answer is pending; wait or undo it");
+      }
+    } else if (n.queued) {
       if (sameAnswer(n.queued, a)) return { ...result, queued: n.queued, pending: true };
       throw fail("clash", "an answer is pending; wait or undo it");
     }
@@ -203,7 +214,8 @@ export function settleNotice(hub, ref, given, caller) {
     const page = given.defer || caller.csrf || caller.surface === "web" || caller.surface === "phone";
     if (!given.instead && n.form !== "read" && page) {
       const queued = { ...a, ...callerAuthority(caller), due: a.at + hub.setting("undoFor") * 1000 };
-      save(hub, n, { queued, body: { ...n.body, returned: undefined } });
+      if (voices > 1) save(hub, n, { body: withUndo({ ...n.body, returned: undefined }, [...undoOf(n), queued]) });
+      else save(hub, n, { queued, body: { ...n.body, returned: undefined } });
       return { ...result, queued, pending: true };
     }
     return commitNotice(hub, n, a, caller);
@@ -221,7 +233,7 @@ function finish(hub, n, a, type, caller, answers, how) {
   const did = { action: null, ready: [], pending: [], carried: [] };
   const action = how === "vetoed" ? { action: how } : applySourceAction(hub, n, a, type, caller, { did, ordinal: answers.length });
   did.action = action.action;
-  save(hub, n, { state: "settled", queued: null, settled: hub.now(), how, answers, did });
+  save(hub, n, { state: "settled", queued: null, settled: hub.now(), how, answers, did, ...(n.body?.undo ? { body: withUndo(n.body, []) } : {}) });
   if (n.body.nextBatch) {
     const next = hub.tables.notice.get(n.body.nextBatch);
     if (next?.state === "queued") {
@@ -272,11 +284,11 @@ function comeBack(hub, n, { by, choice, text }, why) {
   return { id: n.id, state: n.state, cleared: true, reason: why };
 }
 
-export function commitNotice(hub, n, a, caller) {
+export function commitNotice(hub, n, a, caller, { queued = false } = {}) {
   const type = getNoticeType(hub, n.type, n.v);
   if (type.aside) throw fail("state", type.aside);
   if (type.take("proof") === "touch" && a.proof !== "touch") throw fail("person", "Confirm this answer with a passkey.");
-  if (n.queued) {
+  if (queued || n.queued) {
     try {
       authorize(hub, n, type, caller, false, true);
       if (a.rev !== n.rev) throw fail("clash", "notice changed during undo");
@@ -287,8 +299,18 @@ export function commitNotice(hub, n, a, caller) {
   }
   const stored = stripTransient(a);
   const answers = [...n.answers];
+  const voices = type.take("voices") ?? 1;
   if (stored.instead) {
-    answers.push(stored);
+    const prior = answers.find(v => v.rev === n.rev && v.by === stored.by && v.instead);
+    if (prior && !sameVote(prior, stored)) throw fail("clash", "this person has already voted");
+    if (!prior) answers.push(stored);
+    const eligible = answers.filter(v => v.rev === n.rev && v.instead && sameVote(v, stored) && v.how !== "silence" &&
+      v.by !== "hub" && canPersonAct(hub, v.by, required(n)));
+    const votes = new Set(eligible.map(v => v.by)).size;
+    if (votes < voices) {
+      save(hub, n, { queued: null, answers });
+      return { id: n.id, state: n.state, corrected: false, votes, needed: voices, answers };
+    }
     const correction = applyCorrection(hub, n, stored, type, caller);
     save(hub, n, { answers, did: { ...n.did, correction } });
     hub.emit("notice.corrected", { ref: "notice/" + n.id, zone: n.zone, by: stored.by,
@@ -305,14 +327,13 @@ export function commitNotice(hub, n, a, caller) {
     return { id: n.id, state: "settled", corrected: true, did: correction, answers, ...(statusLine && { statusLine }) };
   }
   if (!isStillCurrent(hub, n, type)) return expireOne(hub, n, "source is no longer current");
-  const voices = type.take("voices") ?? 1;
-  const prior = answers.find(v => v.by === stored.by && v.rev === n.rev);
+  const prior = answers.find(v => v.by === stored.by && v.rev === n.rev && !v.instead);
   if (!prior) answers.push(stored);
   else if (!sameAnswer(prior, a)) throw fail("clash", "this person has already voted");
   const how = voices > 1 && veto.has(a.choice) ? "vetoed" : a.how;
   if (voices > 1 && how !== "vetoed") {
-    const eligible = answers.filter(v => v.rev === n.rev && a.choice === v.choice && v.text === a.text &&
-      canPersonAct(hub, v.by, required(n)));
+    const eligible = answers.filter(v => v.rev === n.rev && !v.instead && v.how !== "silence" && v.by !== "hub" &&
+      sameVote(v, a) && canPersonAct(hub, v.by, required(n)));
     const votes = new Set(eligible.map(v => v.by)).size;
     if (votes < voices) {
       save(hub, n, { queued: null, answers });
@@ -323,7 +344,7 @@ export function commitNotice(hub, n, a, caller) {
     return hub.isolate("notice.settle", undefined, () => finish(hub, n, a, type, caller, answers, how));
   } catch (error) {
     if (error.code === "state" && !isStillCurrent(hub, n, type)) return expireOne(hub, n, error.message);
-    if (n.queued && REFUSED.has(error.code)) return comeBack(hub, n, a, error.message);
+    if ((queued || n.queued) && REFUSED.has(error.code)) return comeBack(hub, n, a, error.message);
     throw error;
   }
 }

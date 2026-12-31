@@ -193,8 +193,13 @@ class Helm {
       }
       return { last: this.state.last };
     }
-    if (!this.voters().includes(from) && !(this.copies().includes(from) && ["heads", "check", "appoint", "borrow", "audit"].includes(m.op))) return {};
+    if (!this.voters().includes(from) && !(this.copies().includes(from) && ["heads", "check", "appoint", "borrow", "audit", "confirm"].includes(m.op))) return {};
     if (m.config !== this.state.config) return {};
+    if (m.op === "confirm") {
+      if (this.tail || !this.copies().includes(from)) return {};
+      await this.#ordered(() => this.#barrier());
+      return true;
+    }
     const s = this.state, now = this.now();
     if (m.op === "audit") {
       await hub.flushed();
@@ -319,7 +324,7 @@ class Helm {
   }
 
   request(id, msg) {
-    const timeout = msg.op === "fenced" ? 10000 : ["appoint", "take"].includes(msg.op) ? 6000 : 2400;
+    const timeout = msg.op === "fenced" || msg.op === "confirm" ? 10000 : ["appoint", "take"].includes(msg.op) ? 6000 : 2400;
     return this.hub.peer.request(id, "helm", { ...this.domain(), ...msg }, timeout);
   }
 
@@ -383,7 +388,16 @@ class Helm {
   }
 
   barrier(fenced) {
-    return this.#ordered(() => this.#barrier(fenced));
+    if (this.state.leader) return this.#ordered(() => this.#barrier(fenced));
+    const { hub } = this;
+    if (this.tail || hub.closing || hub.live.successor || hub.live.restarting || hub.peer.own?.recovery?.pending)
+      return Promise.reject(unavailable());
+    const leader = this.lead() ?? (this.state.vote && this.state.vote !== this.id ? this.state.vote : undefined);
+    if (!leader) return Promise.reject(unavailable());
+    return this.request(leader, { op: "confirm" }).then(ok => {
+      if (!ok) throw unavailable();
+      return true;
+    }, () => { throw unavailable(); });
   }
 
   async #barrier(fenced) {

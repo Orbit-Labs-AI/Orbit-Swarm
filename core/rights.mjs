@@ -77,6 +77,17 @@ function localAuthority(caller) {
 
 export const atTerminal = caller => localAuthority(caller) === "terminal";
 
+export function isLocalOwner(caller) {
+  if (!caller || typeof caller !== "object") return false;
+  if (caller.as != null || caller.remote || caller.external || caller.outside || caller.viaHub || caller.agent || caller.session) return false;
+  if (caller.trust === "outside" || caller.trust === "member") return false;
+  if (caller.name !== "user" || (caller.person ?? "user") !== "user") return false;
+  if (caller.role && caller.role !== "user") return false;
+  if (caller.page) return caller.surface === "web" && caller.trust === "own";
+  if (caller.end) return false;
+  return caller.proof === "terminal" || caller.proof === undefined;
+}
+
 export function localOwner(caller) {
   if (!localAuthority(caller)) throw fail(403, "only the local owner may do this");
 }

@@ -8,6 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { registerRoot } from "../surface/installation.mjs";
 import * as host from "../host/process.mjs";
+import { latestVerifiedBackup } from "./backup.mjs";
 import { writeCrashFile } from "./crash.mjs";
 import { acquireLock, checkIntegrityChild, startFallbackPage } from "./doctor.mjs";
 import { boardActive, boardActiveState, canonicalRoot, checkFiles, ensurePrivateDir, FILE, hubOwner, isForeignRecord, keeperOwner, kept, lives, lockMark, MAIN, resolveCurrentMain, socketListening, STOPPED, startKeeper, stopBoard, stopGroup } from "./keep-control.mjs";
@@ -261,6 +262,23 @@ export async function keep({ silence = 25000, pause = 1000, grace = 1200, downGr
     note();
   }
 
+  function readOnly(why, detail = {}) {
+    state.mode = "read";
+    if (!fs.existsSync(CORRUPT)) {
+      const backupInfo = latestVerifiedBackup(STATE);
+      writeJsonAtomic(CORRUPT, {
+        at: new Date().toISOString(),
+        check: detail.check ?? why,
+        db: DB,
+        newestBackup: detail.newestBackup ?? backupInfo?.name ?? null,
+        newestBackupDir: backupInfo?.dir ?? null,
+        newestPeer: detail.newestPeer ?? null
+      });
+    }
+    record(why);
+    note();
+  }
+
   function stop(signal) {
     if (leaving) return;
     leaving = signal !== "SIGHUP";
@@ -278,9 +296,19 @@ export async function keep({ silence = 25000, pause = 1000, grace = 1200, downGr
     if (checking || !fs.existsSync(DB)) return;
     checking = checkIntegrityChild(DB, { full: true }).then(result => {
       if (leaving || result.ok) return;
-      writeJsonAtomic(CORRUPT, { at: new Date().toISOString(), check: result.check, db: DB });
+      const backupInfo = latestVerifiedBackup(STATE);
+      writeJsonAtomic(CORRUPT, {
+        at: new Date().toISOString(),
+        check: result.check,
+        db: DB,
+        newestBackup: backupInfo?.name ?? null,
+        newestBackupDir: backupInfo?.dir ?? null,
+        newestPeer: null
+      });
+      state.mode = "read";
       record("database damaged; switching to local read-only mode: " + result.check);
-      if (child && state.mode !== "read") stop("SIGHUP");
+      note();
+      if (child) stop("SIGHUP");
     }).catch(error => record("could not save the integrity diagnosis: " + error.message))
       .finally(() => { checking = null; });
   }
@@ -335,7 +363,8 @@ export async function keep({ silence = 25000, pause = 1000, grace = 1200, downGr
       if (leaving || restarting) return;
       if (message?.again) {
         if (message.again === "rest") rest("planned rest");
-        if (message.again === "normal") Object.assign(state, { falls: [], skip: [] });
+        else if (message.again === "read") readOnly("database damaged; entering read-only mode", message);
+        else if (message.again === "normal") Object.assign(state, { falls: [], skip: [] });
         record("planned restart requested (" + message.again + ")");
         return stop("SIGHUP");
       }

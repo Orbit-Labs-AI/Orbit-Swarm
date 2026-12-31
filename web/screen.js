@@ -1,4 +1,5 @@
 import { mayAct } from "./act.js";
+import { isPhone } from "./pane.js";
 import { deed, deeds } from "./deed.js";
 import { sure } from "./deeds.js";
 import { h } from "./dom.js";
@@ -17,9 +18,11 @@ learn({
  * twice; what comes back is drawn by xterm.js, the one foreign file of this page, and may do nothing but be seen: no clipboard, no title, no links.
  */
 const HOMES = ["localhost", "127.0.0.1"], SILENT = [0, 1, 2, 7, 8, 9, 22, 50, 52, 99, 133, 633, 777, 1337], CHUNK = 64 * 1024, bytes = new TextEncoder();
+/** Whether the reader is on a phone viewport or touch-only coarse pointer device. */
+export const isPhoneDevice = () => isPhone() || Boolean(globalThis.matchMedia?.("(pointer: coarse) and (hover: none)")?.matches);
 /** Whether the owner sits at the machine of the hub itself. */
 export const isHome = () => Boolean(state.owner) && HOMES.includes(location.hostname);
-export const mayVisit = (s) => mayAct() && isHome() && s.origin === "hub" && (!s.machine || s.machine === "here" || s.machine === state.machine) && !["visited", "starting"].includes(s.state);
+export const mayVisit = (s) => mayAct() && isHome() && !isPhoneDevice() && s.origin === "hub" && (!s.machine || s.machine === "here" || s.machine === state.machine) && !["visited", "starting"].includes(s.state);
 
 /** The visit under way: STEP says how far it is ("asks", "waits", "opens", "open", "lost", "over"), ID its number at the hub. */
 let visit, count = 0;
@@ -35,7 +38,7 @@ function comeBack() {
   else sessionStorage.removeItem(KEPT);
 }
 export function openScreen({ name }) {
-  if (visit) return;
+  if (visit || isPhoneDevice()) return;
   visit = { name, no: ++count, stop: new AbortController(), step: isAtWork(name) ? "asks" : "opens" };
   changed();
 }

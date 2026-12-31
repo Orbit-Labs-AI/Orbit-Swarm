@@ -15,6 +15,7 @@ import { enter, leave, terminal } from "./own.mjs";
 import { pageSize } from "../view.mjs";
 import { boundaryOf } from "../zone.mjs";
 import { saveSession } from "../task/save.mjs";
+import { previewHalt } from "../human/halt-scope.mjs";
 
 export function spoken(hub, s, { since, after, size }, { owner, caller } = {}) {
   const limit = pageSize(size, 200, 200);
@@ -136,6 +137,17 @@ async function waitForResult(hub, launched, caller) {
   return done;
 }
 
+function previewSessions(hub, names, action) {
+  const facts = [], agents = [];
+  for (const name of namesOf(names)) {
+    const p = previewHalt(hub, "agent/" + name, { now: false });
+    agents.push(...p.agents);
+    for (const f of p.facts) if (!facts.includes(f)) facts.push(f);
+  }
+  facts.push(action === "close" ? "ends the session and gives open work back" : "pauses the session until resumed");
+  return { preview: true, agents: [...new Set(agents)], facts, summary: facts.join("; "), say: facts.join("; ") };
+}
+
 function changeMany(hub, args, caller, action) {
   return namesOf(args.names).map(name => {
     const s = session(hub, name);
@@ -152,6 +164,7 @@ function changeMany(hub, args, caller, action) {
 }
 
 async function closeAgents(hub, args, caller) {
+  if (caller?.dry) return previewSessions(hub, args.names, "close");
   for (const name of namesOf(args.names)) {
     const s = session(hub, name);
     if (s.origin !== "hub") fail("state", "only a managed session can be changed");
@@ -299,11 +312,11 @@ export const controls = {
       const s = hub.modules.session.open(hub, { ...args, person: caller.person }, caller.name, caller);
       return { name: s.name, harness: s.harness };
     } },
-  "agent.hold": { at: atSession, eg: ["swarm agent hold ben --now"], right: "lead", undo: "agent.go", say: "pause the agent and its helpers", args: "<names:agent...> --why:text --now?",
-    run: (hub, args, caller) => changeMany(hub, args, caller, "hold") },
+  "agent.hold": { at: atSession, eg: ["swarm agent hold ben --now"], right: "lead", undo: "agent.go", preview: true, say: "pause the agent and its helpers", args: "<names:agent...> --why:text --now?",
+    run: (hub, args, caller) => (caller?.dry ? previewSessions(hub, args.names, "hold") : changeMany(hub, args, caller, "hold")) },
   "agent.go": { at: atSession, eg: ["swarm agent go ben --more 2"], right: "lead", say: "continue with the same conversation", about: { more: "Multiplier above 1 to raise the session ceiling (for example 2 doubles it)" }, args: "<names:agent...> --say:text --more:num",
     run: (hub, args, caller) => changeMany(hub, args, caller, "go") },
-  "agent.close": { at: atSession, eg: ["swarm agent close ben --why complete"], right: "lead", waits: true, say: "end the session and give open work back", args: "<names:agent...> --why:text",
+  "agent.close": { at: atSession, eg: ["swarm agent close ben --why complete"], right: "lead", waits: true, preview: true, say: "end the session and give open work back", args: "<names:agent...> --why:text",
     run: closeAgents },
   "agent.set": { at: atSession, eg: ["swarm agent set ben --effort high"], right: "lead", say: "apply model or trust at the next turn", args: "<name:agent> --model --effort --trust --harness",
     run(hub, args, caller) {

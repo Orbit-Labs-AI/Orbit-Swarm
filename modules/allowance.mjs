@@ -9,7 +9,70 @@ import { faultEvents } from "./dispatch/care.mjs";
 import { serviceOf } from "./session/models.mjs";
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE, TRAIL = 24;
+export const STALE_MS = 30 * MINUTE;
 const rowsOf = (hub, account) => hub.store.all("SELECT * FROM allowance WHERE account = ?", account).map(r => ({ ...r, trail: JSON.parse(r.trail ?? "[]") }));
+
+function usageTokensBetween(hub, account, from, to) {
+  if (!hub.store || to <= from) return 0;
+  if (!hub.store.value("SELECT 1 FROM sqlite_master WHERE type='table' AND name='usage'")) return 0;
+  const startHour = Math.floor(from / HOUR) * HOUR - HOUR;
+  const rows = hub.store.all(
+    "SELECT hour, input, output, read, write, samples FROM usage WHERE account = ? AND hour >= ? AND hour <= ?",
+    account, startHour, to
+  );
+  let total = 0;
+  for (const row of rows) {
+    if (row.samples) {
+      let list = null;
+      try { list = JSON.parse(row.samples); } catch { list = null; }
+      if (Array.isArray(list)) {
+        for (const s of list) {
+          if (!Array.isArray(s)) continue;
+          const ts = row.hour + (s[0] ?? 0);
+          if (ts > from && ts <= to) {
+            total += (s[1] ?? 0) + (s[2] ?? 0) + (s[3] ?? 0) + (s[4] ?? 0);
+          }
+        }
+        continue;
+      }
+    }
+    const overlap = Math.min(row.hour + HOUR, to) - Math.max(row.hour, from);
+    if (overlap > 0) {
+      const bucketTokens = (row.input ?? 0) + (row.output ?? 0) + (row.read ?? 0) + (row.write ?? 0);
+      total += Math.round(bucketTokens * (overlap / HOUR));
+    }
+  }
+  return total;
+}
+
+/** When an allowance reading has not changed for 30 minutes, extrapolate from recorded tokens and mark estimated. */
+export function projectWindow(hub, row, now = hub.now()) {
+  if (!row || now - row.at < STALE_MS || (row.resets != null && row.resets <= now)) {
+    return { ...row, estimated: false };
+  }
+  const tokens = usageTokensBetween(hub, row.account, row.at, now);
+  if (tokens <= 0) return { ...row, estimated: true };
+  let slope = null;
+  const trail = Array.isArray(row.trail) ? row.trail : [];
+  if (trail.length >= 2) {
+    for (let i = trail.length - 1; i > 0; i--) {
+      const [t1, u1] = trail[i], [t0, u0] = trail[0];
+      if (u1 > u0 && t1 > t0) {
+        const spanTokens = usageTokensBetween(hub, row.account, t0, t1);
+        if (spanTokens > 0) {
+          slope = (u1 - u0) / spanTokens;
+          break;
+        }
+      }
+    }
+  }
+  if (slope == null || !Number.isFinite(slope) || slope <= 0) {
+    const shortWin = /(?:^|[^a-z])(?:1h|2h|3h|4h|5h|hour)/i.test(row.window ?? "");
+    slope = shortWin ? 1 / 2_000_000 : 1 / 10_000_000;
+  }
+  const used = Math.min(1, Math.max(row.used, row.used + tokens * slope));
+  return { ...row, used, observedUsed: row.used, estimated: true };
+}
 
 /** When a window will be used up if it goes on like in the last hour and a half; nothing when it is renewed before. */
 export function forecast({ used, resets, trail = [] }, now) {
@@ -69,8 +132,9 @@ function read(hub, file) {
 /** A forecast before reset gives the fraction of the current pace that the remaining allowance can carry. */
 export function pace(hub) {
   const now = hub.now(), rate = {};
-  for (const row of hub.store.all("SELECT * FROM allowance WHERE resets IS NULL OR resets > ?", now)) {
-    const empty = forecast({ ...row, trail: JSON.parse(row.trail ?? "[]") }, now);
+  for (const raw of hub.store.all("SELECT * FROM allowance WHERE resets IS NULL OR resets > ?", now)) {
+    const row = projectWindow(hub, { ...raw, trail: JSON.parse(raw.trail ?? "[]") }, now);
+    const empty = forecast(row, now);
     if (row.used >= 1 || row.used >= hub.setting("stopAt") && ["7d", "weekly"].includes(row.window)) rate[row.account] = 0;
     else if (empty && row.resets) rate[row.account] = Math.min(rate[row.account] ?? 1, (empty - now) / (row.resets - now));
   }
@@ -115,8 +179,11 @@ export const allowance = {
       .flatMap(h => (h.accounts ?? []).map(a => typeof a === "string" ? a : a.id)).filter(Boolean);
     return [...new Set([...found, ...observed])].map(account => ({ account, off: off.includes(account) || undefined,
       until: hub.store.get("SELECT until FROM outage WHERE account = ?", account)?.until,
-      windows: rowsOf(hub, account).map(r => ({ window: r.window, used: r.used, resets: r.resets ?? undefined,
-        at: r.at, emptyAt: forecast(r, hub.now()) })) }));
+      windows: rowsOf(hub, account).map(raw => {
+        const now = hub.now(), r = projectWindow(hub, raw, now);
+        return { window: r.window, used: r.used, resets: r.resets ?? undefined,
+          at: r.at, ...(r.estimated && { estimated: true }), emptyAt: forecast(r, now) };
+      }) }));
   },
   rows: { account: (hub, id, view) => allowance.accounts(hub, view)?.find(a => a.account === id) },
   start(hub) {

@@ -17,11 +17,38 @@ import { acknowledgeKeyPin, advertiseMove, assertNotFenced, getKeyRotationState,
   machineName, MOVE_SQL, moveServer, rotateServerKey, serveMove,
   stateDirOf } from "../core/move.mjs";
 import { accessReviewAdvice, advanceGeneration, BOARD_SQL, fetchItem, generation, isAccessReviewPending } from "../core/restore.mjs";
-import { blockedAdvice, classifyDiskLevel, DEFAULT_DISK_MARKS, DEFAULT_WAL_MARKS, HOUR_MS, validateDeadManUrl } from "../core/watch-policy.mjs";
+import { blockedAdvice, classifyDiskLevel, DAY_MS, DEFAULT_DISK_MARKS, DEFAULT_WAL_MARKS, evaluatePeerDeadman, evaluateScalingAdvice, HOUR_MS, MINUTE_MS, validateDeadManUrl } from "../core/watch-policy.mjs";
 import { cacheOf, checkDisk, checkWal, emit } from "./watch/monitor.mjs";
 import { checkDatabase, due, isUpkeepPaused, makeBackup, runProbe, runUpkeep, seedHousekeeping } from "./watch/maintenance.mjs";
 
 export { checkDisk, checkWal, checkMemory } from "./watch/monitor.mjs";
+export function checkPeerDeadman(hub, { now = hub.now(), peers } = {}) {
+  const c = cacheOf(hub);
+  const peerMap = peers ?? Object.fromEntries(
+    hub.store.all("SELECT id FROM neighbor WHERE id>'' ORDER BY id LIMIT 1000").map(({ id }) => {
+      const link = hub.peer?.links.get(id);
+      return [id, { online: Boolean(link), since: link?.info.since ?? c.startedAt }];
+    })
+  );
+  const res = evaluatePeerDeadman({ peers: peerMap, peerSeen: c.peerSeen ?? {}, now });
+  c.peerSeen = res.nextSeen;
+  if (!hub.modules?.human?.raise || hub.store.readOnly) return res;
+  const zh = hub.settings?.has("userLanguage") && hub.setting("userLanguage") === "zh";
+  for (const item of res.silent) {
+    if (item.alreadyAlerted) continue;
+    const source = "deadman/" + item.id;
+    hub.tx(() => hub.modules.human.raise(hub, {
+      type: "news", form: "read", source, cause: "peer-deadman:" + item.id, requiredRight: "own",
+      title: zh
+        ? `对等机器 ${item.id} 已超过 10 分钟未联系（上次联系：${clock(item.lastSeenAt)}）。`
+        : `Peer ${item.id} has been silent for over 10 minutes (last contact: ${clock(item.lastSeenAt)}).`
+    }));
+  }
+  for (const item of res.recovered) {
+    hub.modules.human?.settle?.(hub, "deadman/" + item.id, "reconnected");
+  }
+  return res;
+}
 export { recordHousekeepingOk, runPrune, runProbe, runUpkeep } from "./watch/maintenance.mjs";
 
 const sql = `${BOARD_SQL}
@@ -70,7 +97,8 @@ function operationStatus(hub) {
 function health(hub) {
   if (hub.access) return hub.health();
   const now = hub.now(), c = cacheOf(hub);
-  const { freeGb, stateGb, full } = liveDisk(hub), { lastAt, tried, second, encrypted, secondLastAt, secondError } = c.backup;
+  const diskLive = liveDisk(hub), { freeGb, stateGb, full, fullDays = null } = diskLive;
+  const { lastAt, tried, second, encrypted, secondLastAt, secondError, lastSeconds = null } = c.backup;
   let { mb: dbMb, walMb, checkedAt, check } = c.database;
   if (hub.store.file && hub.store.file !== ":memory:") {
     const dbBytes = fs.statSync(hub.store.file, { throwIfNoEntry: false })?.size;
@@ -113,37 +141,42 @@ function health(hub) {
     const link = hub.peer?.links.get(id);
     peers[id] = { online: Boolean(link), since: link?.info.since ?? c.startedAt };
   }
+  const restarts24h = (c.restarts ?? []).filter(t => t <= now && now - t <= DAY_MS).length;
   const mem = process.memoryUsage(), mb = 2 ** 20;
   const realNow = hub.clock?.realNow?.() ?? now;
   const simulated = Boolean(hub.clock?.offset);
-  return {
+  const loop = (() => {
+    hub.live.loopDelay?.touch?.();
+    const hist = hub.live.loopDelay?.hist;
+    const lagP99Ms = hist && hist.count > 0 ? Number((hist.percentile(99) / 1e6).toFixed(1)) : c.loop.lagP99Ms;
+    let slowSteps = c.loop.slowSteps;
+    if (hub.timings?.size) {
+      let total = 0;
+      for (const entry of hub.timings.values()) total += entry.slow ?? 0;
+      slowSteps = Math.max(slowSteps, total);
+    }
+    const slowdownMs = c.loop.slowdownSince != null ? Math.max(0, now - c.loop.slowdownSince) : (c.loop.slowdownMs ?? 0);
+    return { lagP99Ms, slowSteps, ...(slowdownMs > 0 && { slowdownMs }) };
+  })();
+  const out = {
     name: machineName(hub), version: pkg.version, mode: hub.mode ?? (hub.rest ? "rest" : "normal"),
     ...copyStatus(hub.live.copied),
     ...operationStatus(hub),
     up: Math.max(0, Math.floor((realNow - (c.startedRealAt ?? c.startedAt)) / 1000)),
     ...(simulated && { simulatedNow: now }),
     life: hub.tables.board.first("WHERE life>0 ORDER BY life DESC")?.life ?? 1,
-    memory: { rss: Math.round(mem.rss / mb), heap: Math.round(mem.heapUsed / mb), most: hub.setting("memoryMost") },
-    loop: (() => {
-      hub.live.loopDelay?.touch?.();
-      const hist = hub.live.loopDelay?.hist;
-      const lagP99Ms = hist && hist.count > 0 ? Number((hist.percentile(99) / 1e6).toFixed(1)) : c.loop.lagP99Ms;
-      let slowSteps = c.loop.slowSteps;
-      if (hub.timings?.size) {
-        let total = 0;
-        for (const entry of hub.timings.values()) total += entry.slow ?? 0;
-        slowSteps = Math.max(slowSteps, total);
-      }
-      return { lagP99Ms, slowSteps };
-    })(), disk: { freeGb, stateGb, full },
+    memory: { rss: Math.round(mem.rss / mb), heap: Math.round(mem.heapUsed / mb), most: hub.setting("memoryMost"), restarts24h },
+    loop, disk: { freeGb, stateGb, full, fullDays },
     database: { mb: dbMb, walMb, checkedAt, check },
-    backup: { lastAt, tried, second, encrypted, secondLastAt, secondError, ageHours: lastAt == null ? null : Number(((now - lastAt) / HOUR_MS).toFixed(1)) },
+    backup: { lastAt, tried, second, encrypted, secondLastAt, secondError, lastSeconds, ageHours: lastAt == null ? null : Number(((now - lastAt) / HOUR_MS).toFixed(1)) },
     public: { at, seenAt, ok, certDays, keyDays },
     housekeeping: { overdue, nextJob: next?.job ?? null, nextAt: next?.next_due ?? null, watches },
     line: { nodes: hub.live.memberLines?.size ?? 0, pages: hub.live.pages?.size ?? 0, peers },
     ...(hub.live.memberClient && { memberLine: hub.live.memberClient.lineStatus() }),
     clock: { ...c.clock }
   };
+  out.scaling = evaluateScalingAdvice(out);
+  return out;
 }
 
 function backups(hub, { limit = 30 } = {}) {
@@ -166,6 +199,9 @@ function rest(hub, { on, off }, caller) {
       } else fs.rmSync(file, { force: true });
       hub.rest = Boolean(on);
       hub.mode = on ? "rest" : "normal";
+      if (on && hub.live.memberLines?.size) {
+        for (const line of [...hub.live.memberLines.values()]) try { line.close(); } catch {}
+      }
       const next = hub.mode, reviewed = off && hub.live.reviewHistory;
       if (reviewed) delete hub.live.reviewHistory;
       if (!process.send) return;
@@ -256,7 +292,7 @@ export const watch = {
   },
   on: {
     "hub.clock"(hub, { data }) { cacheOf(hub).clock.jumpMs = data.by ?? data.jumpMs; },
-    "backup.made"(hub, { at }) { Object.assign(cacheOf(hub).backup, { lastAt: at, tried: true }); },
+    "backup.made"(hub, { at, data }) { Object.assign(cacheOf(hub).backup, { lastAt: at, tried: true, ...(data?.seconds != null && { lastSeconds: data.seconds }) }); },
     "store.checked"(hub, { at, data }) {
       Object.assign(cacheOf(hub).database, { checkedAt: at, check: data.ok ? "ok" : data.check });
     }
@@ -277,6 +313,7 @@ export const watch = {
   },
   join: serveMove,
   stop(hub) {
+    hub.at("watch peer-deadman");
     hub.live.loopDelay?.stop();
     delete hub.live.loopDelay;
   },
@@ -335,6 +372,14 @@ export const watch = {
     });
     hub.after(() => checkDisk(hub));
     hub.after(() => checkWal(hub));
+    const scheduleDeadman = () => {
+      if (hub.closing || hub.store.readOnly) return;
+      hub.at("watch peer-deadman", hub.now() + MINUTE_MS, () => {
+        checkPeerDeadman(hub);
+        scheduleDeadman();
+      });
+    };
+    scheduleDeadman();
   },
   stop(hub) {
     const c = hub.live.watch;
@@ -382,6 +427,10 @@ export const watch = {
         }
         if (h.housekeeping?.overdue?.length) {
           lines.push((zh ? "逾期维护任务：" : "Overdue housekeeping: ") + h.housekeeping.overdue.join(", "));
+        }
+        if (h.scaling?.needed) {
+          lines.push((zh ? "扩容信号：" : "Scaling signals: ") + h.scaling.signals.map(s => zh ? s.zh : s.en).join(" "));
+          lines.push((zh ? "建议顺序：" : "Recommended order: ") + h.scaling.advice.map(a => `${a.step}. ${zh ? a.zh : a.en}`).join(" "));
         }
         for (const w of h.housekeeping?.watches ?? []) {
           const stateText = w.paused ? (zh ? "已暂停" : "paused")
@@ -449,7 +498,7 @@ export const watch = {
     "server.check": { at: "here",
       right: "admin", place: "*", waits: true, about: { full: "Run full SQLite integrity check instead of quick check" }, args: "--full?", eg: ["swarm server check --full"],
       say: "checks database integrity in a child process",
-      async run(hub, { full }) { return checkDatabase(hub, full); }
+      async run(hub, { full }, caller) { return checkDatabase(hub, full, { caller }); }
     },
     "server.rest": { at: "here",
       right: "admin", place: "*", about: { on: "Put the server into read-only rest mode" }, args: "--on? --off?", eg: ["swarm server rest --off"],
@@ -473,9 +522,11 @@ export const watch = {
       }
     },
     "server.key": { at: "here",
-      right: "own", final: true, waits: true, about: { "next": "Stage the next TLS key before cutover" }, args: "--next? --cutover? --now?",
+      right: "own", final: true, waits: true,
+      about: { "next": "Stage the next TLS key before cutover", disconnect: "Cut unacknowledged devices and require re-invite during cutover" },
+      args: "--next? --cutover? --now? --disconnect?",
       say: "rotates server TLS identity with confirmed dual-pin overlap",
-      eg: ["swarm server key --next", "swarm server key --cutover"], run: rotateServerKey
+      eg: ["swarm server key --next", "swarm server key --cutover", "swarm server key --cutover --disconnect"], run: rotateServerKey
     },
     "server.move": { at: "here",
       right: "admin", place: "*", final: true, waits: true, args: "<hub:end>",

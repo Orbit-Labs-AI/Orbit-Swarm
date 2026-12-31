@@ -2,8 +2,8 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import {
-  currentTarget, parseSemver, parseSha256Sums, selectRelease, sha256, sha256File, verifyArchiveBytes,
-  verifyBytes, verifyIndex, verifyManifestTree
+  CANONICAL_TARGETS, currentTarget, parseSemver, parseSha256Sums, selectRelease, sha256, sha256File,
+  verifyArchiveBytes, verifyBytes, verifyIndex, verifyManifestTree
 } from "../core/release.mjs";
 import { extractArchiveSafe } from "../core/tar.mjs";
 import { failure } from "./installation.mjs";
@@ -114,51 +114,87 @@ export async function installArchive(source, folder, version, formats, {
 
 export async function exportBundle({ destDir, channel = "stable", to, trust = {}, ...options }) {
   const dir = path.resolve(destDir);
-  if (fs.existsSync(dir)) {
+  const existed = fs.existsSync(dir);
+  if (existed) {
     if (!fs.statSync(dir).isDirectory()) throw failure(`bundle destination is not a directory: ${dir}`);
     if (fs.readdirSync(dir).length) throw failure(`bundle destination must be an empty directory: ${dir}`);
-  } else fs.mkdirSync(dir, { recursive: true });
-  const source = await releaseSource({ ...options, trust });
-  const { index, trustedKeys } = source;
-  const target = Object.keys(index.releases[to ?? index.channels?.[channel]]?.targets ?? {})[0];
-  if (!target) throw failure(`no targets found for release ${to ?? channel}`);
-  const { release, version } = selectRelease(index, trust, { channel, to, target });
-  const sums = await source.get("SHA256SUMS");
-  const expected = parseSha256Sums(sums.toString("utf8"));
-  const [script, sig] = await source.signed("install.sh");
-  if (!trustedKeys.some(k => k.epoch === index.key_epoch && verifyBytes(script, sig, k.pubkey_b64))) {
-    throw failure("install.sh.sig verification failed", 4);
   }
   const written = [];
+  let createdDir = false;
+  const ensureDir = () => {
+    if (!existed && !createdDir) {
+      fs.mkdirSync(dir, { recursive: true });
+      createdDir = true;
+    }
+  };
   const write = (file, data, mode = 0o644) => {
+    ensureDir();
     const dst = path.join(dir, file);
     fs.writeFileSync(dst, data, { mode, flag: "wx" });
     written.push(dst);
   };
   try {
-    if (expected.has("install.sh") && expected.get("install.sh") !== sha256(script)) throw failure("install.sh SHA-256 mismatch with SHA256SUMS");
+    const source = await releaseSource({ ...options, trust });
+    const { index, trustedKeys } = source;
+    const requestedVersion = to ?? index.channels?.[channel];
+    if (!requestedVersion) throw failure(`no release available on channel ${channel}`, 3);
+    const candidate = index.releases?.[requestedVersion];
+    if (!candidate) throw failure(`version ${requestedVersion} not found in release index`, 3);
+    const probeTarget = Object.keys(candidate.targets ?? {})[0];
+    if (!probeTarget) throw failure(`no targets found for release ${requestedVersion}`, 3);
+    const { release, version } = selectRelease(index, trust, { channel, to, target: probeTarget });
+    const missingCore = CANONICAL_TARGETS.filter(t => {
+      const formats = release.targets?.[t];
+      return !formats || (!formats.gz && !formats.xz);
+    });
+    if (missingCore.length) {
+      throw failure(`incomplete release ${version}: missing core target(s): ${missingCore.join(", ")}`, 3);
+    }
+    if (!release.pi || !release.pi.version || !release.pi.targets || typeof release.pi.targets !== "object") {
+      throw failure(`incomplete release ${version}: missing built-in Pi archives`, 3);
+    }
+    parseSemver(release.pi.version);
+    const missingPi = CANONICAL_TARGETS.filter(t => {
+      const formats = release.pi.targets?.[t];
+      return !formats || (!formats.gz && !formats.xz);
+    });
+    if (missingPi.length) {
+      throw failure(`incomplete release ${version}: missing built-in Pi target(s): ${missingPi.join(", ")}`, 3);
+    }
+    const sums = await source.get("SHA256SUMS");
+    const expected = parseSha256Sums(sums.toString("utf8"));
+    const [script, sig] = await source.signed("install.sh");
+    if (!trustedKeys.some(k => k.epoch === index.key_epoch && verifyBytes(script, sig, k.pubkey_b64))) {
+      throw failure("install.sh.sig verification failed", 4);
+    }
+    const expectedScriptHash = expected.get("install.sh");
+    if (!expectedScriptHash) throw failure("SHA256SUMS is missing install.sh", 4);
+    if (expectedScriptHash !== sha256(script)) throw failure("install.sh SHA-256 mismatch with SHA256SUMS", 4);
     write("install.sh", script, 0o755);
     write("install.sh.sig", sig);
-    let files = 4;
-    for (const targets of [release.targets, release.pi?.targets ?? {}]) {
-      for (const [name, { xz, gz }] of Object.entries(targets)) {
+    for (const [kind, targets] of [["core", release.targets], ["pi", release.pi.targets]]) {
+      for (const name of CANONICAL_TARGETS) {
+        const { xz, gz } = targets[name];
         for (const spec of [xz, gz].filter(Boolean)) {
           const [bytes, signature] = await source.archive(spec);
-          if (expected.has(spec.file) && expected.get(spec.file) !== spec.sha256) {
-            throw failure(`SHA256SUMS mismatch for ${spec.file} (${name})`);
-          }
+          const expectedHash = expected.get(spec.file);
+          if (!expectedHash) throw failure(`SHA256SUMS is missing ${spec.file} (${kind} ${name})`, 4);
+          if (expectedHash !== spec.sha256) throw failure(`SHA256SUMS mismatch for ${spec.file} (${kind} ${name})`, 4);
           write(spec.file, bytes);
           write(spec.file + ".sig", signature);
-          files++;
         }
       }
     }
     write("SHA256SUMS", sums);
     write("releases.json", source.raw);
     write("releases.json.sig", source.signature);
-    return { ok: true, dir, version, pi_version: release.pi?.version ?? null, targets: Object.keys(release.targets), files };
+    return {
+      ok: true, dir, version, pi_version: release.pi.version,
+      targets: [...CANONICAL_TARGETS], pi_targets: [...CANONICAL_TARGETS], files: written.length
+    };
   } catch (error) {
     for (const file of written) fs.rmSync(file, { force: true });
+    if (createdDir) { try { fs.rmdirSync(dir); } catch {} }
     throw error;
   }
 }

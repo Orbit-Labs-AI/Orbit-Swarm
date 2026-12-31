@@ -7,7 +7,7 @@ Start with `swarm doctor` for read-only diagnostics, then match symptoms, CLI ex
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/plates/operations-en-dark.webp">
-    <img src="../assets/plates/operations-en-light.webp" alt="Two windows. Above: Codex, Claude Code and Pi with the number of their agents, each tried in seven steps from starting to remembering, all of them passed. Below: a trouble, the ferry tests fail about once in twenty runs; it has been open for 34 minutes, a repair is assigned, and the task and the agent it holds up stand beside it." width="100%">
+    <img src="../assets/plates/operations-en-light.webp" alt="Two windows. Above: all ten coding harnesses (Codex, Claude Code, Pi, Antigravity, OpenCode, DeepSeek Harness, goose, Qwen Code, Kimi and GitHub Copilot CLI) with their agent counts, each tried in seven steps from starting to remembering, all passed. Below: a trouble, the ferry tests fail about once in twenty runs; it has been open for 34 minutes, a repair is assigned, and the task and the agent it holds up stand beside it." width="100%">
   </picture><br>
   <em>Harness self-tests and active trouble tracking in one operational view.</em>
 </p>

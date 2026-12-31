@@ -114,7 +114,8 @@ export function balancedHeights(parts, gap = 32) {
   return new Map(parts.map(([name, , side], i) => [name, ((best.moved >> i) & 1) ? 1 - side : side]));
 }
 /** Where the sections of a page stand, by its reference, and since when it stands there: so many ms its parts still come. */
-const places = new Map(), naturals = new Map(), since = new Map(), lows = new Set(), lengths = new Map(), tries = new Map(), LOW = 400, YOUNG = 1200, USUAL = 9, headed = (head, sign) => { if (sign) head.children.unshift(icon(sign)); return head; };
+const places = new Map(), naturals = new Map(), since = new Map(), lows = new Set(), lengths = new Map(), tries = new Map(), LOW = 400, YOUNG = 1200, USUAL = 9;
+export const headed = (head, sign) => { if (sign) head.children.unshift(icon(sign)); return head; };
 /** How many rows a list shows whose column is OVER px higher than the other one, each row being HIGH: no fewer than one needs to see what goes on, and no more than one reads. */
 export const rowsFor = (over, high, now = USUAL) => Math.max(5, Math.min(14, Math.round(now - over / high)));
 /** The weight of a section is only the number of its lines; as soon as it stands there its height is known. Where all of it together is lower than LOW, two or three short sections, it stands in one column. Only while its parts still come, before anybody has begun to read. */

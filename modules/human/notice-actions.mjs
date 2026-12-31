@@ -391,9 +391,9 @@ export function sendAnswerLetter(hub, n, a, { ready = [], entryId = null } = {})
 
   const opts = n.body?.options ?? [];
   const chosenOpt = opts.find(o => o.key === a.choice);
+  const zh = hub.setting("userLanguage") === "zh";
   let text;
   if (reId != null) {
-    const zh = hub.setting("userLanguage") === "zh";
     if (a.how === "yours") {
       text = a.text || (zh ? "你来定。" : "You decide.");
     } else {
@@ -403,6 +403,21 @@ export function sendAnswerLetter(hub, n, a, { ready = [], entryId = null } = {})
       if (a.text && a.text !== chosenOpt?.text) parts.push(a.text);
       text = parts.join("\n") || String(a.choice ?? "");
     }
+  } else if (zh) {
+    const lines = [];
+    const head = `来自 ${a.by === "hub" ? "调度服务" : a.by}，答复 N${n.id}${ready.length ? "，关于 " + ready.join(" 和 ") : ""}`;
+    if (a.how === "yours") {
+      lines.push(head, "你来定。");
+    } else {
+      lines.push(head);
+      if (chosenOpt) lines.push(chosenOpt.text);
+      if (a.text) lines.push(a.text);
+      if (a.choice && opts.length) {
+        const entry = entryId && `存于 A${entryId}。`, holds = ready.length ? `它现在是 ${ready.join(" 和 ")} 的条件 n${n.id}${entry ? "，并" + entry : "。"}` : entry ? "它" + entry : "";
+        lines.push(`已选：${a.choice}（候选：${opts.map(o => o.key).join("、")}）。${holds}`);
+      }
+    }
+    text = lines.join("\n");
   } else {
     const lines = [];
     if (a.how === "yours") {

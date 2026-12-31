@@ -330,6 +330,23 @@ export function dispatch(hub) {
       reclaimIdle(hub, Math.max(1, needRoom || candidates.length));
     }
     if (opened) trimHarnessCaps();
+    const startGapWait = [...why.values()].some(w => /spacing|start/i.test(w));
+    if (candidates.length > 0 && opened === 0 && !full(hub) && !startGapWait && !hub.modules.human?.halted?.(hub, "*")?.length) {
+      hub.live.stuckCycles = (hub.live.stuckCycles ?? 0) + 1;
+      if (hub.live.stuckCycles === 2) {
+        hub.emit("hub.fault", {
+          by: "hub", level: 3, class: "hub", code: "stuck", thing: "hub/dispatch",
+          data: {
+            step: "dispatch", cycles: hub.live.stuckCycles,
+            ready: candidates.map(t => t.id), places: places(hub),
+            reasons: Object.fromEntries([...why.entries()].slice(0, 10))
+          },
+          text: "Dispatch found ready work and free capacity twice without opening a session."
+        });
+      }
+    } else {
+      hub.live.stuckCycles = 0;
+    }
     syncBlockNotices(hub, blockedEntries);
     for (const rootId of budgetRoots) hub.modules.task.settle(hub, rootId, budgetEstimates);
     for (const task of candidates) if (task.id !== pick?.task?.id)

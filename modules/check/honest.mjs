@@ -11,8 +11,18 @@ export function control(row) {
 
 export const covered = (files, path) => files.some(f => path === f || path.startsWith(f.endsWith("/") ? f : f + "/"));
 export function protectedChanges(changes, tests = [], support = []) {
-  const launcher = /(^|\/)(?:package\.json|Makefile|Cargo\.toml|pyproject\.toml|(?:vitest|jest|playwright|pytest)\.config\.[^/]+|\.github\/workflows\/|\.gitlab-ci\.yml|\.githooks\/|types\/env\/|rubrics\/)/;
-  return changes.filter(({ path, removed, added, created }) => launcher.test(path) || covered(support, path) ||
+  const launcher = /(^|\/)(?:package\.json|Makefile|Cargo\.toml|pyproject\.toml|(?:vitest|jest|playwright|pytest)\.config\.[^/]+|\.github\/workflows\/|\.gitlab-ci\.yml|\.githooks\/|types\/(?:env|check)\/|rubrics\/)|\.(?:lean|dfy|tla|smt2)$/i;
+  const dirOf = p => {
+    const i = p.lastIndexOf("/");
+    return i < 0 ? "" : p.slice(0, i);
+  };
+  const tlaDirs = new Set(
+    [...changes.map(c => c.path), ...tests, ...support]
+      .filter(p => typeof p === "string" && /\.tla$/i.test(p))
+      .map(dirOf)
+  );
+  const pairedTlaCfg = p => /\.cfg$/i.test(p) && tlaDirs.has(dirOf(p));
+  return changes.filter(({ path, removed, added, created }) => launcher.test(path) || pairedTlaCfg(path) || covered(support, path) ||
     support.some(pattern => matchesGlob(path, pattern)) ||
     ((removed > 0 || !created && Array.isArray(added) && !added.length) && (covered(tests, path) || testFile(path)))).map(c => c.path);
 }

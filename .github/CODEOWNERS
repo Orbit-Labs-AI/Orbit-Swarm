@@ -1,0 +1,20 @@
+# Code owners for protected paths in Orbit Swarm.
+# Requires creating the @Orbit-Labs-AI/maintainers team in GitHub org settings
+# with repository maintain/admin access so ruleset code-owner review activates.
+
+* @Orbit-Labs-AI/maintainers
+/.github/ @Orbit-Labs-AI/maintainers
+/core/ @Orbit-Labs-AI/maintainers
+/host/ @Orbit-Labs-AI/maintainers
+/modules/guard/ @Orbit-Labs-AI/maintainers
+/modules/guard.mjs @Orbit-Labs-AI/maintainers
+/modules/member/ @Orbit-Labs-AI/maintainers
+/modules/member.mjs @Orbit-Labs-AI/maintainers
+/tools/check-guard-commit.mjs @Orbit-Labs-AI/maintainers
+/tools/pack.mjs @Orbit-Labs-AI/maintainers
+/tools/sign.mjs @Orbit-Labs-AI/maintainers
+/install.sh @Orbit-Labs-AI/maintainers
+/CONTRIBUTING* @Orbit-Labs-AI/maintainers
+/CODE_OF_CONDUCT* @Orbit-Labs-AI/maintainers
+/SECURITY* @Orbit-Labs-AI/maintainers
+/GOVERNANCE* @Orbit-Labs-AI/maintainers

@@ -4,7 +4,7 @@ import { h } from "./dom.js";
 import { openNotices } from "./mine.js";
 import { hrefOf } from "./parts.js";
 import { learn, t, translated } from "./say.js";
-import { headingOf } from "./answer.js";
+import { DECIDED_HOW as HOW, headingOf } from "./answer.js";
 import { ask, changed, isPast, state, taskAt } from "./store.js";
 import { go, titleOf } from "./tell.js";
 import { count, listing, money, span } from "./words.js";
@@ -17,7 +17,6 @@ learn({
 /** What happened between his last look and this one. It is asked for once and stays as it was then: what comes in while he reads belongs to the next time. */
 let summary, opened;
 const MOST = 5;
-const HOW = { silence: "nobody answered in time", standing: "by a rule of yours", deputy: "by your deputy", below: "by whoever leads there" };
 async function fetchOnce(from) {
   const own = (summary = { from });
   try {

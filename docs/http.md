@@ -1123,7 +1123,7 @@ Use GET or HEAD on /file/REF for a file, and HEAD, PUT or PATCH on /object/DIGES
 ## `POST /do/server.drill`
 
     Run monthly fault drills on a disposable example or turn them off
-    --on:flag
+    --on:flag --now:flag
 
 ## `POST /do/server.export`
 
@@ -1148,7 +1148,7 @@ Use GET or HEAD on /file/REF for a file, and HEAD, PUT or PATCH on /object/DIGES
 ## `POST /do/server.key`
 
     rotates server TLS identity with confirmed dual-pin overlap
-    --next? --cutover? --now?
+    --next? --cutover? --now? --disconnect?
 
 ## `POST /do/server.move`
 
@@ -1276,7 +1276,7 @@ Use GET or HEAD on /file/REF for a file, and HEAD, PUT or PATCH on /object/DIGES
 ## `POST /do/task.drop`
 
     it will not be done
-    <id:task> <why:text...>
+    <id:task> <why:text...> --defer?
 
 ## `POST /do/task.fail`
 

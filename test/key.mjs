@@ -45,7 +45,7 @@ test("J6.1 offline built-in Pi installation verifies Ed25519 without npm, isolat
   const mirror = path.join(tmp, "mirror");
   signRelease({
     coreTrees: [corePacked.treeDir], piTrees: [piPacked.treeDir], outDir: mirror,
-    privateKeyPem: key.private_pem, version: "0.1.0", publishedAt: "2026-12-31T01:00:00Z", xz: false
+    privateKeyPem: key.private_pem, version: "0.1.0", publishedAt: "2026-12-31T01:00:00Z", xz: false, allowPartial: true
   });
 
   const fakeHome = path.join(tmp, "home");

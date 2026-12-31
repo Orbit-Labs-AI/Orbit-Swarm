@@ -48,14 +48,15 @@ Orbit Swarm 文档按四条主线组织：快速上手路径、分步教程、�
 
 ## 参考
 
-下列清单由 `node tools/docs.mjs --installed` 直接从注册表生成，内容完整，仅提供英文版。终端帮助（例如 `swarm help demo`）会根据 `LANG` 或 `SWARM_LANG` 显示对应语言。
+下列核心清单由 `node tools/docs.mjs --installed` 直接从注册表生成（仅英文版）；双语[功能矩阵数据库](reference/features.zh-CN.md)由 `node tools/features.mjs` 生成。终端帮助（例如 `swarm help demo`）会根据 `LANG` 或 `SWARM_LANG` 显示对应语言。
 
 | 文档 | 内容 |
 | --- | --- |
+| [功能矩阵数据库](reference/features.zh-CN.md) | 将全部 68 项功能映射到 36 个模块、29 张核心表、331 条命令与文档的双语表格 |
 | [命令](commands.md) | 全部 331 条 CLI 命令（224 个写操作与 107 个读操作），含参数与示例 |
 | [HTTP 地址](http.md) | 协议 `1.1` 端点（`POST /do/NAME`、`GET /api/NAME`、SSE 事件流与对象暂存） |
 | [错误](errors.md) | 全部 19 个错误码对应的 HTTP 状态码、退出码与含义 |
-| [模块](modules.md) | 按启动顺序列出的 36 个模块、207 张 SQL 表、286 种事件与依赖关系 |
+| [模块](modules.md) | 按启动顺序列出的 36 个模块、208 张 SQL 表、288 种事件与依赖关系 |
 | [术语表](glossary.md) | 文档与界面统一使用的中英文术语对照 |
 | [发布说明（0.1.0）](release/0.1.0.zh-CN.md) | 支持平台、签名公钥、已验证 Agent 与测试范围 |
 | [编写模块](../guide/module.md) | 在源码中新增服务端模块的完整指南 |

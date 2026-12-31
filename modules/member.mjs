@@ -3,6 +3,7 @@ import { getKey, validateName } from "../host/key.mjs";
 import { programDoors } from "../core/door.mjs";
 import { audience, history, joinActivity, scheduleReview, used, who } from "./member/audience.mjs";
 import { controls, destination, joinEntrances, reloadPublic, showPublic, startPublic, syncPublicPins } from "./member/public.mjs";
+import { joinWrites } from "./member/line.mjs";
 import { administersWork, fail, levels } from "../core/rights.mjs";
 import { clock } from "../core/text.mjs";
 import { allow, change, cut, invite, joinDevice, privatePlace, withdrawPending } from "./member/admission.mjs";
@@ -30,6 +31,7 @@ function personOf(hub, subject) {
 const guest = { id: "guest", title: "guest", state: "open" };
 const owner = { id: "user", title: "user", state: "open", role: "owner" };
 const isOwnerView = w => !w.access || w.access.all || w.access.caller.person === "user";
+const seesDevices = (w, id) => isOwnerView(w) || w.access.caller.person === id || Boolean(w.access.human && w.access.global === 5);
 const seesOwner = w => isOwnerView(w) || (w.access.caller.person !== "guest" && (w.access.reach.size > 0 || w.access.global > 0));
 const guests = w => w.guests ?? w.live.public?.guests;
 const grant = ({ zone, level, until }) => ({ zone, right: levels[level], until });
@@ -41,14 +43,15 @@ function roster(w) {
   const rows = people(w), ownView = isOwnerView(w);
   if (seesOwner(w) && !rows.some(row => row.id === "user")) rows.unshift({ ...owner });
   if (guests(w)) rows.push({ ...guest });
-  const index = new Map(rows.map(r => [r.id, Object.assign(r, { grants: [], deviceCount: 0 })]));
+  const index = new Map(rows.map(r => [r.id, Object.assign(r, { grants: [], deviceCount: null })]));
   for (const row of w.tables.granted.all("ORDER BY zone")) {
     if (row.person === "user" && !ownView) continue;
     index.get(row.person)?.grants.push(grant(row));
   }
-  for (const { person, n } of w.store.all("SELECT person,count(*) AS n FROM device WHERE state!='cut' AND (until IS NULL OR until>?) GROUP BY person", w.now())) {
-    if (person === "user" && !ownView) continue;
-    if (index.has(person)) index.get(person).deviceCount = n;
+  const counts = new Map(w.store.all("SELECT person,count(*) AS n FROM device WHERE state!='cut' AND (until IS NULL OR until>?) GROUP BY person", w.now()).map(row => [row.person, row.n]));
+  for (const row of rows) {
+    if (row.id === "user" && !ownView) row.deviceCount = 0;
+    else if (seesDevices(w, row.id)) row.deviceCount = counts.get(row.id) ?? 0;
   }
   return { rows };
 }
@@ -62,8 +65,11 @@ function show(w, { id }) {
   }
   const item = id === "guest" && guests(w) ? guest : w.tables.person.get(id);
   if (!item) throw fail(404, "there is no person " + id);
-  return { ...summary(item), grants: w.tables.granted.all("WHERE person=? ORDER BY zone", id).map(grant),
-    devices: w.tables.device.all("WHERE person=?", id).map(({ id, state, kind, until, seen, system }) => ({ id, state, kind, until, seen, system })) };
+  const grants = w.tables.granted.all("WHERE person=? ORDER BY zone", id).map(grant);
+  const devices = seesDevices(w, id)
+    ? w.tables.device.all("WHERE person=?", id).map(({ id, state, kind, until, seen, system }) => ({ id, state, kind, until, seen, system }))
+    : null;
+  return { ...summary(item), grants, devices };
 }
 
 function invites(w, { zone }) {
@@ -78,7 +84,7 @@ function invites(w, { zone }) {
 }
 
 export const member = {
-  name: "member", skill: "swarm-team", audience, join(hub) { joinActivity(hub); joinEntrances(hub); }, used, joinDevice, withdrawPending, reloadPublic, syncPublicPins, private: privatePlace, people, personOf, useSecret, checkUse,
+  name: "member", skill: "swarm-team", audience, join(hub) { joinActivity(hub); joinEntrances(hub); joinWrites(hub); }, used, joinDevice, withdrawPending, reloadPublic, syncPublicPins, private: privatePlace, people, personOf, useSecret, checkUse,
   getSecret: (hub, input) => getSecret(hub, input, getKey),
   events: {
     ...Object.fromEntries(["invited", "joined", "waits", "changed", "cut", "handed", "erased"].map(kind => ["member." + kind, { keep: "ever" }])),
@@ -198,7 +204,7 @@ export const member = {
     secret: { key: "name", json: ["uses"] },
     person: { writer: "group", hides: { salt: "never" },
       sees: "id IN (SELECT name FROM me) OR id IN (SELECT person FROM common_people) OR (SELECT admin_all FROM meta)" },
-    granted: { writer: "group", key: "person", sees: `(${mine} AND (zone = '*' OR zone IN (SELECT zone FROM reach)))
+    granted: { writer: "group", key: "person", sees: `((${mine} OR person IN (SELECT person FROM common_people)) AND (zone = '*' OR zone IN (SELECT zone FROM reach)))
       OR ${administer} OR (zone = '*' AND (SELECT admin_all FROM meta))` },
     device: { writer: "group", sees: `${mine} OR (SELECT admin_all FROM meta)
       OR (state='waits' AND id IN (SELECT device FROM invite))`, hides: { pin: "never", code: "never" } },

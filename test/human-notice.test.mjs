@@ -1696,3 +1696,21 @@ test("26 F2 a released held notice exposes drop for correction, withdraws from b
   assert.match(wB.say, /readers: none/);
   assert.deepEqual(hub.read("notice", { id: "N" + b.notice.id }, ownerPage).may, []);
 });
+
+test("S4-10 a Chinese notice answer with empty text posts a Chinese letter", t => {
+  const hub = kernel(t);
+  hub.setTo("userLanguage", "zh");
+  const lead = person(hub, "lead-zh", { role: "lead", zone: null });
+  openZone(hub, "core", { chief: lead.name }, "user");
+  const q = hub.modules.human.raise(hub, {
+    type: "question", zone: "core", title: "选哪一个？", why: "测试用。",
+    options: ["small|小|省代码", "fast|快|更复杂"], recommend: "small", because: "简单。"
+  }, lead);
+  const done = hub.modules.human.settleNotice(hub, q.id, { answer: "small", rev: q.rev }, USER_TERM);
+  const msg = hub.tables.message.get(done.did.letter);
+  assert.ok(msg, "a letter is posted");
+  assert.match(msg.text, /^来自 user，答复 N\d+/);
+  assert.match(msg.text, /^小$/m);
+  assert.match(msg.text, /^已选：small（候选：small、fast）。它存于 A\d+。$/m);
+  assert.doesNotMatch(msg.text, /from user|answer to|Chosen:|^\| /m);
+});

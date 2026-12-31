@@ -231,7 +231,8 @@ async function launch({ cmd, args, extraEnv }, root, home, port) {
   for (const dir of [root, path.dirname(logs), logs]) ensurePrivateDir(dir);
   const env = { ...process.env, ...extraEnv, SWARM_HOME: home, SWARM_ROOT: root };
   delete env.SWARM_PORT;
-  if (port != null) env.SWARM_PORT = String(port);
+  if (port === null) env.SWARM_PORT = "0";
+  else if (port !== undefined) env.SWARM_PORT = String(port);
   for (const key of ["SWARM_SESSION", "SWARM_KEY", "SWARM_ZONE", "ORBIT_SESSION", "ORBIT_ZONE",
     "REX_BLOCK", "PI_SESSION_ID", "PI_SESSION_FILE", "NODE_OPTIONS", "BASH_ENV"]) delete env[key];
   const logPath = path.join(logs, "hub.log");
@@ -351,7 +352,7 @@ export async function startOtherBoards(boards, version, home, excludeRoot) {
     else {
       if (!entry) throw Error("no launcher for version " + version);
       const savedPort = kept(path.join(board.path, "state", "keeper.json"))?.port;
-      const port = Number.isInteger(board.port) ? board.port : Number.isInteger(savedPort) ? savedPort : undefined;
+      const port = (Number.isInteger(board.port) || board.port === null) ? board.port : (Number.isInteger(savedPort) || savedPort === null) ? savedPort : undefined;
       await launch(entry, board.path, home, port);
     }
   }

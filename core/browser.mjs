@@ -1,6 +1,9 @@
 import { createHmac, hash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { problemOf } from "./answer.mjs";
 import { language } from "./guard-words.mjs";
-import { access, deviceWrite, fail, onRevoke } from "./rights.mjs";
+import { stateDirOf } from "./move.mjs";
+import { isAccessReviewPending } from "./restore.mjs";
+import { access, deviceWrite, fail, isLocalOwner, onRevoke } from "./rights.mjs";
 
 export const pageProof = Symbol("signed-in page");
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]), PROXIED = ["cf-ray", "cf-connecting-ip", "x-forwarded-for", "forwarded"];
@@ -134,7 +137,15 @@ function localPage(hub, value) {
 }
 const cookiesOf = (req, external) => (req.headers.cookie ?? "").split(/;\s*/).filter(part => part.startsWith(cookieName(req, external) + "="));
 
+const reviewPending = () => problemOf(
+  "away",
+  "access review pending after restore; complete swarm server access-review --approve",
+  {},
+  { case: "review-pending", wait: 5000 }
+);
+
 async function redeem(hub, req, external) {
+  if (external && isAccessReviewPending(stateDirOf(hub))) throw reviewPending();
   attempt(hub, req, external);
   if (req.headers["content-type"]?.split(";")[0] !== "application/json") throw notHere();
   let text = "";
@@ -218,6 +229,7 @@ async function bearer(hub, header) {
 
 export async function admit(hub, req, { external = false, host, pages = !external, guests = false, renew } = {}) {
   checkHost(req, external, host);
+  if (external && isAccessReviewPending(stateDirOf(hub))) throw reviewPending();
   if (req.headers.authorization) {
     if (!pages) throw notHere();
     return bearer(hub, req.headers.authorization);
@@ -330,11 +342,16 @@ export function webDoor(hub, handler, options = {}) {
         clear();
         return reply(200, '{"ok":true}', "application/json");
       }
+      if (isAccessReviewPending(stateDirOf(hub)) && !(!external && isLocalOwner(caller))) throw reviewPending();
       if (page && (req.method === "GET" || req.method === "HEAD") && (path === "/" || path.startsWith("/w/"))) return await page(req, res, caller);
       return await handler(req, res, caller);
     } catch (error) {
       if (res.headersSent) return res.destroy();
       if (!error.status) hub.log("browser admission", error);
+      if (error.case === "review-pending") {
+        if (error.wait != null) res.setHeader("Retry-After", Math.ceil(error.wait / 1000));
+        return reply(503, JSON.stringify({ error: "away", status: 503, case: "review-pending", wait: error.wait ?? 5000, say: error.say ?? error.message }), "application/json");
+      }
       const status = external ? 404 : error.status ?? 500;
       if (error.entry) return reply(status, JSON.stringify({ error: "auth", case: error.entry, status, say: error.say ?? error.message }), "application/json");
       return reply(status, status === 401 ? hint() : nothing);

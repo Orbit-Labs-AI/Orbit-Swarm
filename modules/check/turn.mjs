@@ -245,12 +245,27 @@ export function list(window, args, table) {
   return { rows: window.tables[table].all(where + " ORDER BY id DESC LIMIT ?", ...params, Math.max(1, Math.min(args.limit ?? 50, 200))).map(displayed) };
 }
 
-export function show(window, { what }) {
+export function show(window, { what }, view) {
   const task = taskFor(window, what);
   const p = task ? window.tables.proof.first("WHERE about=? ORDER BY id DESC", "task/T" + task.number) :
     window.tables.proof.get(Number(String(what).replace(/^P/, "")));
   if (!p) fail("missing", "No such proof");
-  const verdicts = window.tables.verdict.all("WHERE proof=? ORDER BY id", p.id);
+  let verdicts = window.tables.verdict.all("WHERE proof=? ORDER BY id", p.id);
+  const viewer = view?.name ?? view?.caller?.name ?? window.access?.caller?.name ?? null;
+  if (p.ended == null && viewer) {
+    const pending = new Set();
+    for (const a of p.asked ?? []) {
+      if (a.void || a.agent !== viewer) continue;
+      for (const n of a.names ?? []) if (!(a.done ?? []).includes(n)) pending.add(n);
+    }
+    const isVerifier = view?.role === "verify" || window.tables.session?.get?.(viewer)?.role === "verify";
+    if (isVerifier) {
+      for (const c of leaves(p.sheet)) {
+        if (!verdicts.some(v => !v.void && !v.own && v.name === c.name && v.by === viewer)) pending.add(c.name);
+      }
+    }
+    if (pending.size) verdicts = verdicts.filter(v => !(v.own === 1 && v.by !== viewer && pending.has(v.name)));
+  }
   return { ...displayed(p), verdicts, old: old(window, p), rubrics: rubrics(window, p) };
 }
 

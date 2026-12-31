@@ -358,13 +358,18 @@ function details(hub, { id, period, rounds }, view) {
       ?? undefined)
     : undefined;
   const points = t.kind === "request" && hub.tables.point ? pointsOf(hub, t.id) : undefined;
+  const pulls = !t.held && hub.tables.pull
+    ? hub.store.all("SELECT id, repo, zone, number, state, branch, base, title, url, checks, approved, refused, at, held FROM pull WHERE task = ? ORDER BY at DESC LIMIT 10", t.id)
+        .filter(p => !p.held || view.owner)
+        .map(p => ({ ...p, title: p.held && !view.owner ? null : p.title, checks: typeof p.checks === "string" ? JSON.parse(p.checks) : p.checks }))
+    : [];
   return {
     ...row, ...story, repair, ...t.spec?.limits, ...git, ...(checkout && { checkout }), goal: t.spec?.goal, note: t.spec?.note, makes: t.spec?.makes, areas: t.spec?.areas,
     covers: t.spec?.covers, kit: t.spec?.kit, pass: t.spec?.sheet?.pass, private: t.spec?.private,
     trace, waits: t.waits, lacks: t.lacks, epoch: t.epoch, given: t.given,
     said: t.spec?.said, commit: t.spec?.commit, bundle: t.bundle, saved: t.saved ?? undefined, learned: t.spec?.learned, used: t.spec?.used, wrong: t.spec?.wrong,
     era: t.era, conditions: t.spec?.sheet?.conditions, ...(rounds === "all" && view.owner && { rounds: roundsOf(hub, t) }), why: t.why ?? undefined, spec, edges, after, outgoing, children: visibleChildren, history,
-    ...(points?.length && { points }),
+    ...(points?.length && { points }), ...(pulls.length && { pulls }),
     branch: t.branch ?? undefined, model: t.model ?? undefined, class: t.class ?? undefined
   };
 }

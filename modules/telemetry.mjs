@@ -634,7 +634,7 @@ function armSend(hub, delay = 0) {
       allowHttpLocalhost: Boolean(hub.live.allowHttpLocalhost),
       leadConsent: hub.ledger ? checkLead : undefined
     });
-    armSend(hub, answer.reason === "lead-unreachable" ? RETRY_WINDOW_MS : 0);
+    armSend(hub, answer.reason === "lead-unreachable" ? RETRY_WINDOW_MS : (answer.retryAfterMs ?? 0));
   });
 }
 
@@ -656,14 +656,20 @@ export function freezePendingReport(hub, {
   if (store.value("SELECT 1 FROM telemetry_sent WHERE day=?", day)) return null;
   const rows = store.all("SELECT name,n FROM tally WHERE day=? AND n>0 ORDER BY name", day);
   if (!rows.length) return null;
-  const count = {}, own = [], crash = [];
+  const countPairs = [], own = [], crash = [];
   // Tally keys already contain only the allowed shape, so bucket once after aggregation.
   for (const { name, n } of rows) {
     const shape = parseOwnKey(name), fault = parseCrashKey(name);
     if (shape) own.push({ ...shape, used: lowerStep(n) });
     else if (fault) crash.push({ ...fault, n: lowerStep(n) });
-    else if (manifest.activeCounters.has(name)) count[name] = lowerStep(n);
+    else if (manifest.activeCounters.has(name)) countPairs.push([name, lowerStep(n)]);
   }
+  countPairs.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const count = Object.fromEntries(countPairs.slice(0, 512).sort((a, b) => a[0].localeCompare(b[0])));
+  own.sort((a, b) => b.used - a.used || a.board.localeCompare(b.board) || a.base.localeCompare(b.base) || a.fields.localeCompare(b.fields) || a.rules.localeCompare(b.rules));
+  if (own.length > 128) own.length = 128;
+  crash.sort((a, b) => b.n - a.n || a.site - b.site || a.code.localeCompare(b.code));
+  if (crash.length > 128) crash.length = 128;
   crash.sort((a, b) => a.site - b.site || a.code.localeCompare(b.code));
   const people = store.value("SELECT count(*) FROM person WHERE state='open'");
   const sessions = store.get(`SELECT count(*) agents, count(DISTINCT machine) machines FROM session
@@ -678,8 +684,18 @@ export function freezePendingReport(hub, {
     people: lowerStep(Math.max(1, people)), machines: lowerStep(Math.max(1, sessions.machines)),
     agents: lowerStep(sessions.agents), count, own, crash
   };
+  const countKeysByAsc = Object.entries(count).sort((a, b) => a[1] - b[1] || b[0].localeCompare(a[0])).map(([k]) => k);
+  while (Buffer.byteLength(JSON.stringify(payload), "utf8") > MAX_TELEMETRY_BYTES) {
+    if (own.length) own.pop();
+    else if (crash.length) crash.pop();
+    else if (countKeysByAsc.length) delete count[countKeysByAsc.shift()];
+    else break;
+  }
   const check = validateTelemetryPayload(payload, { manifest, now, checkWindow: false });
-  if (!check.ok) throw Object.assign(Error(check.error), { code: "state" });
+  if (!check.ok) {
+    hub.log?.(`telemetry freeze skipped for day ${formatUtcDay(day)}: ${check.error}`);
+    return null;
+  }
   const minute = Math.max(0, Math.min(1439, randomMinute ?? randomInt(1440)));
   const send = Math.max((day + 1) * DAY_MS + minute * 60_000, consentState.at + FIRST_SEND_DELAY_MS);
   hub.tx(() => store.run(`INSERT INTO telemetry_pending(day,generation,source,body,frozen_at,send_at)
@@ -735,7 +751,17 @@ async function post(endpoint, bytes, { allowHttpLocalhost }) {
     headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(10_000)
   });
   await response.body?.cancel();
-  return response;
+  const rawRetry = response.headers?.get?.("retry-after");
+  let retryAfterMs = 0;
+  if (rawRetry) {
+    const secs = Number(rawRetry);
+    if (Number.isFinite(secs) && secs >= 0) retryAfterMs = Math.min(RETRY_WINDOW_MS, Math.round(secs * 1000));
+    else {
+      const ms = Date.parse(rawRetry);
+      if (Number.isFinite(ms)) retryAfterMs = Math.max(0, Math.min(RETRY_WINDOW_MS, ms - Date.now()));
+    }
+  }
+  return { status: response.status, retryAfterMs };
 }
 
 export async function deliverPendingReport(hub, {
@@ -793,22 +819,28 @@ export async function deliverPendingReport(hub, {
     now, now, day, generation, row.attempts));
   if (!claimed.changes) return skip("superseded");
   const attempt = row.attempts + 1;
-  let status;
+  let status, retryAfterMs = 0;
   try {
-    status = (await transport(endpoint, bytes, { day, source, attempt, allowHttpLocalhost })).status;
+    const reply = await transport(endpoint, bytes, { day, source, attempt, allowHttpLocalhost });
+    status = reply.status;
+    retryAfterMs = Number.isFinite(reply.retryAfterMs) && reply.retryAfterMs > 0 ? Math.min(RETRY_WINDOW_MS, reply.retryAfterMs) : 0;
   } catch (error) {
     if (error.code === "right") throw error;
     status = 0;
   }
   const sent = status === 204;
-  const reason = status >= 300 && status < 500 ? "rejected" : attempt >= MAX_SEND_ATTEMPTS ? "exhausted" : "retry";
+  const retryableClient = status === 429 || status === 408;
+  const reason = status >= 300 && status < 500 && !retryableClient ? "rejected" : attempt >= MAX_SEND_ATTEMPTS ? "exhausted" : "retry";
   const label = formatUtcDay(day);
   if (sent || reason !== "retry") hub.tx(() => {
     if (!discard().changes) return;
     store.run("INSERT INTO telemetry_sent(day,at,status,bytes) VALUES(?,?,?,?)", day, now, status, bytes.length);
     if (sent) hub.emit("telemetry.sent", { ref: "telemetry", by: "hub", at: now, level: 0, data: { day: label } });
   });
-  return sent ? { sent, status, day: label, bytes: bytes.length, attempt } : { sent, status, reason, attempt };
+  else if (retryAfterMs > 0) hub.tx(() => {
+    store.run("UPDATE telemetry_pending SET send_at=max(send_at,?) WHERE day=? AND generation=?", now + retryAfterMs, day, generation);
+  });
+  return sent ? { sent, status, day: label, bytes: bytes.length, attempt } : { sent, status, reason, attempt, ...(retryAfterMs > 0 && { retryAfterMs }) };
 }
 
 export const telemetryModule = {

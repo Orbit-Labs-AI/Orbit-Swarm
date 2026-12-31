@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createServer } from "node:net";
 import { rmSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -74,11 +75,23 @@ function registerPlaygroundCleanup(fn) {
 }
 
 // A normal shutdown deliberately detaches the host processes so that a restart can find them.
+async function freePort() {
+  return new Promise((resolve, reject) => {
+    const s = createServer();
+    s.once("error", reject);
+    s.listen(0, "127.0.0.1", () => {
+      const { port } = s.address();
+      s.close(err => err ? reject(err) : resolve(port));
+    });
+  });
+}
+
 export async function playground({ port = 0, keep = false, crew = false, search = process.env.PATH, tmpDir } = {}) {
+  const chosenPort = port === null ? "0" : String(port === 0 ? await freePort() : port);
   const dir = await realpath(await mkdtemp(await tempPrefix(tmpDir)));
   const repo = join(dir, "project"), root = join(dir, "data"), agents = join(root, "agents");
   const env = { HOME: dir, PATH: search, SWARM_HOME: join(dir, "home"), SWARM_ROOT: root,
-    SWARM_PORT: String(port), SWARM_DEMO: "1", DO_NOT_TRACK: "1", GIT_CONFIG_NOSYSTEM: "1", MCP_POOL_HOME: join(dir, "pool") };
+    SWARM_PORT: chosenPort, SWARM_DEMO: "1", DO_NOT_TRACK: "1", GIT_CONFIG_NOSYSTEM: "1", MCP_POOL_HOME: join(dir, "pool") };
   for (const key of ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"]) if (process.env[key]) env[key] = process.env[key];
   const testOwner = playgroundTestOwner();
   if (testOwner) env.SWARM_TEST_OWNER = testOwner;

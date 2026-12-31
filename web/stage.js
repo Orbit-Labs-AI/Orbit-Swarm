@@ -449,7 +449,7 @@ function seatOf() {
 const spotOf = (id) => id && view.spots.find((one) => one?.id === id);
 const sizeOf = () => [view.plan.width, view.plan.height];
 /** The zone in which ID lies, as far as it is on this page. */
-const parentOf = (id) => { let parent = view.film.parent(id); while (parent && !state.zones.has(parent)) parent = view.film.parent(parent); return parent; };
+const parentOf = (id) => { if (!view.film) return undefined; let parent = view.film.parent(id); while (parent && !state.zones.has(parent)) parent = view.film.parent(parent); return parent; };
 /** The zones that lie directly in ID, or those at the top. */
 const partsOf = (id) => view.spots.filter((one) => one?.id && !one.isModule && one.parent === id);
 /** The camera from which one zone fills the seat, with all zones in it and their names; lower where they would come under the words in the upper left corner. */
@@ -922,6 +922,16 @@ const outOf = (id) => { const parent = parentOf(id); return parent === wholeZone
 /** One step back: from the star to where one came from, from the zone to the one in which it lies, or to the whole. */
 export function back() {
   release();
+  const opened = route().params.open;
+  if (opened) {
+    refine({ open: undefined });
+    queueMicrotask(() => {
+      const escaped = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(opened) : opened;
+      const target = stage?.querySelector(`.star-name[href*="${escaped}"], .star-name[data-ref="${escaped}"]`) ?? stage?.querySelector("canvas.sky");
+      target?.focus?.({ preventScroll: true });
+    });
+    return;
+  }
   if (nearStar()) return step({ near: undefined });
   if (view.link) return step({ chain: undefined });
   if (nearZone() !== wholeZone()) step({ zoom: outOf(nearZone()) });
@@ -929,7 +939,7 @@ export function back() {
 function clicked(event) {
   const found = pointed(event);
   if (found && (!found.startsWith("zone/") || (!view.chosen && found.slice(5) !== view.zone))) return go(found);
-  if (view.star || view.chosen || view.link || view.zone || view.own) back();
+  if (route().params.open || view.star || view.chosen || view.link || view.zone || view.own) back();
 }
 /** The arrow keys go to the next star that lies there, Enter goes near and then opens, plus and minus come nearer and go back. */
 function keyed(event) {

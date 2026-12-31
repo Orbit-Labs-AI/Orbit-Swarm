@@ -180,6 +180,9 @@ export class Link {
             say: error.say ?? error.message,
             ...(code && { error: code }),
             ...(error.code && { code: error.code }),
+            ...(error.case && { case: error.case }),
+            ...(error.mode && { mode: error.mode }),
+            ...(error.wait != null && { wait: error.wait }),
             ...(error.next && { next: error.next }),
             ...(error.moved && { moved: error.moved })
           } : error.message;

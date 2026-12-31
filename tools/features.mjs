@@ -316,7 +316,10 @@ export function summarizeCoverage(db, { root = CODE, modules = [], table } = {})
     errors: Object.keys(table.errors).length,
     harnesses: {
       builtIn: (db.harnesses ?? []).filter(h => h.kind === "built-in").length,
-      acp: (db.harnesses ?? []).filter(h => h.kind === "acp").length
+      native: (db.harnesses ?? []).filter(h => h.kind === "built-in" && h.id !== "play").length,
+      play: (db.harnesses ?? []).filter(h => h.kind === "built-in" && h.id === "play").length,
+      acp: (db.harnesses ?? []).filter(h => h.kind === "acp").length,
+      coding: (db.harnesses ?? []).filter(h => h.kind === "acp" || (h.kind === "built-in" && h.id !== "play")).length
     }
   };
 }
@@ -349,7 +352,7 @@ function renderOne(db, lang, { root = CODE, modules = [], table } = {}) {
       "| 命令函数 | " + stats.commands.covered + " / " + stats.commands.total + "（" + stats.verbs + " 写 / " + stats.reads + " 读） | [commands.md（英文）](../commands.md) |",
       "| HTTP 路由 | " + stats.httpRoutes + "（" + stats.httpSections + " 个端点节） | [http.md（英文）](../http.md) |",
       "| 错误码 | " + stats.errors + " | [errors.md（英文）](../errors.md) |",
-      "| Agent Harness | " + stats.harnesses.builtIn + " 内置 + " + stats.harnesses.acp + " ACP | " + code("harness/index.mjs") + " / " + code("harness/acp.json") + " |"
+      "| Agent Harness | " + stats.harnesses.coding + " 编程（" + stats.harnesses.native + " 原生 + " + stats.harnesses.acp + " ACP）+ " + stats.harnesses.play + " 内置 play | " + code("harness/index.mjs") + " / " + code("harness/acp.json") + " |"
     ]
     : [
       "| Metric | Count | Verified Against |",
@@ -360,7 +363,7 @@ function renderOne(db, lang, { root = CODE, modules = [], table } = {}) {
       "| Command functions | " + stats.commands.covered + " / " + stats.commands.total + " (" + stats.verbs + " verbs / " + stats.reads + " reads) | [commands.md](../commands.md) |",
       "| HTTP routes | " + stats.httpRoutes + " (" + stats.httpSections + " endpoint sections) | [http.md](../http.md) |",
       "| Error codes | " + stats.errors + " | [errors.md](../errors.md) |",
-      "| Agent harnesses | " + stats.harnesses.builtIn + " built-in + " + stats.harnesses.acp + " ACP | " + code("harness/index.mjs") + " / " + code("harness/acp.json") + " |"
+      "| Agent harnesses | " + stats.harnesses.coding + " coding (" + stats.harnesses.native + " native + " + stats.harnesses.acp + " ACP) + " + stats.harnesses.play + " built-in play | " + code("harness/index.mjs") + " / " + code("harness/acp.json") + " |"
     ]).join(NL));
 
   lines.push(zh ? "## 分层目录" : "## Layers");

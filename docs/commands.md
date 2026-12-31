@@ -137,6 +137,7 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
     end the session and give open work back
     Right: lead
       --why  Why this change is needed
+      --dry  Preview without committing
 
     swarm agent close ben --why complete
     swarm guide swarm-team
@@ -3206,13 +3207,15 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
 
 ## `server drill`
 
-    swarm server drill --on:flag
+    swarm server drill --on:flag --now:flag
     Run monthly fault drills on a disposable example or turn them off
     Right: own
     Requires personal confirmation.
       --on  Where to run
+      --now  Act immediately
 
     swarm server drill --on
+    swarm server drill --on --now
     swarm guide swarm-trouble
 
 ## `server export`
@@ -3259,16 +3262,18 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
 
 ## `server key`
 
-    swarm server key --next? --cutover? --now?
+    swarm server key --next? --cutover? --now? --disconnect?
     rotates server TLS identity with confirmed dual-pin overlap
     Right: own
     Requires personal confirmation.
       --next  Stage the next TLS key before cutover
       --cutover  Begin using the new key
       --now  Act immediately
+      --disconnect  Cut unacknowledged devices and require re-invite during cutover
 
     swarm server key --next
     swarm server key --cutover
+    swarm server key --cutover --disconnect
     swarm guide swarm-trouble
 
 ## `server leave`
@@ -3643,9 +3648,10 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
 
 ## `task drop`
 
-    swarm task drop <id:task> <why:text...>
+    swarm task drop <id:task> <why:text...> --defer?
     it will not be done
     Right: work
+      --defer  Pause first and drop after the undo window
       --dry  Preview without committing
 
     swarm task drop T14 "nobody needs it"
@@ -3676,6 +3682,7 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
     swarm task give <id:task> <to:agent>
     pass a task and its pack to another session
     Right: lead
+      --dry  Preview without committing
 
     swarm task give T12 @ben
     swarm guide swarm-resource
@@ -4100,12 +4107,13 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
     Right: own
       --detach  Unregister the specified board
       --confirm-path  The exact board path to detach
-      --keep-data  Leave stored data in place
-      --remove-data  Remove stored data
-      --force  Proceed despite the stated risk
+      --keep-data  Keep board data (default)
+      --remove-data  Also delete board data, worktrees and keychain entries
+      --force  Deprecated; does not bypass the unsaved git work audit
       --yes  Confirm that you read the warning
 
-    swarm uninstall --keep-data
+    swarm uninstall
+    swarm uninstall --remove-data
     swarm uninstall --detach /path/to/board
     swarm guide swarm-start
 

@@ -7,7 +7,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/plates/operations-zh-dark.webp">
-    <img src="../assets/plates/operations-zh-light.webp" alt="两个窗口。上方：Codex、Claude Code 与 Pi 及其 Agent 数量，各自通过从启动到记忆的七步检测。下方：一项故障，ferry 测试约二十次失败一次，已持续 34 分钟，已指派修复，旁边列出受影响的任务和 Agent。" width="100%">
+    <img src="../assets/plates/operations-zh-light.webp" alt="两个窗口。上方：全部十个编程 Harness（Codex、Claude Code、Pi、Antigravity、OpenCode、DeepSeek Harness、goose、Qwen Code、Kimi 与 GitHub Copilot CLI）及其 Agent 数量，各自通过从启动到记忆的七步检测。下方：一项故障，ferry 测试约二十次失败一次，已持续 34 分钟，已指派修复，旁边列出受影响的任务和 Agent。" width="100%">
   </picture><br>
   <em>Harness 自检与运行期故障跟踪集中在一个运维视图中。</em>
 </p>

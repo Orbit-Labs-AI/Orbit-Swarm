@@ -1,4 +1,4 @@
-import { act, may, mayAct, pending, verbs } from "./act.js";
+import { act, may, mayAct, pending, tryOut, verbs } from "./act.js";
 import { tell } from "./bar.js";
 import { deed, deeds } from "./deed.js";
 import { h } from "./dom.js";
@@ -68,11 +68,21 @@ export function keptAs({ state: how, reply = {} }) {
 }
 
 /** Does what a button says. What can't be taken back is asked first, with what follows from it, and what needs a reason gets it here. ARGS may be a function that makes them from what was filled in. */
-export async function press(verb, args, { facts, instead, needs, title, yes = DEEDS[verb]?.yes ?? DEEDS[verb]?.name, follows = DEEDS[verb]?.sure, ...about } = {}) {
-  const fields = needs ?? DEEDS[verb]?.needs ?? [];
-  const given = !follows && !fields.length ? {} : await sure({ title: title ?? wishOf({ verb, name: about.name }), text: follows && t(follows), facts, instead, needs: fields, yes: t(yes) });
+export async function press(verb, args, { facts, preview, instead, needs, title, yes = DEEDS[verb]?.yes ?? DEEDS[verb]?.name, follows = DEEDS[verb]?.sure, ...about } = {}) {
+  const fields = needs ?? DEEDS[verb]?.needs ?? [], { verb: own = verb } = DEEDS[verb] ?? {};
+  const asking = !follows && !fields.length ? undefined : sure({ title: title ?? wishOf({ verb, name: about.name }), text: follows && t(follows), facts: facts ? [...facts] : [], instead, needs: fields, yes: t(yes) });
+  if (asking && preview && question) {
+    const mine = question, sample = preview === true ? (typeof args === "function" ? undefined : args) : preview;
+    if (sample !== undefined) void tryOut(own, sample).then((reply) => {
+      if (question !== mine || reply?.status !== 200) return;
+      const extra = Array.isArray(reply.facts) ? reply.facts : reply.summary ? [reply.summary] : [];
+      const seen = new Set(mine.facts ?? []), added = extra.filter((line) => line && !seen.has(line));
+      if (added.length) { mine.facts = [...(mine.facts ?? []), ...added]; changed(); }
+    }).catch(() => {});
+  }
+  const given = asking ? await asking : {};
   if (!given) return undefined;
-  const { verb: own = verb } = DEEDS[verb] ?? {}, one = await act(own, typeof args === "function" ? await args(given) : { ...args, ...given }, { ...about, ...(own !== verb && { as: verb }) });
+  const one = await act(own, typeof args === "function" ? await args(given) : { ...args, ...given }, { ...about, ...(own !== verb && { as: verb }) });
   const kept = keptAs(one);
   if (kept) tell(t("{what}: {how}", { what: wishOf(one), how: kept[0] }), kept[1]);
   else if (DEEDS[verb]?.tells && ["done", "sent"].includes(one.state)) tell(doneWith(one));

@@ -58,7 +58,8 @@ const VIEWS = {
 const isNarrow = () => room() <= 815, chosenOf = (n, answer) => listing([saidAs(n, answer?.choice), answer?.text]);
 const isMyWord = (answer) => answer?.by === state.who?.person;
 /** An answer that has taken effect is put right by whoever gave it, or by somebody who may change anything there, as long as the hub still leaves something to choose. */
-const mayCorrect = (n) => may("settle", n.zone) && (n.options?.length > 0 || n.may?.length !== 0) && (isMyWord(n.answers?.at(-1)) || administers(n.zone));
+const mayCorrect = (n) => may("settle", n.zone) && (n.options?.length > 0 || n.may?.length !== 0) &&
+  (administers(n.zone) || (n.answers ?? []).some((a) => isMyWord(a) && a.rev === n.rev && a.how !== "silence"));
 
 /** What came of it: who decided when, his words, and what that has set going. */
 function outcome(n) {

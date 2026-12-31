@@ -8,6 +8,23 @@ on:
         description: "Release tag to build into a draft (e.g. v0.1.0)"
         required: true
         type: string
+      pi_version:
+        description: "Built-in Pi semver to pack for all four targets"
+        required: false
+        default: "1.12.0"
+        type: string
+      pi_tarball_url:
+        description: "Pinned HTTPS URL of the built-in Pi source tarball"
+        required: false
+        type: string
+      pi_commit:
+        description: "Pinned 40-char git commit SHA for built-in Pi"
+        required: false
+        type: string
+      pi_sha256:
+        description: "Pinned 64-char SHA-256 of the built-in Pi source tarball"
+        required: false
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -16,7 +33,7 @@ concurrency:
 
 jobs:
   build:
-    name: Reproducible unsigned build (${{ matrix.target }})
+    name: Reproducible unsigned official core build (${{ matrix.target }})
     strategy:
       fail-fast: false
       matrix:
@@ -34,7 +51,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-      - name: Build twice and verify byte-for-byte reproducibility (unsigned)
+      - name: Build official core twice and verify byte-for-byte reproducibility (unsigned)
         env:
           TARGET: ${{ matrix.target }}
           REF_NAME: ${{ github.event.inputs.tag || github.ref_name }}
@@ -42,9 +59,17 @@ jobs:
           set -euo pipefail
           VERSION="${REF_NAME#v}"
           BUILT="$(git show -s --format=%cI HEAD)"
-          node tools/pack.mjs --version "$VERSION" --target "$TARGET" --built "$BUILT" --out dist-a
-          node tools/pack.mjs --version "$VERSION" --target "$TARGET" --built "$BUILT" --out dist-b
+          node tools/pack.mjs --official --version "$VERSION" --target "$TARGET" --built "$BUILT" --out dist-a
+          node tools/pack.mjs --official --version "$VERSION" --target "$TARGET" --built "$BUILT" --out dist-b
           BASE="orbit-swarm-${VERSION}-${TARGET}"
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const pkg = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            if (pkg.makers !== "https://swarm-team.fhxgs.cc") {
+              console.error("Official release app/package.json must set makers to https://swarm-team.fhxgs.cc, got:", pkg.makers);
+              process.exit(1);
+            }
+          ' "dist-a/${BASE}/app/package.json"
           for ext in tar.gz tar.xz; do
             cmp "dist-a/${BASE}.${ext}" "dist-b/${BASE}.${ext}"
           done
@@ -62,9 +87,76 @@ jobs:
           path: stage/*
           retention-days: 14
 
+  build-pi:
+    name: Reproducible unsigned pinned built-in Pi (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, target: linux-x64 }
+          - { os: ubuntu-24.04-arm, target: linux-arm64 }
+          - { os: macos-15, target: darwin-arm64 }
+          - { os: macos-15-intel, target: darwin-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - name: Fetch pinned Pi source, verify SHA-256/commit, and pack twice reproducibly (unsigned)
+        env:
+          TARGET: ${{ matrix.target }}
+          PI_VERSION: ${{ github.event.inputs.pi_version || '1.12.0' }}
+          PI_TARBALL_URL: ${{ github.event.inputs.pi_tarball_url || vars.PI_TARBALL_URL || '' }}
+          PI_COMMIT: ${{ github.event.inputs.pi_commit || vars.PI_COMMIT || '' }}
+          PI_SHA256: ${{ github.event.inputs.pi_sha256 || vars.PI_SHA256 || '' }}
+        run: |
+          set -euo pipefail
+          BUILT="$(git show -s --format=%cI HEAD)"
+          if [ -z "$PI_SHA256" ] || [ -z "$PI_TARBALL_URL" ]; then
+            echo "Built-in Pi release build requires pinned PI_TARBALL_URL and 64-hex PI_SHA256" >&2
+            exit 1
+          fi
+          case "$PI_TARBALL_URL" in
+            https://*) ;;
+            *) echo "PI_TARBALL_URL must use HTTPS" >&2; exit 1 ;;
+          esac
+          curl -fsSL --proto '=https' --proto-redir '=https' "$PI_TARBALL_URL" -o pi-src.tgz
+          mkdir -p pi-src
+          tar -xzf pi-src.tgz -C pi-src --strip-components=1
+          if [ -f pi-src/package-lock.json ] && [ ! -d pi-src/node_modules ]; then
+            (cd pi-src && npm ci --ignore-scripts --omit=dev)
+          fi
+          PI_PIN_ARGS=(--pi-dir pi-src --version "$PI_VERSION" --target "$TARGET" --built "$BUILT" --pi-archive pi-src.tgz --pi-sha256 "$PI_SHA256" --pi-tarball-url "$PI_TARBALL_URL")
+          if [ -n "$PI_COMMIT" ]; then
+            PI_PIN_ARGS+=(--pi-commit "$PI_COMMIT" --pi-actual-commit "$PI_COMMIT")
+          fi
+          node tools/pack.mjs --pi "${PI_PIN_ARGS[@]}" --out pi-dist-a
+          node tools/pack.mjs --pi "${PI_PIN_ARGS[@]}" --out pi-dist-b
+          BASE="orbit-swarm-pi-${PI_VERSION}-${TARGET}"
+          for ext in tar.gz tar.xz; do
+            cmp "pi-dist-a/${BASE}.${ext}" "pi-dist-b/${BASE}.${ext}"
+          done
+          cmp "pi-dist-a/${BASE}/MANIFEST" "pi-dist-b/${BASE}/MANIFEST"
+          if find pi-dist-a -name '*.sig' | grep -q .; then
+            echo "CI must never sign Pi release files" >&2
+            exit 1
+          fi
+          mkdir -p stage-pi
+          cp "pi-dist-a/${BASE}.tar.gz" "pi-dist-a/${BASE}.tar.xz" stage-pi/
+          cp "pi-dist-a/${BASE}/MANIFEST" "stage-pi/${BASE}.MANIFEST"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-pi-${{ matrix.target }}
+          path: stage-pi/*
+          retention-days: 14
+
   draft:
-    name: Upload unsigned archives to draft GitHub Release
-    needs: [build]
+    name: Upload unsigned core + Pi archives to draft GitHub Release
+    needs: [build, build-pi]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -78,9 +170,10 @@ jobs:
           pattern: release-*
           merge-multiple: true
           path: dist
-      - name: Verify all four unsigned targets and prepare checksums
+      - name: Verify all four unsigned core and four Pi targets and prepare checksums
         env:
           REF_NAME: ${{ github.event.inputs.tag || github.ref_name }}
+          PI_VERSION: ${{ github.event.inputs.pi_version || '1.12.0' }}
         run: |
           set -euo pipefail
           VERSION="${REF_NAME#v}"
@@ -91,9 +184,10 @@ jobs:
           for target in linux-x64 linux-arm64 darwin-arm64 darwin-x64; do
             for ext in tar.gz tar.xz MANIFEST; do
               test -f "dist/orbit-swarm-${VERSION}-${target}.${ext}"
+              test -f "dist/orbit-swarm-pi-${PI_VERSION}-${target}.${ext}"
             done
           done
-          (cd dist && sha256sum orbit-swarm-*.tar.gz orbit-swarm-*.tar.xz orbit-swarm-*.MANIFEST > SHA256SUMS.unsigned)
+          (cd dist && sha256sum orbit-swarm-${VERSION}-*.tar.gz orbit-swarm-${VERSION}-*.tar.xz orbit-swarm-${VERSION}-*.MANIFEST orbit-swarm-pi-${PI_VERSION}-*.tar.gz orbit-swarm-pi-${PI_VERSION}-*.tar.xz orbit-swarm-pi-${PI_VERSION}-*.MANIFEST > SHA256SUMS.unsigned)
       - name: Create or update draft release (never auto-published)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -101,7 +195,7 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${TAG#v}"
-          NOTES="Unsigned draft built twice per target in CI. Sign locally on the maintainer's machine with `node tools/sign.mjs --version ${VERSION} --keychain --stage ./dist --out ./signed`, upload `.sig`, `SHA256SUMS`, `releases.json`, `releases.json.sig`, `install.sh`, and `install.sh.sig`, then publish this draft by hand."
+          NOTES="Unsigned draft built twice per target in CI (4 core + 4 built-in Pi targets). Sign locally on the maintainer's machine with `node tools/sign.mjs --version ${VERSION} --keychain --stage ./dist --out ./signed` (which produces and verifies all 4 core + 4 Pi targets, `install.sh`, `install.sh.sig`, `SHA256SUMS`, `releases.json`, and `releases.json.sig`), upload the signed output, then publish this draft by hand."
           if gh release view "$TAG" >/dev/null 2>&1; then
             IS_DRAFT="$(gh release view "$TAG" --json isDraft --jq .isDraft)"
             if [ "$IS_DRAFT" != "true" ]; then

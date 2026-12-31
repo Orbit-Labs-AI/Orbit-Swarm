@@ -19,6 +19,7 @@ import { evidence, holdEvidence, reuseReviews } from "./check/evidence.mjs";
 import { need } from "../core/rights.mjs";
 import { clean } from "../core/origin.mjs";
 import { changed, disagreement } from "./check/rubric.mjs";
+import { hasSecret } from "./repo/gate.mjs";
 
 export { sheet };
 const unavailable = () => fail("state", "No current invitation");
@@ -310,14 +311,35 @@ export function judge(hub, args, caller, prepared) {
     if (result === "pass" && !doubtful && prepared?.clear && p.origin === prepared.origin) hub.tables.proof.set(p.id, { origin: null });
     if (doubtful) emit(hub, p, "judge.thin", { class: a.class, name });
     const review = !doubtful && prepared?.checked?.review;
-    const details = review ? { review } : result === "fail" && args.show?.trim() ? { show: args.show } : null;
+    const reproCmd = result === "fail" && args.show?.trim() ? args.show.trim() : null;
+    const details = review ? { review } : reproCmd ? { show: reproCmd } : null;
     const id = record(hub, p, c, { how: a.how, by: a.agent, family: a.family, class: a.class, result, why: doubtful ? "thin" : null,
       text, value, saw, facts: details });
+    let reproJob = false;
+    if (reproCmd && reproCmd.length <= 500 && !/[\r\n]/.test(reproCmd) && !hasSecret(reproCmd) && hub.modules.run?.job && hub.modules.env?.environment) {
+      const envRef = c.env ?? leaves(p.sheet).find(row => row.env)?.env ?? "clean";
+      try {
+        const envSpec = hub.modules.env.environment(hub, envRef, p.zone);
+        const unpaid = !envSpec.secrets?.length && envSpec.base !== "here" && (envSpec.net === "none" || envSpec.net === "local");
+        const withinBudget = !hub.modules.resource?.agentBudget?.(hub, { role: "verify", zone: p.zone, person: p.person ?? caller?.person ?? "user" }, {});
+        if (unpaid && withinBudget && p.subject) {
+          hub.order("check.repro", {
+            key: "verdict/" + id, ref: "proof/" + p.id,
+            data: {
+              verdict: id, proof: p.id, name: c.name, command: reproCmd, env: envRef,
+              zone: p.zone, person: p.person ?? caller?.person ?? "user",
+              subject: p.subject, about: "verdict/" + id
+            }
+          });
+          reproJob = true;
+        }
+      } catch {}
+    }
     a.done.push(name);
     saveInvitations(hub, p.id, p.asked);
     decide(hub, p.id);
     if (!doubtful && hub.setting("probe")) hub.after(() => probe(hub, p, a, result));
-    return { id };
+    return { id, ...(reproJob && { repro: "verdict/" + id }) };
   });
 }
 
@@ -348,8 +370,44 @@ export function want(hub, id, lines, by) {
   });
 }
 
+const reproduction = {
+  died: "repeat", limit: "5m", tries: [], most: 2,
+  async run(hub, { data }, signal) {
+    const v = hub.tables.verdict.get(data.verdict);
+    if (!v) return {};
+    const run = await hub.modules.run.job(hub, {
+      command: data.command, env: data.env, read: "command",
+      zone: data.zone, person: data.person, subject: data.subject,
+      about: data.about, proof: data.proof, times: 1, origin: 0,
+      needs: { minutes: 2 }, key: "repro/" + data.verdict
+    }, { signal });
+    const latest = hub.tables.verdict.get(data.verdict);
+    if (latest) {
+      const output = run?.out != null ? String(run.out).slice(0, 1000) : (run?.facts?.tail ?? null);
+      hub.tables.verdict.set(data.verdict, {
+        run: run?.id ?? latest.run,
+        facts: {
+          ...(latest.facts ?? {}),
+          show: data.command,
+          repro: { run: run?.id ?? null, state: run?.state ?? "unknown", code: run?.code ?? null, ...(output != null && { output }) }
+        }
+      });
+      const p = hub.tables.proof.get(data.proof);
+      const tid = p && taskId(p.about);
+      const task = tid && taskOf(hub, tid);
+      if (task?.owner && run?.id != null && !hub.tables.session.get(task.owner)?.ended) {
+        const snippet = output ? "\n" + output.slice(0, 400) : "";
+        hub.modules.message?.tell?.(hub, task.owner,
+          `Repro R${run.id} (${run.state ?? "unknown"}) for ${data.name} on T${task.number}: ${data.command}${snippet}`,
+          { zone: data.zone, task: task.id });
+      }
+    }
+    return { run: run?.id ?? null, state: run?.state ?? "unknown" };
+  }
+};
+
 export const check = {
-  name: "check", approved, skill: "swarm-verify", needs: ["type", "context", "post"], sql, tables, handles, events, types, sheet, jobs: { ...jobs, "check.plant": planting, "check.inspect": inspection, "check.code": code }, record, reads, startProof: start, want, stopProof: stop, facts, invite, cancel, bind, judge, decide,
+  name: "check", approved, skill: "swarm-verify", needs: ["type", "context", "post"], sql, tables, handles, events, types, sheet, jobs: { ...jobs, "check.plant": planting, "check.inspect": inspection, "check.code": code, "check.repro": reproduction }, record, reads, startProof: start, want, stopProof: stop, facts, invite, cancel, bind, judge, decide,
   on: {
     "context.changed": { run: changed }, "repo.reverted": { run: revised },
     "repo.landed": { run: moved }, "repo.moved": { run: moved },

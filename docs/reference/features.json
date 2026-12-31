@@ -3666,12 +3666,12 @@
       "category": "trouble-telemetry",
       "status": "0.1.1-rc.1",
       "title": {
-        "en": "Opt-Out Anonymous Telemetry",
-        "zh": "可关闭的匿名遥测"
+        "en": "Anonymous Telemetry (On by Default, One-Command Off)",
+        "zh": "默认开启的匿名遥测（一键关闭）"
       },
       "summary": {
-        "en": "Pre-packaged builds queue rounded daily usage/failure counts with version and platform after a 24-hour delay; inspect or disable permanently anytime.",
-        "zh": "安装包在首次运行满 24 小时后按日汇总发送取整的使用与故障计数（含版本与系统），可随时预览或永久关闭。"
+        "en": "On by default after the first-start notice in official prebuilt packages; queues rounded daily usage/failure counts with version and platform after a 24-hour delay, with one-command off via swarm telemetry off.",
+        "zh": "正式发行版首次告知后默认开启；首份报告满 24 小时后按日发送取整的使用与故障计数（含版本与系统），可通过 swarm telemetry off 一键永久关闭。"
       },
       "surface": [
         "CLI"
@@ -3692,7 +3692,7 @@
       ],
       "guarantees": {
         "en": "Zero names, text, paths, or addresses leave the machine; source checkouts send nothing.",
-        "zh": "不上传名称、文本、路径或地址；从源码直接运行时默认不发送任何遥测数据。"
+        "zh": "不上传名称、文本、路径或地址；从源码直接运行时不发送任何遥测数据。"
       },
       "docs": [
         {

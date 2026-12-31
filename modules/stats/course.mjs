@@ -309,6 +309,7 @@ export function computeTaskCourses(store, taskId) {
       unpriced,
       tokens,
       unknown: cutResult.unknown,
+      _clockError: Boolean(cutResult.clockError),
       _segments: cutResult.segments
     });
   }
@@ -316,11 +317,13 @@ export function computeTaskCourses(store, taskId) {
 }
 
 /** Replaces all course rows for one task inside a transaction. */
-export function writeTaskCourses(store, taskId) {
+export function writeTaskCourses(store, taskId, { onClockError } = {}) {
   const rows = computeTaskCourses(store, taskId);
+  let skew = 0;
   store.tx(() => {
     store.run("DELETE FROM course WHERE task = ?", taskId);
     for (const r of rows) {
+      if (r._clockError) skew++;
       store.run(
         `INSERT INTO course (task, life, zone, begun, ended, how, parts, rounds, planned, judged, author, model, harness, judge, nano, unpriced, tokens, unknown)
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -330,5 +333,6 @@ export function writeTaskCourses(store, taskId) {
       );
     }
   });
+  if (skew > 0) onClockError?.(skew);
   return rows;
 }

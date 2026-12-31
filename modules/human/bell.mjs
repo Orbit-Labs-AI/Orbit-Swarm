@@ -231,7 +231,10 @@ export function nextCallFor(hub, person, now = hub.now()) {
 
 export function planBell(hub, person) {
   if (!hub.live.bells) return;
-  const { callAt } = nextCallFor(hub, person);
+  const now = hub.now();
+  const { callAt } = nextCallFor(hub, person, now);
+  const prev = hub.tables.bell_state.get(person);
+  if (callAt == null ? (!prev || prev.wake == null) : (prev?.wake === callAt || (callAt <= now && prev?.wake != null && prev.wake <= now))) return;
   hub.store.run("INSERT INTO bell_state(person,wake) VALUES(?,?) ON CONFLICT(person) DO UPDATE SET wake=excluded.wake", person, callAt);
 }
 

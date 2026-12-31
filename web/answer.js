@@ -2,7 +2,7 @@ import { act, forget, may, mayAct, pending } from "./act.js";
 import { askOf } from "./ask.js";
 import { choice } from "./choice.js";
 import { deed, deeds } from "./deed.js";
-import { DEEDS, press, sentences } from "./deeds.js";
+import { DEEDS, press, sentences, sure } from "./deeds.js";
 import { h } from "./dom.js";
 import { field, isWrong, show } from "./form.js";
 import "./log-words.js";
@@ -14,7 +14,7 @@ import { heard, language, learn, t, translated, worded } from "./say.js";
 import { changed, now, state, taskAt, use } from "./store.js";
 import { nameOf, titleOf } from "./tell.js";
 import { typesOf } from "./types.js";
-import { clock, count, listing, some, when } from "./words.js";
+import { clock, count, listing, money, some, when } from "./words.js";
 import { endOf, stopped } from "./cases.js";
 
 learn({
@@ -23,11 +23,18 @@ learn({
   "Send answer": "发送答复", "You decide": "你来定", "Ask back": "反问", Later: "稍后", "Pass on": "转给别人", "Not for me": "不归我定", "All as recommended": "全部按推荐", "Ask {who}": "问{who}", "Sending…": "正在发送…", Back: "返回",
   "in an hour": "1 小时后", "this evening, {clock}": "今天 {clock}", "tomorrow, {clock}": "明天 {clock}", "in a week": "一周后",
   Accept: "通过", "Send back {points}": "退回 {points}", "# point": "{n} 条", "# points": "{n} 条", "Send this back": "退回这条", "What is missing?": "说明缺什么", "Send back": "退回",
+  "Price unknown": "价格未知", "Difference: {what}": "与原需求差异：{what}", "judged by {who}": "由{who}检验", "Decided without you": "未等你就已决定",
+  "nobody answered in time": "没有及时答复", "by a rule of yours": "按你的规则", "by your deputy": "由代你的人决定", "by whoever leads there": "由负责人决定",
   Done: "已完成", "It can't be done": "无法完成", "Stuck at step {n}": "第 {n} 步卡住了", "What happened instead?": "实际情况是什么？", "I'm stuck here": "这一步遇到问题", "Report it": "提交情况", "{done} of {all} steps": "已完成 {done} / {all} 步", "What you should see": "应看到", "If not": "否则", "Copy command": "复制命令", Copied: "已复制", "Select the command to copy it": "请选中命令后复制",
   "Say yes": "同意", "Say no": "不同意", "Allow once": "允许这一次", "Allow for this session": "本次会话内允许", "Allow it": "允许", "Don't allow it": "不允许", "Raise it": "追加预算", "That is enough": "到此为止，验收现有结果", "Stop the work": "停止这项工作", "Try again": "重试", "Skip it": "跳过", "Answer the same way from now on when it is exactly the same": "以后完全相同的请求都这样处理",
   "What it does": "执行内容", "On what": "对象", "What for": "目的", "Choose one, or write an answer.": "请选择一项，或写下答复。", "Write what you want to know.": "请写下你想了解的内容。",
   "Your answer could not take effect: {why}": "你的答复未能生效：{why}", "You have answered this before: {answer}.": "你之前答复过同样的问题：{answer}。", "{who} has answered this before: {answer}.": "{who}之前答复过同样的问题：{answer}。", "It is asked again because {why}": "再次提问的原因：{why}",
   "The question has changed since you began. Look at it again before you send.": "你开始填写之后，问题有改动，请再看一遍再发送。", "I have seen it": "已看过",
+  "Put it right": "更正", "Send the new answer": "发送新答复", "{n} people must agree on the new answer before it takes effect.": "需要 {n} 个人同意后，新答复才会生效。",
+  "What you say now replaces the first answer. Whoever has begun already hears of it before the next step.": "新的答复会取代之前的答复；已经开始的 Agent 会在下一步之前收到。",
+  "What has already run is reported, and any permission kept from this decision ends.": "已经执行的内容会如实报告，这次决定留下的长期许可会立即失效。",
+  "The released text is withdrawn, and everyone who read it is listed.": "已放行的文本会被撤回，并列出读过它的人。",
+  "The request opens again to carry out the new answer.": "请求会重新打开，按新的答复继续。", "Tasks that could start: {tasks}": "因此可以开始的任务：{tasks}",
   "Without an answer by {when} the recommended choice is taken; it can still be turned round afterwards.": "{when}前没有答复，会按推荐执行；之后仍可以更正。", "Without an answer by {when} it counts as no.": "{when}前没有答复，视为不同意。", "Without an answer by {when} it is dropped.": "{when}前没有答复就不再继续。", "It waits for you, without a time.": "没有期限，会一直等你。",
   "Another window has other words here: “{text}”": "另一个窗口在这里写了不同的内容：“{text}”", "Take those": "使用那份", "Keep mine": "保留当前内容", "Pass it on": "转给别人", "Passing it on": "正在转交", "Passed “{name}” on": "已转交“{name}”", "To whom": "转给谁"
 });
@@ -186,9 +193,23 @@ const setData = (n, draft, more) => put(n, draft, { data: { ...draft.data, ...mo
 
 /** Nobody has read a question within this time: a press on it was meant for the one before, which had its button in the same place. */
 const UNREAD = 500;
+/** What turning the answer round does to the board, before he sends it. */
+export function correctionFacts(n) {
+  const facts = [], ready = n.did?.ready ?? [];
+  if (n.voices > 1) facts.push(t("{n} people must agree on the new answer before it takes effect.", { n: count(n.voices) }));
+  if (n.type === "permission") facts.push(t("What has already run is reported, and any permission kept from this decision ends."));
+  if (n.type === "held") facts.push(t("The released text is withdrawn, and everyone who read it is listed."));
+  if (n.type === "finished" && n.data?.request) facts.push(t("The request opens again to carry out the new answer."));
+  if (ready.length) facts.push(t("Tasks that could start: {tasks}", { tasks: ready.map(id => titleOf(taskAt(id) ?? { id, title: id })).join(", ") }));
+  return facts;
+}
 /** Sends an answer: with the revision that he has seen, so that the hub refuses when the question or somebody else was faster. */
 async function send(n, draft, answer, more = {}) {
   if (performance.now() - at(n).since < UNREAD) return;
+  if (n.isAgain && !more.notmine) {
+    const confirmed = await sure({ title: t("Put it right"), text: t("What you say now replaces the first answer. Whoever has begun already hears of it before the next step."), facts: correctionFacts(n), yes: t("Send the new answer") });
+    if (!confirmed) return;
+  }
   const { state: how, reply, key } = await act("settle", { id: idOf(n), ...(answer && { answer }), rev: draft.on.rev, ...(n.isAgain && { instead: true }), ...more }, { ref: refOf(n), name: headingOf(n), draft, isTold: true, touch: n.proof === "touch" });
   if (how === "refused") { at(n).error = reply.say; if (key) void forget(key); changed(); } else n.sent?.();
 }
@@ -285,18 +306,28 @@ function allow(n, draft, busy) { // nobody says yes to what he can't see
   ];
 }
 
-/** A result to accept: each point with how it was shown to hold, and a place to say what is missing. What is sent back is only that. */
+export const DECIDED_HOW = { silence: "nobody answered in time", standing: "by a rule of yours", deputy: "by your deputy", below: "by whoever leads there" };
+/** A result to accept: each point with how it was shown to hold, cost, difference from original, and a place to say what is missing. */
 function review(n, draft, busy) {
-  const { data } = draft, points = n.pinnedPoints ?? n.points ?? [], sent = data.back ?? {}, back = Object.entries(sent).filter(([, why]) => why !== undefined), go = () => {
+  const { data } = draft, points = n.pinnedPoints ?? n.points ?? [], without = n.decidedWithout ?? [], sent = data.back ?? {}, back = Object.entries(sent).filter(([, why]) => why !== undefined), go = () => {
     if (!back.length) return void send(n, draft, ["accept", draft.text.trim()].filter(Boolean).join(" "));
     const empty = back.find(([, why]) => !why.trim());
     if (empty) { at(n).error = t("What is missing?"); show("notice/" + n.id + "/" + empty[0], "text"); return changed(); }
     void send(n, draft, "back", { point: back.map(([key, why]) => key + "=" + why.trim()) });
   };
   return [
-    points.length > 0 && h("ol", { class: "points-of", key: "points" }, points.map((one) => { const key = String(one.n), isBack = sent[key] !== undefined; return h("li", { key, class: isBack ? "back" : null }, h("b", null, key), h("span", null, worded(one.words)), one.proof?.of ? h("small", null, count(one.proof.held) + " / " + count(one.proof.of)) : h("span"),
-      deed(isBack ? "close" : "withdraw", isBack ? "Cancel" : "Send this back", () => setData(n, draft, { back: { ...sent, [key]: isBack ? undefined : "" } })), one.result && !isBack ? h("p", { class: "soft" }, translated(one.result)) : null,
-      isBack ? h("textarea", { id: "notice/" + n.id + "/" + key + "-text", rows: 1, value: sent[key], placeholder: t("What is missing?"), "aria-label": t("What is missing?"), drawn: (node) => { if (!node.wasHere) { node.wasHere = true; if (!sent[key]) node.focus(); } }, oninput: (event) => setData(n, draft, { back: { ...sent, [key]: event.target.value } }) }) : null); })),
+    points.length > 0 && h("ol", { class: "points-of", key: "points" }, points.map((one) => {
+      const key = String(one.n), isBack = sent[key] !== undefined;
+      const costText = one.cost != null ? money(one.cost) : t("Price unknown");
+      const meta = listing([one.proof?.by && t("judged by {who}", { who: nameOf(one.proof.by) }), costText]);
+      return h("li", { key, class: isBack ? "back" : null }, h("b", null, key), h("span", null, worded(one.words)), one.proof?.of ? h("small", null, count(one.proof.held) + " / " + count(one.proof.of)) : h("span"),
+        deed(isBack ? "close" : "withdraw", isBack ? "Cancel" : "Send this back", () => setData(n, draft, { back: { ...sent, [key]: isBack ? undefined : "" } })),
+        !isBack && h("p", { class: "soft point-meta" }, meta),
+        !isBack && one.other && h("p", { class: "soft point-diff" }, t("Difference: {what}", { what: translated(one.other) })),
+        one.result && !isBack ? h("p", { class: "soft" }, translated(one.result)) : null,
+        isBack ? h("textarea", { id: "notice/" + n.id + "/" + key + "-text", rows: 1, value: sent[key], placeholder: t("What is missing?"), "aria-label": t("What is missing?"), drawn: (node) => { if (!node.wasHere) { node.wasHere = true; if (!sent[key]) node.focus(); } }, oninput: (event) => setData(n, draft, { back: { ...sent, [key]: event.target.value } }) }) : null);
+    })),
+    without.length > 0 && h("section", { class: "decided-without", key: "without" }, h("h3", null, t("Decided without you")), h("ul", { class: "without-of" }, without.map((item) => h("li", { key: item.id }, h("a", { class: "word", href: location.search + "#/notices?" + new URLSearchParams({ tab: "done", item: String(item.id) }) }, translated(item.title)), h("span", { class: "soft" }, listing([item.choice, t(DECIDED_HOW[item.how] ?? "")])))))),
     words(n, draft, { placeholder: "Add a word, or write your own answer" }), foot(h("button", { type: "button", class: "button strong", disabled: busy, onclick: go }, t(back.length ? "Send back {points}" : "Accept", { points: some(back.length, "point") })), !points.length && quiet("Send back", () => { if (!draft.text.trim()) { at(n).error = t("What is missing?"); return changed(); } void send(n, draft, "back " + draft.text.trim()); }), ways(n, draft)), silence(n)
   ];
 }

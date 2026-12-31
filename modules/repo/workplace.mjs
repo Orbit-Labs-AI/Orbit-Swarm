@@ -363,8 +363,36 @@ function expireRepoHolds(hub, config, scope, keepKey = null, why = "Superseded b
 }
 
 export function transport(hub, config, task, { snapshot = false, preview = false, reviewed } = {}) {
+  const branchRemoteTips = config.remote && hub.tables.branch
+    ? hub.store.all("SELECT DISTINCT remote_head FROM branch WHERE repo=? AND remote_head IS NOT NULL", config.id).map(r => r.remote_head)
+    : [];
+  const remoteTips = config.remote ? [...new Set([config.trunk_tip, ...branchRemoteTips].filter(Boolean))] : [];
   return {
     policy: { zone: config.zone, trunk: task ? config.trunk_tip : undefined, submodules: Boolean(config.submodules), ref: task && "task/" + task.id, areas: snapshot ? undefined : areasFor(hub, config, task), reviewed,
+      remoteTips,
+      onPushedSecret({ commit, path: leakPath }) {
+        if (!config.remote || !hub.modules.human?.raise) return;
+        const zh = hub.setting("userLanguage") === "zh";
+        const shortSha = String(commit ?? "").slice(0, 12);
+        const where = leakPath ? ` (${leakPath})` : "";
+        hub.tx(() => hub.modules.human.raise(hub, {
+          type: "step",
+          source: "repo/" + config.id,
+          zone: config.zone,
+          urgent: "exposed secret",
+          cause: "secret-rotate:" + config.id + ":" + shortSha + ":" + (leakPath ?? "commit"),
+          title: zh ? "检测到已推送到远端的密钥，请立即更换" : "Rotate exposed secret immediately",
+          why: zh
+            ? `提交 ${shortSha}${where} 已存在于远端历史中，请立即吊销并更换对应的密钥或凭据。`
+            : `Commit ${shortSha}${where} is already reachable on the remote; revoke and rotate the exposed credential immediately.`,
+          steps: [{
+            n: 1,
+            do: zh
+              ? "立即吊销并更换已泄露的密钥，并按需清理远端历史。"
+              : "Revoke and rotate the exposed credential immediately and purge it from remote history if needed."
+          }]
+        }));
+      },
       approve(request, items) {
         const scopes = items?.length ? items : task ? [{
           task: task.id,

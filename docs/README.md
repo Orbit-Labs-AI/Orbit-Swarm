@@ -48,14 +48,15 @@ Each chapter answers one architectural or operational question and explains the 
 
 ## Reference
 
-Reference tables below are generated directly from the live registry via `node tools/docs.mjs --installed`, so they are complete and in English only. Terminal help such as `swarm help demo` respects `LANG` and `SWARM_LANG`.
+Core API and module tables below are generated directly from the live registry via `node tools/docs.mjs --installed` (in English only); the bilingual [Feature Table Database](reference/features.md) is generated via `node tools/features.mjs`. Terminal help such as `swarm help demo` respects `LANG` and `SWARM_LANG`.
 
 | Document | Contents |
 | --- | --- |
+| [Feature database](reference/features.md) | Bilingual matrix mapping all 68 features to 36 modules, 29 core tables, 331 commands, and guides |
 | [Commands](commands.md) | All 331 CLI commands (224 write verbs and 107 reads) with options and examples |
 | [HTTP API](http.md) | Protocol `1.1` endpoints (`POST /do/NAME`, `GET /api/NAME`, SSE stream, object staging) |
 | [Errors](errors.md) | All 19 error codes mapped to HTTP status, exit code, and meaning |
-| [Modules](modules.md) | All 36 registered modules in boot order with 207 SQL tables, 286 events, and dependencies |
+| [Modules](modules.md) | All 36 registered modules in boot order with 208 SQL tables, 288 events, and dependencies |
 | [Glossary](glossary.md) | Canonical English-to-Chinese terms used across docs and UI |
 | [Release notes (0.1.0)](release/0.1.0.md) | Supported platforms, signing key, verified agents, and test scope |
 | [Writing a module](../guide/module.md) | End-to-end guide for adding a source-level server module |

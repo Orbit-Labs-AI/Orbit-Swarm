@@ -885,7 +885,7 @@ test("failure counters: agents, harnesses, launches, updates, and hub faults wit
   // 2. Harness failures -> fault.harness (unrecognized protocol + failed trial + probe failure)
   const { check, trial, unrecognized } = await import("../harness/index.mjs");
   hub.tables.harness.put({ id: "codex", version: "0.180.0", state: "good", use: 1, accounts: ["openai"] });
-  assert.equal(unrecognized(hub, "codex", 5, 10), true);
+  assert.equal(unrecognized(hub, "codex", 5, 100), true);
   await assert.rejects(() => check(hub, "codex", { probe: async () => { throw Object.assign(Error("broken binary"), { code: "EACCES" }); } }), /broken binary/);
   hub.tables.harness.put({ id: "codex", version: "0.180.0", state: "new", use: 1, accounts: ["openai"] });
   const tr = await trial(hub, "codex", { spend: false, run: async () => ({ ok: false, why: "boom" }) });

@@ -128,7 +128,9 @@ async function executeUpkeep(hub, name, spec, { timeoutMs, signal } = {}) {
 }
 import { backup, latestVerifiedBackup } from "../../core/backup.mjs";
 import { checkIntegrityChild } from "../../core/doctor.mjs";
+import { applyMode } from "../../core/keep-policy.mjs";
 import { machineName, stateDirOf } from "../../core/move.mjs";
+import { writeJsonAtomic } from "../../core/release.mjs";
 import { DAY_MS, HOUR_MS, MINUTE_MS, evaluateHousekeepingLag, nextLocalHourSchedule,
   planSampleThinning } from "../../core/watch-policy.mjs";
 import { cacheOf, dbFileOf, checkDisk, checkWal, checkMemory, emit, probeFront } from "./monitor.mjs";
@@ -480,9 +482,51 @@ export async function makeBackup(hub, why, { key, skipBoot, signal } = {}) {
   return { ok: true, id: name, ...status, ...(secondError && { warning: secondError }), say, next };
 }
 
-export async function checkDatabase(hub, full = false, { nightly = false } = {}) {
-  const { ok, check } = hub.store.file === ":memory:" ? { ok: true, check: "ok" }
-    : await checkIntegrityChild(dbFileOf(hub), { full, objects: full });
+function newestHealthyPeer(hub) {
+  const peer = hub.peer;
+  if (!peer?.links?.size) return null;
+  const selfId = peer.id ?? machineName(hub);
+  let witnesses = new Set();
+  try { witnesses = new Set(peer.witnesses?.() ?? []); } catch {}
+  let copies = null;
+  try { if (typeof peer.copies === "function") copies = new Set(peer.copies()); } catch {}
+  let origins = [];
+  try { origins = Object.keys(hub.ledger?.vector?.() ?? {}); } catch {}
+  let best = null;
+  for (const [id, link] of peer.links) {
+    if (!id || id === selfId) continue;
+    if (!link || link.done || link.sealed || link.info?.paused) continue;
+    if (witnesses.has(id)) continue;
+    if (copies && !copies.has(id)) continue;
+    if (typeof peer.syncError === "function" && peer.syncError(id)) continue;
+    try { if (hub.ledger?.closedAt?.(id)) continue; } catch {}
+    let ackSelf = 0, ackTotal = 0;
+    if (typeof hub.ledger?.acked === "function") {
+      try {
+        ackSelf = hub.ledger.acked(id, selfId) ?? 0;
+        for (const origin of new Set([...origins, selfId, id])) ackTotal += hub.ledger.acked(id, origin) ?? 0;
+      } catch {}
+    }
+    if (link.info?.heads && typeof link.info.heads === "object") {
+      let headSum = 0;
+      for (const h of Object.values(link.info.heads)) headSum += Array.isArray(h) ? (Number(h[0]) || 0) : (Number(h) || 0);
+      if (headSum > ackTotal) ackTotal = headSum;
+    }
+    const since = Number(link.info?.since ?? 0);
+    if (!best || ackSelf > best.ackSelf || (ackSelf === best.ackSelf && ackTotal > best.ackTotal) ||
+        (ackSelf === best.ackSelf && ackTotal === best.ackTotal && since > best.since) ||
+        (ackSelf === best.ackSelf && ackTotal === best.ackTotal && since === best.since && id < best.id)) {
+      best = { id, ackSelf, ackTotal, since };
+    }
+  }
+  return best?.id ?? null;
+}
+
+export async function checkDatabase(hub, full = false, { nightly = false, caller, requestRestart, checkFn } = {}) {
+  const dbFile = dbFileOf(hub);
+  const { ok, check } = checkFn ? await checkFn(dbFile, { full, objects: full })
+    : hub.store.file === ":memory:" ? { ok: true, check: "ok" }
+    : await checkIntegrityChild(dbFile, { full, objects: full });
   Object.assign(cacheOf(hub).database, { checkedAt: hub.now(), check });
   if (ok) {
     emit(hub, "store.checked", { ok, full, check });
@@ -492,11 +536,54 @@ export async function checkDatabase(hub, full = false, { nightly = false } = {})
     }
     return { ok, check, full, say: "ok: Database integrity check passed.", next: "swarm server show" };
   }
-  const newestBackup = latestVerifiedBackup(stateDirOf(hub))?.name ?? null;
-  const say = "Database integrity check failed.";
-  emit(hub, "hub.corrupt", { check, newestBackup, newestPeer: null }, {
-    level: 3, class: "data", code: "db.corrupt", thing: "db/" + machineName(hub), text: say
+  const stateDir = stateDirOf(hub);
+  const backupInfo = latestVerifiedBackup(stateDir);
+  const newestBackup = backupInfo?.name ?? null;
+  const newestBackupDir = backupInfo?.dir ?? null;
+  const newestPeer = newestHealthyPeer(hub);
+  const next = newestBackupDir ? "swarm server restore " + newestBackupDir : newestPeer ? "swarm server show" : "swarm doctor";
+  const sourceHint = newestBackup ? " Latest verified backup: " + newestBackup + "."
+    : newestPeer ? " Newest healthy peer: " + newestPeer + "." : "";
+  const say = "Database integrity check failed; switching to local read-only mode." + sourceHint;
+  const corruptFile = path.join(stateDir, "corrupt.json");
+  fs.mkdirSync(stateDir, { recursive: true, mode: 0o700 });
+  writeJsonAtomic(corruptFile, {
+    at: new Date(hub.now()).toISOString(),
+    check,
+    db: dbFile,
+    newestBackup,
+    newestBackupDir,
+    newestBackupAt: backupInfo?.manifest?.at ?? null,
+    newestBackupSeq: backupInfo?.manifest?.seq ?? null,
+    newestPeer,
+    next
   });
-  failure(hub, "check", say);
-  return { ok, check, newestBackup, say, next: "swarm doctor" };
+  try {
+    emit(hub, "hub.corrupt", { check, newestBackup, newestPeer }, {
+      level: 3, class: "data", code: "db.corrupt", thing: "db/" + machineName(hub), text: say
+    });
+    failure(hub, "check", say);
+  } catch { /* Never rely on a damaged database to persist its own corruption alert. */ }
+  applyMode(hub, { mode: "read", skip: [...(hub.skipped ?? [])] });
+  if (hub.live.memberLines?.size) {
+    for (const line of [...hub.live.memberLines.values()]) {
+      try { line.close(); } catch {}
+    }
+  }
+  void hub.live.closePublic?.().catch(() => {});
+  const sendAgain = () => {
+    const msg = { again: "read", check, newestBackup, newestPeer };
+    if (requestRestart) requestRestart(msg);
+    else if (process.connected && process.send) process.send(msg);
+  };
+  if (caller?.signal && !caller.signal.aborted) {
+    let sent = false;
+    const fire = () => { if (sent) return; sent = true; clearTimeout(timer); sendAgain(); };
+    const timer = setTimeout(fire, 500);
+    timer.unref?.();
+    caller.signal.addEventListener("abort", fire, { once: true });
+  } else {
+    sendAgain();
+  }
+  return { ok, check, mode: "read", corruptFile, newestBackup, newestBackupDir, newestPeer, say, next };
 }

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { exitCode, fail } from "../core/answer.mjs";
-import { checkStop, CODE, pathsFor, PORT, SOCKET, STATE } from "../core/paths.mjs";
+import { checkStop, CODE, pathsFor, PORT, portFromEnv, SOCKET, STATE } from "../core/paths.mjs";
 import { PROTOCOL, readJsonSafe } from "../core/release.mjs";
 import { service } from "../core/service.mjs";
 import { languageOf } from "../core/words.mjs";
@@ -71,9 +71,14 @@ export const OFFLINE_COMMANDS = {
   },
   uninstall: {
     offline: true, say: "cleanly uninstall owned files or detach a stopped board registration",
-    about: { "confirm-path": "The exact board path to detach" },
+    about: {
+      "confirm-path": "The exact board path to detach",
+      "keep-data": "Keep board data (default)",
+      "remove-data": "Also delete board data, worktrees and keychain entries",
+      force: "Deprecated; does not bypass the unsaved git work audit"
+    },
     args: "--detach:text --confirm-path:text --keep-data:flag --remove-data:flag --force:flag --yes:flag",
-    right: "own", eg: ["swarm uninstall --keep-data", "swarm uninstall --detach /path/to/board"]
+    right: "own", eg: ["swarm uninstall", "swarm uninstall --remove-data", "swarm uninstall --detach /path/to/board"]
   },
   service: {
     offline: true, say: "manage user startup service or prepare --boot system commands",
@@ -213,7 +218,7 @@ export async function firstStart(active, env) {
     showTerminalTelemetryNotice(env)
   ]);
   const harnesses = hubHarnesses?.length ? hubHarnesses : installedHarnesses({ pathEnv: env.PATH });
-  const url = opened?.url ?? ("http://127.0.0.1:" + PORT + "/");
+  const url = opened?.url ?? (PORT ? "http://127.0.0.1:" + PORT + "/" : "");
   const port = opened?.url ? Number(new URL(opened.url).port || PORT) : PORT;
   const guidance = firstRunGuidance({ url, signedLink: Boolean(opened?.url), port, harnesses,
     headless: !!env.SSH_CONNECTION || !!env.SSH_TTY, lang: languageOf(env) });
@@ -352,11 +357,23 @@ export async function dispatchProgram(argv, ctx = {}) {
     }
     if (opts["confirm-path"]) throw failure("--confirm-path requires --detach", 2);
     const { runningAgents, down } = await import("../core/keep.mjs");
+    const formatInventory = inv => {
+      const lines = [];
+      lines.push(zh
+        ? `卸载盘点（${inv.roots.length} 块看板，运行中 Agent ${inv.agents.length} 个，钥匙串条目 ${inv.keychain.length} 个）：`
+        : `Uninstall inventory (${inv.roots.length} board(s), ${inv.agents.length} running agent(s), ${inv.keychain.length} keychain entry/entries):`);
+      for (const item of inv.items ?? []) {
+        const tag = item.action === "remove" ? (zh ? "删除" : "REMOVE") : (zh ? "保留" : "KEEP");
+        lines.push(`  [${tag}] (${item.kind}) ${item.path} — ${item.reason}`);
+      }
+      lines.push(zh ? "确认卸载 Orbit Swarm？" : "Uninstall Orbit Swarm?");
+      return lines.join("\n");
+    };
     const data = await uninstallSwarm({
-      home, userHome, keepData: opts["keep-data"], removeData: opts["remove-data"], force: opts.force,
+      home, userHome, keepData: opts["keep-data"], removeData: opts["remove-data"],
       yes: opts.yes, serviceInspect, serviceControl: service.controlUserService,
       listAgents: runningAgents, stopBoard: root => down({ root, agents: true }),
-      confirm: inventory => confirm(`${JSON.stringify(inventory, null, 2)}\n${zh ? "确认卸载 Orbit Swarm？" : "Uninstall Orbit Swarm?"}`)
+      confirm: inventory => confirm(formatInventory(inventory))
     });
     return reply(data, zh ? `已移除 ${data.removed.length} 项，保留 ${data.preserved.length} 项` : `removed ${data.removed.length} items; preserved ${data.preserved.length}`);
   }
@@ -405,21 +422,28 @@ export async function dispatchProgram(argv, ctx = {}) {
   }
   if (cmd === "doctor" && opts.drill !== undefined) {
     if (opts.agent || opts.install || opts.fix) fail("usage", "Run swarm doctor --drill separately.");
+    const p = pathsFor(local);
+    if (!fs.existsSync(p.socket)) {
+      if (!opts.drill) fail("usage", "Turning off monthly drills requires a running hub.");
+      const { runOfflineDrill } = await import("../bin/doctor.mjs");
+      const data = await runOfflineDrill({ signal: AbortSignal.timeout(35000), lang: languageOf(env) });
+      return { ...reply(data, data.say), exitCode: data.ok === false ? 2 : 0 };
+    }
     const { connect } = await import("./client.mjs");
-    using active = await connect({ door: pathsFor(local).socket, signal: AbortSignal.timeout(35000) });
-    const data = await active.do("server.drill", { on: opts.drill });
+    using active = await connect({ door: p.socket, signal: AbortSignal.timeout(35000) });
+    const data = await active.do("server.drill", opts.drill ? { on: true, now: true } : { on: false });
     return { ...reply(data, data.say), exitCode: data.ok === false ? 2 : 0 };
   }
   if (cmd === "doctor" && !opts.install) {
     const { diagnose, formatDoctorText } = await import("../bin/doctor.mjs");
-    const data = await diagnose(pathsFor(local), { ...opts, port: Number(env.SWARM_PORT ?? 4724),
+    const data = await diagnose(pathsFor(local), { ...opts, port: portFromEnv(env),
       containmentAvailable: ctx.containmentAvailable, scratchRoot: ctx.scratchRoot });
     return { ...reply(data, formatDoctorText(data, { lang: languageOf(env) })), exitCode: data.exitCode };
   }
   if (cmd === "doctor") {
     if (opts.agent) throw failure("Use --agent for board diagnosis, not with --install.", 2);
     const { doctorInstall } = await import("./doctor-install.mjs");
-    const data = await doctorInstall({ ...local, port: Number(env.SWARM_PORT ?? 4724), fix: opts.fix, pathEnv: env.PATH, lang: languageOf(env) });
+    const data = await doctorInstall({ ...local, port: portFromEnv(env), fix: opts.fix, pathEnv: env.PATH, lang: languageOf(env) });
     return reply(data, data.say);
   }
   if (cmd === "demo") return demo(opts, ctx, env);

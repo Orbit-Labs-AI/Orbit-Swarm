@@ -109,6 +109,7 @@ async function publish(store, row, io) {
   if (facts.tip === row.tip && facts.status === "absent") {
     if (row.protected && (!facts.strict || !facts.gated)) return { ...row, state: "held", why: "Exact candidate protection required" };
     if (!await io.valid(row)) return { ...row, state: "superseded" };
+    if (io.halted?.()) return { ...row, paused: true };
     await io.push(row);
     facts = await io.remote(row);
   }
@@ -134,11 +135,13 @@ async function publish(store, row, io) {
 }
 
 export async function move(store, row, io) {
+  if (io.halted?.()) return { ...row, paused: true };
   if (row.state === "pushing") return publish(store, row, io);
   if (row.state !== "moving") return row;
   const { tip, made } = row;
   let current = await readRef(store.dir, store.ref);
   if (current === tip) {
+    if (io.halted?.()) return { ...row, paused: true };
     if (!await io.valid(row)) return { ...row, state: "superseded" };
     try { await update(store, store.ref, made, tip); }
     catch (error) {

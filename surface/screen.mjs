@@ -90,6 +90,11 @@ export function createScreenBridge(hub, {
 } = {}) {
   const visits = new Map(), connections = new Set();
 
+  const PHONE_UA = /\b(?:iPhone|iPod|Android.*Mobile|Windows Phone|Mobile Safari)\b/i;
+  function isPhoneRequest(req, caller) {
+    return caller?.surface === "phone" || req.headers["sec-ch-ua-mobile"] === "?1" || PHONE_UA.test(req.headers["user-agent"] ?? "");
+  }
+
   function owner(req) {
     if (isAtHome(req) && req.headers.origin === "http://" + req.headers.host) return authorizeOwner(req);
   }
@@ -191,6 +196,7 @@ export function createScreenBridge(hub, {
     try {
       const caller = owner(req);
       if (!caller) throw failure(403, "local owner loopback access only");
+      if (!del && isPhoneRequest(req, caller)) throw failure(403, "native terminal cannot be opened on a phone");
       const body = del ? { id: del[1] } : await readBody(req, resize ? 4096 : 16_384);
       if (!del && !resize) reply(res, 200, await start(body, caller));
       else {
@@ -217,6 +223,7 @@ export function createScreenBridge(hub, {
     };
     if (url.searchParams.has("token")) return reject("400 Bad Request");
     const caller = owner(req);
+    if (isPhoneRequest(req, caller)) return reject("403 Forbidden");
     const rec = current(match[1], caller);
     if (!rec) return reject("403 Forbidden");
     if (rec.ws) return reject("409 Conflict");

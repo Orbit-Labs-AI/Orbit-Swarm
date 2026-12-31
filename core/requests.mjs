@@ -4,15 +4,17 @@ import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
 import pkg from "../package.json" with { type: "json" };
 import { atomic, canOffer, charge, read, refusal } from "./access.mjs";
-import { displayPage, errorBody, fail, format, isProblem, rowLimit, statusCode } from "./answer.mjs";
+import { displayPage, errorBody, fail, format, isProblem, problemOf, rowLimit, statusCode } from "./answer.mjs";
 import { digest, targetOf } from "./call.mjs";
 import { batch, repeatInfo, terminalOnly, waitForRead } from "./calls.mjs";
 import { clock } from "./text.mjs";
 import { record } from "./guard.mjs";
+import { stateDirOf } from "./move.mjs";
 import { PROTOCOL } from "./release.mjs";
+import { isAccessReviewPending } from "./restore.mjs";
 import { copiedMessage, copyStatus } from "./picture.mjs";
 import { revision } from "./revision.mjs";
-import { access, local, reading, through } from "./rights.mjs";
+import { access, isLocalOwner, local, reading, through } from "./rights.mjs";
 import { channel, SOON, stream } from "./stream.mjs";
 import { pageVisit } from "./browser.mjs";
 import { language } from "./guard-words.mjs";
@@ -456,6 +458,9 @@ export function routes(hub, security) {
       const remote = hub.live.memberClient;
       let scope = access(hub, caller);
       const viewer = scope.caller;
+      if (isAccessReviewPending(stateDirOf(hub)) && !(!caller.external && isLocalOwner(viewer))) {
+        throw problemOf("away", "access review pending after restore; complete swarm server access-review --approve", {}, { case: "review-pending", wait: 5000 });
+      }
       const previewCaller = asParam !== undefined ? { ...viewer, as: asParam } : viewer;
       if (!remote && asParam !== undefined) scope = access(hub, previewCaller);
       who = previewCaller;

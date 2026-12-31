@@ -35,11 +35,12 @@ export function removals() {
     fs.rmdirSync(dir);
     removed.push(dir);
   }
+  const hasKept = p => kept.has(p);
   function result() {
     const preserved = Array.from(kept, ([path, why]) => ({ path, why }));
     return { removed, incomplete, preserved };
   }
-  return { keep, unlink, prune, removed, incomplete, result };
+  return { keep, hasKept, unlink, prune, removed, incomplete, result };
 }
 
 // Traverse actual directories, never paths assembled from a manifest through a replaced parent.
@@ -147,6 +148,47 @@ function disposable(parent, dir, name) {
   }
   if (parent !== "repos" || !name.endsWith(".git")) return false;
   return stat(join(dir, "HEAD"))?.isFile() && stat(join(dir, "objects"))?.isDirectory() && stat(join(dir, "refs"))?.isDirectory();
+}
+
+export function inspectBoardCredentials(root) {
+  const stateDir = join(root, "state");
+  const keychain = [];
+  const seen = new Set();
+  const addKeychain = (account, source) => {
+    const id = `keychain:orbit-swarm/${account}`;
+    if (seen.has(id)) return;
+    seen.add(id);
+    keychain.push({ path: id, service: "orbit-swarm", account, source, board: root, kind: "keychain" });
+  };
+  let keyFile = null;
+  if (stat(stateDir)?.isDirectory()) {
+    const metaFile = join(stateDir, "keys-meta.json");
+    if (stat(metaFile)?.isFile()) {
+      try {
+        const data = readJsonSafe(metaFile, {});
+        for (const row of Object.values(data ?? {}).sort((a, b) => String(a?.name ?? "").localeCompare(String(b?.name ?? "")))) {
+          if (row?.name && row.store === "keychain") addKeychain(row.name, "api_key");
+        }
+      } catch {}
+    }
+    const keysJson = join(stateDir, "keys.json");
+    if (stat(keysJson)?.isFile()) keyFile = keysJson;
+    const dbFile = join(stateDir, "board.db");
+    if (stat(dbFile)?.isFile() && database(dbFile)) {
+      try {
+        using db = new DatabaseSync(dbFile, { readOnly: true });
+        if (db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='node_line'").get()) {
+          const record = db.prepare("SELECT own FROM node_line WHERE id=1").get();
+          const own = record && JSON.parse(record.own);
+          if (own?.store === "keychain" && own?.pin) {
+            const account = "device-" + Buffer.from(own.pin, "hex").toString("base64url");
+            addKeychain(account, "device_key");
+          }
+        }
+      } catch {}
+    }
+  }
+  return { keychain, keyFile };
 }
 
 export async function removeData(root, update, out, removeCredentials) {

@@ -195,6 +195,8 @@ a.knot:hover { scale: 1.25; }
 
 .sides section > * + *, .sides li + li { margin-top: var(--s8); }
 .sides :is(.crew, .talk, .work) li + li, .sides section > :is(.paper-link, .settled) { margin-top: 0; }
+.sides.task-sides .row.pull { grid-template-columns: var(--sign) minmax(0, 1fr) auto; }
+.sides.task-sides .row.pull > :is(.where, .state) { display: none; }
 .crew li { display: grid; grid-template-columns: minmax(0, 1fr) auto 62px; align-items: center; gap: var(--s12); min-height: 36px; border-top: 1px solid var(--line); }
 .crew li > :last-child { text-align: end; }
 .crew.allowed li { grid-template-columns: minmax(0, 1fr) auto auto; padding-block: var(--s4); }

@@ -49,6 +49,30 @@ test("S109 doctor reports healthy installation with exit 0 and does not mutate f
   assert.match(formatDoctorText(res), /machine/);
 });
 
+test("S109 doctor reports a fresh install without backups ready and catches a corrupt latest backup", async t => {
+  const state = makeHealthyState(tmpDir(t));
+  fs.rmSync(state.backupDir, { recursive: true, force: true });
+  const options = { ...state, offline: true, freeMemGb: 8,
+    probeHub: async () => ({ ok: true, version: "0.1.0" }),
+    inspectHarnesses: async () => ({ harnesses: [], keychainOk: true }) };
+  const fresh = await runDoctor(options), freshBackup = fresh.answers.find(a => a.id === "backup");
+  assert.equal(freshBackup.state, "ok");
+  assert.match(freshBackup.say, /no backups yet/);
+  assert.equal(fresh.ok, true);
+  assert.equal(fresh.exitCode, 0);
+  fs.mkdirSync(state.backupDir, { recursive: true });
+  const empty = await runDoctor(options);
+  assert.equal(empty.answers.find(a => a.id === "backup").state, "ok");
+  const broken = path.join(state.backupDir, "2027-01-01");
+  fs.mkdirSync(broken);
+  fs.writeFileSync(path.join(broken, "manifest.json"), "{broken");
+  const corrupt = await runDoctor(options), corruptBackup = corrupt.answers.find(a => a.id === "backup");
+  assert.equal(corruptBackup.state, "broken");
+  assert.match(corruptBackup.say, /corrupt/);
+  assert.equal(corrupt.exitCode, 2);
+  assert.equal(corrupt.cause, "backup");
+});
+
 test("M7.1 the canonical doctor reports both lock owners and a durable corruption marker without editing state", async t => {
   const { stateDir } = makeHealthyState(tmpDir(t));
   const release = processLock(path.join(stateDir, "keeper.lock"));

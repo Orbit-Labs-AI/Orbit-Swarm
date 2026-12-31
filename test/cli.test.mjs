@@ -62,7 +62,12 @@ test("J7.2 the first start takes its language and time zone from the host", asyn
 });
 
 test("J7.2 the first bare command offers next steps; doctor asks the live hub without changing it", { timeout: 15000 }, async t => {
-  const dir = fs.mkdtempSync(root + "/first-"), env = { ...process.env, SWARM_ROOT: dir, SWARM_HOME: root, SWARM_PORT: "0", DO_NOT_TRACK: "1" };
+  const p = net.createServer().listen(0, "127.0.0.1");
+  await once(p, "listening");
+  const freePort = String(p.address().port);
+  p.close();
+  await once(p, "close");
+  const dir = fs.mkdtempSync(root + "/first-"), env = { ...process.env, SWARM_ROOT: dir, SWARM_HOME: root, SWARM_PORT: freePort, DO_NOT_TRACK: "1" };
   const cli = (...args) => promisify(execFile)(process.execPath, ["bin/swarm", ...args], { env, timeout: 10000 });
   t.after(async () => { await cli("down"); });
   const firstOut = (await cli()).stdout;
@@ -88,8 +93,10 @@ test("J7.2 the first bare command offers next steps; doctor asks the live hub wi
     assert.equal(answer.state, "ok", id + ": " + answer.say);
   }
   assert.ok(!report.answers.some(row => row.fixed));
-  const repaired = await doctor("--fix");
-  assert.ok(repaired.answers.find(row => row.id === "backup").fixed);
+  const repaired = await doctor("--fix"), backup = repaired.answers.find(row => row.id === "backup");
+  assert.equal(backup.state, "ok");
+  assert.equal(backup.fixed, false);
+  assert.match(backup.say, /no backups yet/);
 });
 
 test("a damaged keeper record names the file instead of treating it as absent", () => {

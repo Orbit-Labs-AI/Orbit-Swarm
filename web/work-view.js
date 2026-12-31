@@ -51,7 +51,7 @@ function landingRow(l) {
     h("span", { class: "state " + (mark === "bad" ? "bad" : "soft") }, listing([mark !== "done" && first && t(how), mark === "bad" && REASONS[l.why] && t(REASONS[l.why]), l.elapsed > 0 && span(l.elapsed)])), time(l.at));
 }
 const outside = (one, mark, words, ...facts) => { const isWeb = /^https?:\/\//.test(one.url); return h(isWeb ? "a" : "div", { key: one.id, class: "row pull", href: isWeb ? one.url : null, target: isWeb ? "_blank" : null, rel: isWeb ? "noreferrer" : null }, sign(mark), h("span", { class: "title" }, words, h("small", { class: "soft" }, " #" + (one.number ?? one.id))), facts, time(one.at)); };
-function pullRow(p) {
+export function pullRow(p) {
   const { ci, failed = 0 } = p.checks ?? {}, isOpen = isPending(p), mark = { merged: "done", closed: "closed", draft: "idle" }[p.state] ?? (failed ? "bad" : p.refused ? "warn" : "verify");
   const says = isOpen ? [failed > 0 ? t("{n} checks fail", { n: count(failed) }) : p.state === "draft" ? t("Draft") : t(ci ? "Its checks pass" : "Its checks are under way"), p.refused > 0 && t("{n} want changes", { n: count(p.refused) }), p.approved > 0 && t("approved by {n}", { n: count(p.approved) })] : [t(p.state === "merged" ? "Merged" : "Closed")];
   return outside(p, mark, raised(plain(p.title ?? "", find)) || t(p.held ? "Held back" : "Pull requests"), h("span", { class: "soft where" }, p.zone && zoneName(p.zone)), h("span", { class: "state " + (isOpen && failed ? "bad" : isOpen && p.refused ? "warn" : "soft") }, listing(says)));

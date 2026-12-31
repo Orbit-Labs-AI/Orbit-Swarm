@@ -133,10 +133,10 @@ export class Jobs {
         this.#running.set(id, job);
         this.#launch(spec, job, recovering).then(() => {
           this.#running.delete(id);
-          this.kick();
+          if (!h.readOnly) this.kick();
         }, error => {
           this.#running.delete(id);
-          if (!h.closing) h.fault(kind, error);
+          if (!h.closing && !h.readOnly) h.fault(kind, error);
         });
         if (!--left) break;
       }
@@ -182,10 +182,10 @@ export class Jobs {
     };
     const outcome = await Promise.race([execute(), fenced.promise]);
     h.at(key);
-    if (h.closing) return;
+    if (h.closing || h.readOnly) return;
     for (let gate; (gate = this.#gate());) {
       await gate;
-      if (h.closing) return;
+      if (h.closing || h.readOnly) return;
     }
     const { state = "unsure", result } = outcome;
     const finish = (state, result) => h.commit(() => {

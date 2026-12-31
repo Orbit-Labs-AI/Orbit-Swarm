@@ -10,8 +10,7 @@ import { clock } from "../../core/text.mjs";
 import { waitFor } from "../task.mjs";
 import { active, find, nameOf } from "./behind.mjs";
 import { gateSucceed } from "./gate.mjs";
-import { watchWindow } from "./retry.mjs";
-import { step, solved, help, isGatedTarget, arm, watchForRelapse, escalate, hasAnySignedInAgent, noSignedInAgent } from "./response.mjs";
+import { step, solved, watch, isAwaitingProof, help, isGatedTarget, escalate, hasAnySignedInAgent, noSignedInAgent } from "./response.mjs";
 import { context, causeOf } from "./admission.mjs";
 
 /** Repair tasks, capacity/budget limits, independent proof verification and signed-release checks (section 4.10). */
@@ -346,14 +345,10 @@ export function confirmSignedInstall(hub, e) {
     );
     const verdict = verifySignedReleaseInstall({ signedRelease, installedVersion, stepSucceeded });
     if (!verdict.ok) { remaining++; continue; }
-    const w = watchWindow([], { least: hub.setting("watchLeast") * 60_000 });
-    const due = hub.now() + w.ms;
-    const attempt = (row.attempt ?? 0) + 1;
-    step(hub, row, {
-      state: verdict.state, fixed: installedVersion, due, attempt,
-      next: "Watching for recurrence until " + clock(due, hub.now()) + "."
-    }, "Signed release {version} verified; watching “{title}” for recurrence.", { version: installedVersion, source: e.seq });
-    arm(hub, { ...row, due, attempt });
+    watch(hub, row, e, "repair", {
+      extra: { fixed: installedVersion },
+      eventData: { version: installedVersion }
+    });
   }
   hub.live.awaitingSignedInstall = remaining > 0;
 }
@@ -410,6 +405,8 @@ function recovered(hub, row) {
   if (row?.thing) advanceGate(hub, row.thing);
 }
 
+const openForProof = `${active} AND state != 'watched'`;
+
 export function proof(hub, e) {
   const { kind, ref } = e, { trouble, task } = hub.tables;
   if (kind === "session.opened") {
@@ -432,11 +429,20 @@ export function proof(hub, e) {
     const session = nameOf(ref, "session");
     if (!session || e.data?.progress === false) return;
     const stepped = new Set();
-    for (const row of trouble.all(`WHERE ${active} AND session = ? AND class IN ('provider','network','hang','crash','refusal')`, session)) {
+    for (const row of trouble.all(`WHERE ${openForProof} AND session = ? AND class IN ('provider','network','hang','crash','refusal')`, session)) {
       if (row.thing) stepped.add(row.thing);
       recovered(hub, row);
       const source = hub.events.get(row.log)?.kind;
-      if (source?.startsWith("session.") && source !== "session.unreachable") solved(hub, row, e, { how: row.tries > 0 ? "retry" : "itself" });
+      if (source?.startsWith("session.") && source !== "session.unreachable") {
+        watch(hub, row, e, row.tries > 0 ? "retry" : "itself");
+      }
+    }
+    for (const row of trouble.all(`WHERE ${active} AND state = 'watched' AND session = ? AND class IN ('provider','network','hang','crash','refusal')`, session)) {
+      if (row.thing) stepped.add(row.thing);
+      recovered(hub, row);
+      if (isAwaitingProof(hub, row)) {
+        watch(hub, row, e, row.how ?? (row.fixes > 0 ? "repair" : row.tries > 0 ? "retry" : "itself"));
+      }
     }
     const s = hub.tables.session.get(session);
     if (s) {
@@ -457,27 +463,40 @@ export function proof(hub, e) {
     }
     return;
   }
-  if (kind === "run.passed" && e.by === "hub") return solved(hub, find(hub, causeOf(e, context(hub, e))), e, { how: "repair" });
+  if (kind === "run.passed" && e.by === "hub") {
+    const resolved = find(hub, causeOf(e, context(hub, e)));
+    if (resolved && (resolved.state !== "watched" || isAwaitingProof(hub, resolved))) {
+      return watch(hub, resolved, e, "repair");
+    }
+    return;
+  }
   if (kind === "repo.landed") {
     const id = nameOf(ref, "task");
-    for (const row of trouble.all(`WHERE ${active} AND task = ? AND class = 'repository'`, id)) solved(hub, row, e, { how: "repair" });
+    for (const row of trouble.all(`WHERE ${openForProof} AND task = ? AND class = 'repository'`, id)) {
+      watch(hub, row, e, "repair");
+    }
+    for (const row of trouble.all(`WHERE ${active} AND state = 'watched' AND task = ? AND class = 'repository'`, id)) {
+      if (isAwaitingProof(hub, row)) watch(hub, row, e, row.how ?? "repair");
+    }
   }
   if (kind !== "task.verify" && kind !== "task.done") return;
   const id = nameOf(ref, "task");
   if (kind === "task.done") {
-    for (const row of trouble.all(`WHERE ${active} AND task = ? AND class = 'test'`, id)) {
-      if (hub.events.get(row.log)?.kind === "task.held") solved(hub, row, e, { how: "repair" });
+    for (const row of trouble.all(`WHERE ${openForProof} AND task = ? AND class = 'test'`, id)) {
+      if (hub.events.get(row.log)?.kind === "task.held") watch(hub, row, e, "repair");
+    }
+    for (const row of trouble.all(`WHERE ${active} AND state = 'watched' AND task = ? AND class = 'test'`, id)) {
+      if (hub.events.get(row.log)?.kind === "task.held" && isAwaitingProof(hub, row)) watch(hub, row, e, row.how ?? "repair");
     }
   }
   const helper = task.get(id);
   if (!helper?.spec?.trouble) return;
-  const row = trouble.first(`WHERE ${active} AND id = ?`, helper.spec.trouble);
+  const row = trouble.first(`WHERE ${openForProof} AND id = ?`, helper.spec.trouble);
   if (!row || row.helper !== id || row.due != null) return;
-  if (e.seq != null && hub.store.value("SELECT 1 FROM event WHERE kind='trouble.helped' AND ref=? AND json_extract(data,'$.source')=?", "trouble/" + row.id, e.seq)) return;
+  if (e.seq != null && hub.store.value("SELECT 1 FROM event WHERE kind IN ('trouble.helped','trouble.watched') AND ref=? AND json_extract(data,'$.source')=?", "trouble/" + row.id, e.seq)) return;
   if (kind === "task.done") {
     const original = hub.events.get(row.log);
-    const due = hub.now() + hub.setting("quietAfterFix") * 60_000, at = clock(due, hub.now());
-    const verified = helper.spec.verdict?.passed && helper.spec.verdict.by !== helper.owner;
+    const verified = Boolean(helper.spec.verdict?.passed && helper.spec.verdict.by !== helper.owner);
     if (classifyCauseLocation(row) === "program" && isDistributedInstall(hub)) {
       if (!verified) return escalate(hub, row);
       hub.live.awaitingSignedInstall = true;
@@ -486,13 +505,12 @@ export function proof(hub, e) {
         "Candidate repair for “{title}” was verified; install the signed release and repeat the failing step.", { source: e.seq });
       return;
     }
-    if (watchForRelapse(row, original)) {
-      if (!verified) return escalate(hub, row);
-      step(hub, row, { due, attempt: (row.attempt ?? 0) + 1, fixes: (row.fixes ?? 0) + 1, next: "The hub will watch for a recurrence until " + at + "." },
-        "A second agent verified the repair for “{title}”; the hub will watch for a recurrence until {at}.", { at, source: e.seq });
-      return arm(hub, row);
-    }
-    if (row.class === "hub" && verified) return solved(hub, row, e, { how: "repair" });
+    if (!verified) return escalate(hub, row);
+    const needsSessionProof = Boolean(row.session && original?.kind?.startsWith("session."));
+    watch(hub, row, e, "repair", {
+      awaitProof: needsSessionProof,
+      extra: { fixes: (row.fixes ?? 0) + 1 }
+    });
     const blocked = row.task && task.get(row.task);
     if (blocked?.state === "held" && blocked.zone === row.zone) {
       const code = "T" + blocked.number, zh = hub.setting("userLanguage") === "zh";
@@ -503,10 +521,7 @@ export function proof(hub, e) {
         why: zh ? `确认可以继续后，请运行 swarm task free ${code}。` : `Review the fix before resuming with swarm task free ${code}.`
       });
     }
-    step(hub, row, { due, attempt: (row.attempt ?? 0) + 1, fixes: (row.fixes ?? 0) + 1, next: "The hub will notify the coordinator if work has not resumed by " + at + "." },
-      "The repair for “{title}” was accepted; the hub will check for progress by {at}.", { at, source: e.seq });
-    arm(hub, row);
-    if (row.session && original?.kind?.startsWith("session.")) {
+    if (needsSessionProof) {
       hub.after(() => hub.modules.session.recover(hub, row.session, original.kind, true));
     }
     return;

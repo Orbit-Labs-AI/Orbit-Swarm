@@ -14,12 +14,12 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 `lead` | 1 | 4 | 0 | 0 | 0 | 0 | 4
 `member` | 7 | 9 | 7 | 10 | 0 | 10 | 4
 `zone` | 6 | 6 | 2 | 7 | 2 | 4 | 5
-`session` | 11 | 26 | 9 | 27 | 13 | 16 | 14
+`session` | 11 | 26 | 9 | 27 | 13 | 18 | 14
 `guard` | 16 | 10 | 8 | 13 | 0 | 8 | 4
 `post` | 3 | 3 | 2 | 4 | 1 | 6 | 4
 `surface` | 3 | 25 | 7 | 1 | 3 | 4 | 1
 `env` | 0 | 0 | 0 | 0 | 0 | 5 | 5
-`task` | 5 | 13 | 6 | 24 | 7 | 9 | 10
+`task` | 5 | 13 | 6 | 24 | 7 | 10 | 10
 `message` | 5 | 8 | 5 | 10 | 4 | 6 | 6
 `context` | 20 | 12 | 9 | 15 | 5 | 9 | 7
 `price` | 3 | 1 | 1 | 1 | 0 | 0 | 0
@@ -32,7 +32,7 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 `resource` | 14 | 6 | 3 | 7 | 4 | 4 | 3
 `share` | 2 | 2 | 2 | 5 | 2 | 4 | 0
 `run` | 2 | 4 | 3 | 10 | 5 | 8 | 6
-`check` | 3 | 7 | 5 | 18 | 3 | 9 | 8
+`check` | 3 | 7 | 5 | 18 | 3 | 9 | 9
 `repo` | 11 | 8 | 5 | 21 | 8 | 11 | 7
 `dispatch` | 0 | 6 | 1 | 4 | 11 | 19 | 14
 `search` | 2 | 0 | 1 | 0 | 1 | 1 | 0
@@ -122,7 +122,7 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 - **Verbs:** `agent.adopt`, `agent.allow`, `agent.back`, `agent.close`, `agent.find`, `agent.go`, `agent.hold`, `agent.refuse`, `agent.register`, `agent.resume`, `agent.set`, `agent.start`, `agent.visit`, `attach`, `enter`, `harness.add`, `harness.check`, `harness.drop`, `harness.set`, `harness.try`, `key.add`, `key.drop`, `leave`, `note`, `permit.drop`, `watch`
 - **Reads:** `agent.asks` (`asks`), `agent.list` (`sessions`), `agent.said` (`said`), `agent.show` (`session`), `harness.list` (`harnesses`), `key.list` (`keys`), `me` (`me`), `model.list` (`offers`), `permit.list` (`permits`)
 - **Events:** `session.allowed`, `session.asleep`, `session.back`, `session.blocked`, `session.ceiling`, `session.closed`, `session.compacted`, `session.ended`, `session.failed`, `session.free`, `session.gone`, `session.held`, `session.idle`, `session.lost`, `session.moved`, `session.opened`, `session.progress`, `session.refused`, `session.rescued`, `session.starting`, `session.still`, `session.stopped`, `session.stuck`, `session.succeeded`, `session.visited`, `session.waiting`, `session.working`; listens to `context.changed`, `context.dropped`, `context.moved`, `halt.off`, `hub.away`, `kit.allowed`, `limit.back`, `post.ended`, `post.held`, `resource.free`, `task.doing`, `task.done`, `task.dropped`, `task.held`, `task.verify`
-- **Uses of others:** tables: `artifact` (context), `device` (member), `lease` (resource), `message` (message), `node_line` (node), `notice` (human), `place` (repo), `post` (post), `proof` (check), `receipt` (message), `repo` (repo), `repo_local` (repo), `resource` (resource), `task` (task), `unread` (message), `zone` (zone); modules: `allowance`, `context`, `dispatch`, `env`, `human`, `message`, `post`, `repo`, `resource`, `surface`, `task`, `telemetry`, `trouble`, `usage`
+- **Uses of others:** tables: `artifact` (context), `device` (member), `lease` (resource), `message` (message), `node_line` (node), `notice` (human), `place` (repo), `post` (post), `proof` (check), `receipt` (message), `repo` (repo), `repo_local` (repo), `resource` (resource), `run` (run), `task` (task), `trouble` (trouble), `unread` (message), `zone` (zone); modules: `allowance`, `context`, `dispatch`, `env`, `human`, `message`, `post`, `repo`, `resource`, `surface`, `task`, `telemetry`, `trouble`, `usage`
 
 ## `guard`
 - **Files:** `modules/guard.mjs` and 10 files under `modules/guard/`
@@ -167,7 +167,7 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 - **Verbs:** `condition.add`, `condition.drop`, `plan.load`, `task.accept`, `task.add`, `task.drop`, `task.fail`, `task.free`, `task.hand`, `task.hold`, `task.pass`, `task.reopen`, `task.set`
 - **Reads:** `module.list` (`modules`), `plan.check` (`plan`), `task.chain` (`chain`), `task.graph` (`graph`), `task.list` (`tasks`), `task.show` (`task`)
 - **Events:** `edge.asked`, `edge.decided`, `edge.marked`, `edge.refused`, `edge.valid`, `plan.loaded`, `task.added`, `task.changed`, `task.doing`, `task.done`, `task.dropped`, `task.held`, `task.landing`, `task.late`, `task.orphaned`, `task.ready`, `task.round`, `task.saved`, `task.spent`, `task.stuck`, `task.verify`, `task.waiting`, `task.waits`, `task.wanted`; listens to `edge.*`, `plan.loaded`, `session.failed`, `task.*`, `task.dropped`, `zone.moved`
-- **Uses of others:** tables: `artifact` (context), `lease` (resource), `place` (repo), `point` (human), `proof` (check), `repo` (repo), `session` (session), `trouble` (trouble), `zone` (zone); modules: `check`, `context`, `dispatch`, `env`, `human`, `log`, `post`, `repo`, `resource`, `trouble`
+- **Uses of others:** tables: `artifact` (context), `lease` (resource), `place` (repo), `point` (human), `proof` (check), `pull` (repo), `repo` (repo), `session` (session), `trouble` (trouble), `zone` (zone); modules: `check`, `context`, `dispatch`, `env`, `human`, `log`, `post`, `repo`, `resource`, `trouble`
 
 ## `message`
 - **Files:** `modules/message.mjs` and 8 files under `modules/message/`
@@ -284,7 +284,7 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 - **Verbs:** `check.add`, `check.allow`, `check.drop`, `check.judge`, `check.run`, `check.set`, `check.try`
 - **Reads:** `check.judges` (`judges`), `check.list` (`checks`), `check.show` (`check`), `proof.list` (`proofs`), `proof.show` (`proof`)
 - **Events:** `check.added`, `check.allowed`, `check.aside`, `check.changed`, `check.dropped`, `check.judged`, `check.shaky`, `check.steady`, `check.turned`, `check.weak`, `judge.missed`, `judge.thin`, `proof.asked`, `proof.met`, `proof.needed`, `proof.revised`, `proof.undecided`, `proof.unmet`; listens to `check.allowed`, `context.changed`, `repo.landed`, `repo.moved`, `repo.reverted`, `secret.allowed`
-- **Uses of others:** tables: `artifact` (context), `place` (repo), `repo` (repo), `resource` (resource), `run` (run), `secret` (member), `session` (session), `task` (task), `zone` (zone); modules: `context`, `env`, `message`, `post`, `repo`, `run`, `task`, `type`
+- **Uses of others:** tables: `artifact` (context), `place` (repo), `repo` (repo), `resource` (resource), `run` (run), `secret` (member), `session` (session), `task` (task), `zone` (zone); modules: `context`, `env`, `message`, `post`, `repo`, `resource`, `run`, `task`, `type`
 
 ## `repo`
 - **Files:** `modules/repo.mjs` and 25 files under `modules/repo/`

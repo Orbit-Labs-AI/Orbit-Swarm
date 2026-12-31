@@ -315,12 +315,20 @@ export function isAccessReviewPending(stateDir = STATE) {
   catch { return true; } // An unreadable review is never permission to reopen.
 }
 
-export function completeAccessReview(stateDir = STATE, { reviewedBy = "user", now = Date.now() } = {}) {
+export function completeAccessReview(stateDir = STATE, { reviewedBy = "user", now = Date.now(), caller = local } = {}) {
+  if (!atTerminal(caller)) {
+    throw problemOf("right", "only the local owner in person may approve post-restore access review");
+  }
   const file = path.join(stateDir, "access-review.json");
   const prior = readJsonSafe(file);
   if (!prior) return { ok: true, alreadyClear: true };
   writeJsonAtomic(file, { ...prior, required: false, reviewedBy, reviewedAt: now });
   return { ok: true, reviewedBy, reviewedAt: now };
+}
+
+export function handleAccessReview(stateDir = STATE, { approve = false, reviewedBy = "user", now = Date.now(), caller = local } = {}) {
+  if (approve) return completeAccessReview(stateDir, { reviewedBy, now, caller });
+  return { pending: isAccessReviewPending(stateDir) };
 }
 
 export async function fetchItem(hub, dir, ref, options = {}) {

@@ -75,6 +75,20 @@ test("F2 a settled notice is offered to be put right only while there is somethi
   try { assert.deepEqual([await isOffered({ may: [] }), await isOffered({ may: ["pass", "drop"] })], [false, true]); }
   finally { state.notices = before; for (const one of refused) if (one.includes("9001")) refused.delete(one); }
 });
+test("H2 Put it right is offered to every original voter, not only the last one", async () => {
+  const { notices } = await web("notices"), { state } = await web("store"), before = { notices: state.notices, who: state.who }, now = Date.now();
+  const row = (who, answers) => ({ id: 9002, form: "decide", type: "question", title: "Two voices", zone: "core", by: "hub", to: ["alice", "bob"], at: now, rev: 3, state: "settled", settled: now, how: "chosen", may: ["yes", "no"], options: [{ key: "yes", text: "Yes" }, { key: "no", text: "No" }], answers });
+  const offered = async (who, answers) => { state.who = { person: who, rights: { core: 4 } }; state.notices = [...(before.notices ?? []), row(who, answers)]; const tree = await drawn(() => notices({ item: "9002" })); return nodes([tree]).some((one) => one.tag === "button" && wordsIn([one]).trim() === "Put it right"); };
+  speak("en");
+  try {
+    const both = [{ by: "alice", rev: 3, choice: "yes", at: now }, { by: "bob", rev: 3, choice: "yes", at: now }];
+    assert.equal(await offered("alice", both), true, "the original voter who is not last may still correct");
+    assert.equal(await offered("carol", both), false, "somebody who did not answer cannot");
+  } finally {
+    state.notices = before.notices; state.who = before.who;
+    for (const one of refused) if (one.includes("9002")) refused.delete(one);
+  }
+});
 test("S62 a halt is not called whole before every machine has said so, and names the one that can't be reached", async () => {
   const { machinesOf: told, titleOf: named } = await web("halts");
   await web("team"); // the page has its word for agents from there

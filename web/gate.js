@@ -24,7 +24,7 @@ export const onVain = (hear) => void hearers.add(hear);
 function next() {
   clearTimeout(timer);
   const left = opensIn();
-  if (left) timer = setTimeout(next, left);
+  if (left) { timer = setTimeout(next, left); timer?.unref?.(); }
   else while (queue.length && out < width) { out++; queue.shift()(); }
 }
 /** Somebody presses "Connect now", comes back to the page, or the device says that it has a line again: the next try goes at once, and waits for none that is still under way on the old one. */

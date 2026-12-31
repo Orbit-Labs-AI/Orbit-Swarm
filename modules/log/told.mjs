@@ -252,7 +252,7 @@ export const told = {
   "machine.watch.short": ["File watchers are running low on “{title}”.", "File watchers are running low."],
   "machine.leftover": ["Cleaned up leftover processes on “{title}”.", "Found leftover processes."],
   "machine.fault": ["A machine error occurred on “{title}”.", "A machine error occurred."],
-  "peer.drift": ["A peer machine's clock drifted."],
+  "peer.drift": ["A peer machine could not sync."],
   "peer.split": ["Peer machines diverged and need reconciliation."],
   "secret.allowed": ["{who} allowed a secret for {what}.", "{who} allowed a secret."],
   "secret.used": ["{who} used an approved secret."],

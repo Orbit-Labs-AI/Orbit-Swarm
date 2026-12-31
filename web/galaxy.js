@@ -52,6 +52,7 @@ export function formOf(tasks, isRound = false) {
     const [begun, ...later] = strands[0].waves, lines = later.length ? later.toSorted((a, b) => a - b)[later.length >> 1] : first, arms = min(lines, most);
     return lines > 4 ? { form: "ring", arms: 1 } : { form: arms === 2 && 3 * begun >= first ? "barred" : "spiral", arms };
   }
+  if (sizes.filter((many) => many >= 2 * LONG).length >= 5) return { form: "ring", arms: 1 };
   if (first < 2.5 * LONG && sizes.length >= 5) return { form: "flock", arms: 1 };
   if (second >= 0.55 * first && third <= 0.5 * second) return { form: "barred", arms: 2 };
   return { form: "spiral", arms: max(2, min(most, sizes.filter((many) => many >= LONG && many >= 0.3 * first).length)) };

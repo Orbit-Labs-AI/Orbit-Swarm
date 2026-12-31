@@ -1,0 +1,43 @@
+name: Feature or RFC proposal
+description: Propose a new capability, breaking change, protocol update, or architectural RFC.
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Proposal type
+      options:
+        - Feature
+        - Breaking change or protocol RFC
+        - Architecture or module change
+        - Documentation or governance
+    validations: { required: true }
+  - type: textarea
+    id: goal
+    attributes:
+      label: Problem and user goal
+      description: What problem does this solve, and for whom? 中文也可以。
+    validations: { required: true }
+  - type: textarea
+    id: design
+    attributes:
+      label: Proposed design and alternatives
+      description: Describe the minimal design that fits the kernel/module boundaries and alternatives you considered.
+    validations: { required: true }
+  - type: textarea
+    id: impact
+    attributes:
+      label: Contract, compatibility, and security impact
+      description: Note any changes to CLI commands, HTTP/protocol version, SQLite schema floor, permissions, OS sandbox, supply chain, or EN/ZH docs.
+    validations: { required: true }
+  - type: textarea
+    id: nongoals
+    attributes:
+      label: Non-goals and scope boundaries
+      description: Explicitly list what this proposal will not change.
+  - type: textarea
+    id: criteria
+    attributes:
+      label: Acceptance criteria
+      description: How will we verify this works deterministically offline?
+    validations: { required: true }

@@ -36,8 +36,18 @@ try {
       if (retry) { now = retry.at; await retry.run(); }
     }
     const handled = trouble && hub.tables.trouble.get(trouble.id).state;
-    // A successful check has to match the original cause through the ordinary proof handler.
+    // A successful check has to match the original cause through the ordinary proof handler,
+    // enter the watch window, and close to solved only on clean expiry.
     hub.emit("run.passed", { ...fields, by: "hub", level: 0, data: { thing: fields.thing, code } });
+    const afterProof = trouble && hub.tables.trouble.get(trouble.id);
+    if (afterProof?.state === "watched") {
+      const watchTimer = timers.get("trouble " + trouble.id);
+      if (watchTimer) {
+        timers.delete("trouble " + trouble.id);
+        now = watchTimer.at;
+        await watchTimer.run();
+      }
+    }
     const closed = !!trouble && hub.tables.trouble.get(trouble.id).state === "solved";
     results.push({ class: cls, code, noticed, handled, ...(provider && { retried: retries === 1 }), closed });
   }

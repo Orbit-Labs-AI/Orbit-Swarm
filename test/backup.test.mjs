@@ -206,6 +206,7 @@ describe("K3 verified backup, GC coordination, trial verification, erasure barri
     t.after(() => board.end());
 
     const remoteDir = fs.mkdtempSync(path.join(root, "remote-"));
+    fs.writeFileSync(path.join(remoteDir, ".swarm-mount"), "");
     const ks = createBackupKeyStore({ stateDir: board.stateDir });
     const { keyId, key } = ks.ensureKey();
 
@@ -314,6 +315,7 @@ describe("K3 verified backup, GC coordination, trial verification, erasure barri
     const board = await makeSeededBoard("bk-fault");
     t.after(() => board.end());
     const remoteDir = fs.mkdtempSync(path.join(root, "remote-fault-"));
+    fs.writeFileSync(path.join(remoteDir, ".swarm-mount"), "");
     const ks = createBackupKeyStore({ stateDir: board.stateDir });
     const { key } = ks.ensureKey();
 
@@ -414,6 +416,7 @@ describe("K3 verified backup, GC coordination, trial verification, erasure barri
     const board = await makeSeededBoard("bk-erase");
     t.after(() => board.end());
     const remoteDir = fs.mkdtempSync(path.join(root, "remote-erase-"));
+    fs.writeFileSync(path.join(remoteDir, ".swarm-mount"), "");
     const key = generateBackupKey();
 
     const snap = await backup({

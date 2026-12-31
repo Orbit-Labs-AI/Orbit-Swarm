@@ -5,8 +5,8 @@ import { offers as harnessOffers } from "../../harness/index.mjs";
 import { isPlay } from "../session/runtime.mjs";
 import { tell } from "../message.mjs";
 import { addTask, move } from "../task.mjs";
-import { codeInfo, isHumanOnly, titleOf } from "./codes.mjs";
-import { admitTraceAttempt, decide, RECURRENCE_REPAIR_AT, utcDay } from "./retry.mjs";
+import { codeInfo, isHumanOnly, isNeverRetried, isNeverSilenced, titleOf } from "./codes.mjs";
+import { admitTraceAttempt, decide, isUncertainEffect, RECURRENCE_REPAIR_AT, utcDay, watchWindow } from "./retry.mjs";
 import { planRelease, active, nameOf, upstream } from "./behind.mjs";
 import { BURST_WINDOW_MS, freshGate, gateClaimProbe, gateDue, gateFail, gateWake } from "./gate.mjs";
 import { ExpectRegistry } from "./expect.mjs";
@@ -90,7 +90,8 @@ export function watchEffort(hub, session, facts) {
     }[code];
     if (state.escalated) continue;
     hub.emit("session.stuck", { ref: "session/" + s.name, by: "hub", zone: s.zone, text, level: 1,
-      data: { who: s.name, code, task: s.task, review: !signal.confirmed } });
+      class: "hang", code, thing: "session/" + s.name,
+      data: { who: s.name, code, thing: "session/" + s.name, task: s.task, review: !signal.confirmed } });
     const progress = state.lastAdvanceAt;
     const current = () => {
       if (hub.closing || !state.warned.has(code) || state.lastAdvanceAt !== progress || !tracker.has(s.name) || tracker.state(s.name) !== state) return false;
@@ -266,8 +267,8 @@ export const delays = {
   verify: [5, 15],
   "session.waiting": [60, 120, 180, 240],
   "session.blocked": [0],
-  "session.still": [30, 90],
-  "session.lost": [0, 10],
+  "session.still": [0, 90, 90],
+  "session.lost": [0, 10, 60, 300],
   "session.unreachable": [30, 60, 90],
   "session.failed": [10, 30]
 };
@@ -281,7 +282,9 @@ const requests = {
   payment: ["Check the payment for the model service", "The service has suspended work until payment is settled.",
     "请检查模型服务的付款状态", "服务因付款问题暂停，处理后才能继续。"],
   permission: ["Review the request for permission", "The agent must wait for your permission before continuing.",
-    "请查看授权请求", "Agent 需要你的许可才能继续。"]
+    "请查看授权请求", "Agent 需要你的许可才能继续。"],
+  unverified: ["Decide on an unverified repair", "24 hours passed with no opportunity to verify recovery; it was not closed automatically.",
+    "请决定尚未验证的修复", "已经过去 24 小时仍无验证机会，系统不会自动宣布已修好，请决定是否关闭或继续观察。"]
 };
 
 export function humanAction(e) {
@@ -458,6 +461,97 @@ export function schedule(hub, row, due) {
 
 export const watchForRelapse = (row, e) => e?.kind === "hub.fault" || row.class === "machine" || row.state === "watched";
 
+export function episodeIntervals(hub, row) {
+  const lastSolvedSeq = hub.store.value(
+    "SELECT max(seq) FROM event WHERE kind = 'trouble.solved' AND ref = ?",
+    "trouble/" + row.id
+  ) ?? 0;
+  const rows = hub.store.all(
+    "SELECT at FROM event WHERE trouble = ? AND level >= 2 AND seq > ? ORDER BY at ASC, seq ASC",
+    row.id, lastSolvedSeq
+  );
+  const intervals = [];
+  for (let i = 1; i < rows.length; i++) {
+    const gap = rows[i].at - rows[i - 1].at;
+    if (Number.isFinite(gap) && gap >= 0) intervals.push(gap);
+  }
+  return intervals;
+}
+
+export function watchMeta(hub, row) {
+  const raw = hub.store.value(
+    "SELECT data FROM event WHERE kind = 'trouble.watched' AND ref = ? ORDER BY seq DESC LIMIT 1",
+    "trouble/" + row.id
+  );
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch { return null; }
+}
+
+export function isAwaitingProof(hub, row) {
+  if (!row || row.state !== "watched") return false;
+  return Boolean(watchMeta(hub, row)?.awaitProof);
+}
+
+export function watch(hub, row, proofEvent, how, { awaitProof = false, extra = {}, by = "hub", eventData = {} } = {}) {
+  if (!row || row.solved != null) return;
+  const zh = isZh(hub);
+  const now = hub.now();
+  const resolvedHow = how ?? row.how ?? (row.fixes > 0 ? "repair" : row.tries > 0 ? "retry" : "itself");
+  const intervals = episodeIntervals(hub, row);
+  const least = (hub.settings?.has?.("watchLeast") ? hub.setting("watchLeast") : 5) * 60_000;
+  const w = watchWindow(intervals, { least });
+  const watchMs = awaitProof ? w.maxIdleMs : w.ms;
+  const due = now + watchMs;
+  const at = clock(due, now);
+  const attempt = (row.attempt ?? 0) + 1;
+  const next = awaitProof
+    ? (zh ? `等待验证机会，若在 ${at} 前仍无验证将交回负责人决定。` : `Waiting for verification; if none occurs by ${at}, the owner will decide.`)
+    : (zh ? `正在观察是否复发，至 ${at}。` : `Watching for recurrence until ${at}.`);
+  const say = awaitProof
+    ? "Repair ready for “{title}”; waiting up to 24 h for verification before asking the owner."
+    : "Recovery proof observed for “{title}”; watching for recurrence until {at}.";
+  const hadHumanAsk = row.state === "human" || row.notice != null;
+  hub.at(timer(row));
+  step(hub, row, {
+    ...extra,
+    state: "watched",
+    how: resolvedHow,
+    due,
+    attempt,
+    ...(hadHumanAsk ? { notice: null } : {}),
+    next
+  }, say, {
+    by,
+    at,
+    source: proofEvent?.seq,
+    how: resolvedHow,
+    awaitProof: Boolean(awaitProof),
+    watchMs,
+    meanGap: w.meanGap,
+    maxIdleMs: w.maxIdleMs,
+    ...eventData
+  });
+  if (hadHumanAsk) {
+    hub.modules.human?.settle?.(hub, "trouble/" + row.id, "watched");
+    hub.modules.human?.settle?.(hub, "trouble:" + row.id, "watched");
+  }
+  arm(hub, { ...row, due, attempt });
+  return hub.tables.trouble.get(row.id);
+}
+
+function finishWatch(hub, row, e) {
+  const meta = watchMeta(hub, row);
+  if (meta?.awaitProof) {
+    const chief = chiefOf(hub, row.zone);
+    if (chief) {
+      tellChief(hub, row, "No progress followed the repair within 24 hours. Decide whether to close, keep watching, or reassign.");
+    }
+    return ask(hub, row, "unverified");
+  }
+  const how = row.how ?? meta?.how ?? (row.fixes > 0 ? "repair" : row.tries > 0 ? "retry" : "itself");
+  return solved(hub, row, e, { how });
+}
+
 export function escalate(hub, row) {
   const zh = isZh(hub);
   hub.at(timer(row));
@@ -485,12 +579,98 @@ function escalateRetry(hub, row, work, ev, then = "coordinator") {
   return deferRetry(hub, row, next);
 }
 
+function canonicalFault(row, ev) {
+  if (!ev) return { class: row.class, code: row.code, thing: row.thing, data: {} };
+  return {
+    ...ev,
+    class: ev.class ?? row.class,
+    code: ev.code ?? ev.data?.code ?? row.code,
+    thing: ev.thing ?? ev.data?.thing ?? row.thing
+  };
+}
+
+function retryGuardContext(hub, row, fault) {
+  const zone = row?.zone ?? fault?.zone ?? null;
+  const zoneRow = zone ? hub.tables.zone?.get(zone) : null;
+  const zoneHeld = Boolean(
+    zoneRow?.held ||
+    (zone && hub.modules.human?.halted?.(hub, "zone/" + zone)?.length)
+  );
+  const session = row?.session ? hub.tables.session?.get(row.session) : null;
+  const halted = Boolean(
+    hub.rest ||
+    fault?.data?.halt ||
+    (session && hub.modules.human?.halted?.(hub, session)?.length) ||
+    (row?.task && hub.modules.human?.halted?.(hub, "task/" + row.task)?.length) ||
+    (!session && !row?.task && !zone && hub.modules.human?.halted?.(hub, "*")?.length)
+  );
+  let stepCrashes = Number(fault?.data?.stepCrashes ?? 0) || 0;
+  const stepName = fault?.data?.step ?? row?.site ?? null;
+  if (stepName) {
+    if (hub.skipped?.has?.(stepName)) stepCrashes = Math.max(stepCrashes, 2);
+    else if (row?.class === "hub" || fault?.kind === "hub.fault" || fault?.kind === "hub.crash") {
+      const recent = hub.store.value(
+        "SELECT count(*) FROM event WHERE kind IN ('hub.fault','hub.crash') AND at>=? AND json_extract(data,'$.step')=?",
+        hub.now() - 10 * 60_000, stepName
+      ) ?? 0;
+      const alreadyStored = fault?.seq != null && Boolean(hub.store.value("SELECT 1 FROM event WHERE seq = ?", fault.seq));
+      const total = recent + (alreadyStored ? 0 : 1);
+      stepCrashes = Math.max(stepCrashes, total);
+    }
+  }
+  return { zoneHeld, halted, stepCrashes };
+}
+
+function stopAccountGateIfNeeded(hub, row, fault, now) {
+  const code = fault?.code ?? row?.code;
+  const status = fault?.data?.status ?? (code === "signed.out" ? 401 : code === "credit.empty" ? 402 : null);
+  if ((code === "signed.out" || code === "credit.empty" || status === 401 || status === 402) && isGatedTarget(row.thing)) {
+    const gates = hub.tables.gate;
+    const cur = gates.get(row.thing) ?? freshGate(row.thing);
+    const { row: nextGate } = gateFail(cur, { target: row.thing, now, status, code });
+    gates.put(nextGate);
+  }
+}
+
 function unresolved(hub, row, fault) {
-  if (!fault || decide(fault, { row, now: hub.now() }).action !== "unsure") return false;
+  if (!fault) return false;
+  const candidate = canonicalFault(row, fault);
+  const uncertain = isUncertainEffect(candidate, row?.thing ?? candidate.thing) ||
+    decide(candidate, { row, now: hub.now() }).action === "unsure";
+  if (!uncertain) return false;
+  if (isHumanOnly(candidate) || codeInfo(candidate.class, candidate.code)?.then === "person") {
+    stopAccountGateIfNeeded(hub, row, candidate, hub.now());
+    ask(hub, row, humanAction(candidate) ?? "person");
+    return true;
+  }
   const zh = isZh(hub);
-  const en = "The coordinator must check the original job before retrying; its result is unknown.";
-  deferRetry(hub, row, zh ? "原操作结果未知，重试前请协调员先核查。" : en, en);
+  const key = candidate.data?.idempotencyKey ?? candidate.data?.key;
+  const keyHintEn = key ? ` (idempotency key ${mask(String(key))})` : "";
+  const keyHintZh = key ? `（幂等键 ${mask(String(key))}）` : "";
+  const en = `The coordinator must reconcile the original job${keyHintEn} before retrying; its result is unknown.`;
+  const zhText = `原操作结果未知，重试前请协调员先核查原操作${keyHintZh}或交由人工决定。`;
+  deferRetry(hub, row, zh ? zhText : en, en);
   return true;
+}
+
+function handleNeverRetried(hub, row, work, fault, guardCtx) {
+  if (unresolved(hub, row, fault)) return;
+  stopAccountGateIfNeeded(hub, row, fault, hub.now());
+  const action = humanAction(fault);
+  if (action) return ask(hub, row, action);
+  if (isHumanOnly(fault)) return ask(hub, row, "person");
+  if (fault.class === "repository" && fault.code === "undo") {
+    const next = isZh(hub) ? "请协调员决定保留哪一组改动。" : "Ask the coordinator which changes to keep.";
+    return deferRetry(hub, row, next);
+  }
+  if (guardCtx?.zoneHeld || guardCtx?.halted) {
+    const zh = isZh(hub);
+    const next = zh ? "作用域已暂停或扣留，自动重试已停止。" : "Automatic retry stopped because the scope is held or halted.";
+    return deferRetry(hub, row, next);
+  }
+  const info = codeInfo(fault.class, fault.code);
+  const then = info?.then ?? "coordinator";
+  return escalateRetry(hub, row, work, fault, then);
 }
 
 function admit(hub, row) {
@@ -513,10 +693,20 @@ export function retry(hub, id, due, expectedAttempt, sourceEvent = null) {
   if (!row || hub.closing) return;
   if (expectedAttempt != null && (row.attempt ?? 0) !== expectedAttempt) return;
   const e = hub.events.get(row.log) ?? (sourceEvent?.seq === row.log ? sourceEvent : null);
-  if (row.state === "watched") return solved(hub, row, e, { how: row.fixes > 0 ? "repair" : "itself" });
+  if (row.state === "watched") return finishWatch(hub, row, e);
   if (row.state === "helped") return watchForRelapse(row, e) ? solved(hub, row, e, { how: "repair" }) : escalate(hub, row);
   if (row.state === "open") return escalate(hub, row);
-  if (unresolved(hub, row, e)) return;
+  const fault = canonicalFault(row, e);
+  const guardCtx = retryGuardContext(hub, row, fault);
+  if (unresolved(hub, row, fault)) return;
+  const humanConfirmed = Boolean(hub.live.humanConfirmedRetry?.delete(row.id));
+  if (isNeverRetried(fault, guardCtx)) {
+    const canProceedAfterHuman = humanConfirmed && !guardCtx.zoneHeld && !guardCtx.halted
+      && fault.data?.sent !== "yes" && fault.data?.sent !== "maybe";
+    if (!canProceedAfterHuman) {
+      return handleNeverRetried(hub, row, row.task && hub.tables.task.get(row.task), fault, guardCtx);
+    }
+  }
   if (e?.kind?.startsWith("limit.")) return hub.modules.allowance.back(hub, nameOf(e.ref, "account"));
   if (e?.data?.retry) {
     const task = hub.tables.task.get(row.task);
@@ -551,19 +741,29 @@ export function retry(hub, id, due, expectedAttempt, sourceEvent = null) {
   }
   const retrySpec = e?.kind && hub.retries?.get(e.kind);
   if (retrySpec) {
-    if (row.tries >= retrySpec.after.length) {
-      return escalateRetry(hub, row, row.task && hub.tables.task.get(row.task), e, retrySpec.then ?? "coordinator");
+    const work = row.task && hub.tables.task.get(row.task);
+    if (row.tries >= retrySpec.after.length || (typeof retrySpec.canRetry === "function" && !retrySpec.canRetry(hub, row, e))) {
+      if (typeof retrySpec.onExhausted === "function" && retrySpec.onExhausted(hub, row, work, e)) return;
+      return escalateRetry(hub, row, work, e, retrySpec.then ?? "coordinator");
     }
     if (!probe && !admit(hub, row)) return;
     const tries = row.tries + 1;
     const attempt = (row.attempt ?? 0) + 1;
-    const zh = hub.setting("userLanguage") === "zh";
+    const zh = isZh(hub);
     const next = zh ? "调度服务正在重试。" : "The hub is trying again.";
     step(hub, row, { tries, due: null, attempt, next },
       "The hub tried to resume “{title}” and is waiting for a response.", { tries });
     const updated = hub.tables.trouble.get(row.id) ?? row;
     const out = retrySpec.again(hub, updated, e);
-    if (out && typeof out.then === "function") out.catch(err => hub.log("module retry failed:", err?.message ?? err));
+    if (out && typeof out.then === "function") {
+      out.catch(err => hub.log("module retry failed:", err?.message ?? err));
+    } else if (out && Number.isFinite(out.nextDueMs) && out.nextDueMs >= 0) {
+      const followDue = now + out.nextDueMs;
+      const followAttempt = (updated.attempt ?? attempt) + 1;
+      const followNext = out.next ?? (zh ? `将于 ${clock(followDue, now)} 进行下一步检查。` : "Waiting for progress until " + clock(followDue, now) + ".");
+      hub.tables.trouble.set(row.id, { due: followDue, attempt: followAttempt, next: followNext });
+      arm(hub, { ...updated, due: followDue, attempt: followAttempt });
+    }
     return;
   }
   const pauses = delays[e?.kind];
@@ -572,10 +772,19 @@ export function retry(hub, id, due, expectedAttempt, sourceEvent = null) {
     return help(hub, row, row.task && hub.tables.task.get(row.task), e);
   }
   if (!probe && !admit(hub, row)) return;
-  const tries = row.tries + 1, next = now + 1000 * (pauses[tries] ?? 60);
-  step(hub, row, { tries, due: next, attempt: (row.attempt ?? 0) + 1, next: "The hub is waiting for a response until " + clock(next, now) + "." },
-    "The hub tried to resume “{title}” and is waiting for a response.", { tries });
-  arm(hub, row);
+  const currentIdx = row.tries;
+  const tries = currentIdx + 1;
+  const nextDelay = pauses[tries];
+  const attempt = (row.attempt ?? 0) + 1;
+  if (nextDelay != null) {
+    const next = now + 1000 * nextDelay;
+    step(hub, row, { tries, due: next, attempt, next: "The hub is waiting for a response until " + clock(next, now) + "." },
+      "The hub tried to resume “{title}” and is waiting for a response.", { tries });
+    arm(hub, { ...row, due: next, attempt });
+  } else {
+    step(hub, row, { tries, due: null, attempt, next: "The hub made its final automatic retry and is waiting for a response." },
+      "The hub tried to resume “{title}” and is waiting for a response.", { tries });
+  }
   hub.after(() => hub.modules.session.recover(hub, s.name, e.kind));
 }
 
@@ -587,21 +796,38 @@ export function respond(hub, row, work, e) {
       if (hub.live.faultDecideFail) throw new Error("injected policy failure");
 
       const now = hub.now();
+      const fault = canonicalFault(row, ev);
+      const guardCtx = retryGuardContext(hub, row, fault);
       const until = ev?.data?.until != null ? Number(ev.data.until)
         : ev?.data?.retryAfter != null ? now + Number(ev.data.retryAfter) * 1000 : null;
 
-      if ((row.back ?? 0) >= RECURRENCE_REPAIR_AT) return help(hub, row, work, ev);
+      // 1. Human-only / explicit human actions always take precedence over silence and retries.
+      const directAction = humanAction(fault);
+      if (directAction || isHumanOnly(fault)) {
+        stopAccountGateIfNeeded(hub, row, fault, now);
+        return ask(hub, row, directAction ?? "person");
+      }
 
+      // 2. Announced silence (never silences access/data/halt/permission; never schedules retries).
       const exp = expectsOf(hub);
-      if (exp.isSilenced({ class: row.class, code: row.code, thing: row.thing }, { zone: row.zone, person: row.person, scope: row.scope, machine: row.machine, now })) {
+      if (!isNeverSilenced(fault) && exp.isSilenced({ class: row.class, code: row.code, thing: row.thing }, { zone: row.zone, person: row.person, scope: row.scope, machine: row.machine, now })) {
         return step(hub, row, { state: "quiet", due: null, next: "Covered by announced silence." }, "“{title}” is covered by an announced silence.");
       }
 
+      // 3. Explanatory root cause collapses symptoms behind the root (never schedules independent retries).
       const rootId = upstream(hub, row);
       if (rootId != null) {
         return step(hub, row, { state: "behind", behind: rootId, due: null, next: `Waiting on root trouble #${rootId}.` },
           `“{title}” stands behind trouble #${rootId}.`, { behind: rootId });
       }
+
+      // 4. Uncertain external effects (sent: yes/maybe) and never-retried codes/guards never schedule retries.
+      if (unresolved(hub, row, fault)) return;
+      if (isNeverRetried(fault, guardCtx)) {
+        return handleNeverRetried(hub, row, work, fault, guardCtx);
+      }
+
+      if ((row.back ?? 0) >= RECURRENCE_REPAIR_AT) return help(hub, row, work, ev);
 
       if (isGatedTarget(row.thing) && ["provider", "network", "allowance"].includes(row.class) && ev?.kind !== "limit.low") {
         const status = ev?.data?.status ?? (row.code === "signed.out" ? 401 : row.code === "credit.empty" ? 402 : null);
@@ -617,7 +843,7 @@ export function respond(hub, row, work, e) {
           return ask(hub, row, (row.code === "credit.empty" || status === 402) ? "payment" : "login");
         }
         if (nextGate.mode === "shut" && nextGate.due != null) {
-          if (unresolved(hub, row, ev)) return;
+          if (unresolved(hub, row, fault)) return;
           const floorDue = until != null ? Math.max(nextGate.due, until) : nextGate.due;
           return schedule(hub, row, floorDue);
         }
@@ -628,10 +854,6 @@ export function respond(hub, row, work, e) {
         return deferRetry(hub, row, row.what);
       }
       if (row.code === "prompt.waits" && row.class === "hang") return deferRetry(hub, row, row.what);
-      if (row.code === "undo" && row.class === "repository") {
-        const next = hub.setting("userLanguage") === "zh" ? "请协调员决定保留哪一组改动。" : "Ask the coordinator which changes to keep.";
-        return deferRetry(hub, row, next);
-      }
       if (row.code === "clock.jump" && row.class === "machine") {
         const next = hub.setting("userLanguage") === "zh"
           ? "请检查本机系统时间同步设置。"
@@ -640,22 +862,23 @@ export function respond(hub, row, work, e) {
         return step(hub, row, { state: "open", due: null, helper: null, next },
           "The system clock jumped; check clock synchronization on this machine.");
       }
-      const action = humanAction(ev);
-      if (action) return ask(hub, row, action);
-      if (isHumanOnly(row)) return ask(hub, row, "person");
       if (ev?.kind?.startsWith("limit.") && until != null) return schedule(hub, row, until + 5000);
 
       if (ev?.data?.retry) {
-        if (unresolved(hub, row, ev)) return;
+        if (unresolved(hub, row, fault)) return;
         const delay = delays[ev.data.retry]?.[row.tries];
         const due = delay != null ? Math.max(now + delay * 1000, until ?? 0) : null;
         return due != null ? schedule(hub, row, due) : help(hub, row, work, ev);
       }
       const retrySpec = ev?.kind && hub.retries?.get(ev.kind);
       if (retrySpec) {
-        if (unresolved(hub, row, ev)) return;
-        const delaySec = retrySpec.after[row.tries];
-        if (delaySec == null) return escalateRetry(hub, row, work, ev, retrySpec.then ?? "coordinator");
+        if (unresolved(hub, row, fault)) return;
+        const blocked = typeof retrySpec.canRetry === "function" && !retrySpec.canRetry(hub, row, ev);
+        const delaySec = blocked ? null : retrySpec.after[row.tries];
+        if (delaySec == null) {
+          if (typeof retrySpec.onExhausted === "function" && retrySpec.onExhausted(hub, row, work, ev)) return;
+          return escalateRetry(hub, row, work, ev, retrySpec.then ?? "coordinator");
+        }
         const due = Math.max(now + delaySec * 1000, until ?? 0);
         if (due > now) return schedule(hub, row, due);
         const attempt = (row.attempt ?? 0) + 1;
@@ -667,7 +890,7 @@ export function respond(hub, row, work, e) {
         if (codeInfo(row.class, row.code)?.then === "person") return ask(hub, row, "person");
         return help(hub, row, work, ev);
       }
-      if (unresolved(hub, row, ev)) return;
+      if (unresolved(hub, row, fault)) return;
       const due = Math.max(now + delay * 1000, until ?? 0);
       if (due > now) return schedule(hub, row, due);
       const attempt = (row.attempt ?? 0) + 1;

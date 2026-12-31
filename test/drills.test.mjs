@@ -371,6 +371,7 @@ describe("K8 §4.9 operational failure drills (Drills 1–5)", { timeout: 25_000
     const oldState = path.join(oldHost, "state");
     const oldDb = path.join(oldState, DB_NAME);
     const secondMount = fs.mkdtempSync(path.join(root, "drill5-offsite-"));
+    fs.writeFileSync(path.join(secondMount, ".swarm-mount"), "");
 
     const started = await begin({ db: oldDb, socket: socketAt("hub", oldHost, root), port: null, mode: "normal" });
     started.hub.objects = new Objects(started.hub);

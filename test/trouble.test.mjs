@@ -158,8 +158,8 @@ test("a recurring hub fault has a single urgent fix ahead of verification, no he
   assert.match(updated.steps.at(-1).text, /repair/i);
 });
 
-test("conflicting work waits for a landing, not a helper's claim; a full disk goes to an agent, not the owner", t => {
-  const { hub } = terminal(t);
+test("conflicting work waits for a landing, not a helper's claim; a full disk goes to an agent, not the owner", async t => {
+  const { hub, go } = terminal(t);
   const task = addTask(hub, { title: "Read pages", zone: "core", state: "doing" }, "Lee"), ref = "task/" + task.id;
   hub.emit("repo.failed", { ref, zone: "core", level: 2, text: "Changes conflict.", detail: "conflict in parser" });
   const issue = hub.read("troubles", { class: "repository" }).rows[0];
@@ -168,6 +168,8 @@ test("conflicting work waits for a landing, not a helper's claim; a full disk go
   assert.equal(hub.read("trouble", { id: issue.id }).state, "helped");
   assert.match(JSON.stringify(hub.read("trouble", { id: issue.id }).steps), /overlapped/);
   hub.emit("repo.landed", { ref, zone: "core" });
+  assert.equal(hub.read("trouble", { id: issue.id }).state, "watched");
+  await go("trouble " + issue.id);
   assert.equal(hub.read("trouble", { id: issue.id }).state, "solved");
   assert.equal(hub.read("troubles").rows.length, 0);
   hub.emit("hub.fault", { level: 3, machine: "mini", text: "ENOSPC: no space left on device" });
@@ -208,31 +210,50 @@ test("the provider is away for ten minutes: retries grow, survive restart, then 
   }
   assert.equal(sent.length, 4);
   hub.emit("session.working", { ref });
+  assert.equal(hub.read("trouble", { id: issue.id }).state, "watched");
+  await go(key);
   assert.equal(hub.dueAt(key), undefined);
   assert.equal(hub.read("trouble", { id: issue.id }).state, "solved");
   assert.equal(hub.tables.task.count(), 0);
 });
 
-test("a pane in a crash loop and a hung agent use bounded attempts before a single urgent repair", async t => {
-  const { hub, go } = terminal(t);
+test("a pane in a crash loop and a hung agent use bounded attempts before escalation", async t => {
+  const { hub, go, sent } = terminal(t);
   const attempts = t.mock.method(hub.modules.session, "recover", () => {});
-  for (const [name, kind, state, category] of [["Max", "lost", "lost", "crash"], ["May", "still", "working", "hang"]]) {
-    person(hub, name, { state });
-    const ref = "session/" + name, fail = () => hub.emit("session." + kind, { level: 2, ref });
-    fail();
-    const [issue] = hub.read("troubles", { class: category }).rows, key = "trouble " + issue.id;
-    for (let n = 0; n < 5 && hub.dueAt(key); n++) {
-      await go(key);
-      if (category === "crash") fail();
-    }
-    const end = hub.read("trouble", { id: issue.id });
-    assert.equal(end.state, "helped");
-    assert.ok(end.tries > 0 && end.tries <= 3);
-    assert.ok(end.steps.every(step => step.text && step.by));
-    assert.equal(hub.dueAt(key), undefined);
-    assert.equal(hub.tables.task.count("id = ?", end.helper), 1);
+  const interrupts = t.mock.method(hub.modules.session, "interrupt", () => true);
+  const reopens = t.mock.method(hub.modules.session, "reopenConversation", () => true);
+
+  // Max: session.lost retries [0, 10, 60, 300] then dispatches one urgent repair
+  person(hub, "Max", { state: "lost" });
+  const crash = () => hub.emit("session.lost", { level: 2, ref: "session/Max" });
+  crash(); // try 1 immediately (0s)
+  const [crashIssue] = hub.read("troubles", { class: "crash" }).rows, crashKey = "trouble " + crashIssue.id;
+  for (let n = 0; n < 4; n++) {
+    crash();
+    if (hub.dueAt(crashKey)) await go(crashKey);
   }
-  assert.ok(attempts.mock.callCount() >= 2);
+  const crashEnd = hub.read("trouble", { id: crashIssue.id });
+  assert.equal(crashEnd.state, "helped");
+  assert.equal(crashEnd.tries, 4);
+  assert.ok(crashEnd.steps.every(step => step.text && step.by));
+  assert.equal(hub.dueAt(crashKey), undefined);
+  assert.equal(hub.tables.task.count("id = ?", crashEnd.helper), 1);
+  assert.equal(attempts.mock.callCount(), 4);
+
+  // May: session.still follows ask -> 90s interrupt -> 90s reopen -> coordinator
+  person(hub, "May", { state: "working" });
+  hub.emit("session.still", { level: 2, ref: "session/May" });
+  const [hangIssue] = hub.read("troubles", { class: "hang" }).rows, hangKey = "trouble " + hangIssue.id;
+  assert.equal(sent.filter(([who]) => who === "May").length, 1);
+  await go(hangKey); // +90s -> interrupt
+  assert.equal(interrupts.mock.callCount(), 1);
+  await go(hangKey); // +90s -> reopen
+  assert.equal(reopens.mock.callCount(), 1);
+  await go(hangKey); // +90s -> escalate to coordinator
+  const hangEnd = hub.read("trouble", { id: hangIssue.id });
+  assert.equal(hangEnd.state, "helped");
+  assert.equal(hangEnd.tries, 3);
+  assert.equal(hub.dueAt(hangKey), undefined);
 });
 
 test("only a human action reaches notices; its answer prompts a retry, not an unearned recovery", async t => {
@@ -252,11 +273,13 @@ test("only a human action reaches notices; its answer prompts a retry, not an un
   assert.equal(hub.read("trouble", { id: issue.id }).state, "retrying");
   await go("trouble " + issue.id);
   hub.emit("session.working", { ref });
+  assert.equal(hub.read("trouble", { id: issue.id }).state, "watched");
+  await go("trouble " + issue.id);
   assert.equal(hub.read("trouble", { id: issue.id }).state, "solved");
 });
 
 test("only the same check passed by the hub on the same work proves recovery", async t => {
-  const { hub } = terminal(t);
+  const { hub, go } = terminal(t);
   const task = addTask(hub, { title: "Read a PDF by pages", zh: "逐页阅读文档", zone: "core", state: "doing" }, "Lee");
   const run = async (command, code, session = "hub") => {
     syntheticRun(hub, { command, task: task.id, zone: "core", session }, {
@@ -279,6 +302,8 @@ test("only the same check passed by the hub on the same work proves recovery", a
   await run("check pages", 0, "Astra");
   assert.equal(hub.read("troubles").rows.length, 1);
   await run("check pages", 0);
+  assert.equal(hub.read("trouble", { id: issue.id }).state, "watched");
+  await go("trouble " + issue.id);
   const result = hub.read("trouble", { id: issue.id });
   assert.equal(result.state, "solved");
   const event = hub.read("event", { seq: result.log });
@@ -323,7 +348,7 @@ test("a recurring hub fault across panes needs quiet proof, reopens with its evi
   fail("alpha");
   const [original] = hub.read("troubles").rows, key = "trouble " + original.id;
   fix(original, "Handled the first missing record.");
-  assert.equal(hub.read("trouble", { id: original.id }).state, "helped");
+  assert.equal(hub.read("trouble", { id: original.id }).state, "watched");
   assert.ok(hub.dueAt(key) > hub.now());
   await go(key);
   assert.equal(hub.read("trouble", { id: original.id }).state, "solved");
@@ -350,33 +375,38 @@ test("a short-lived sign of progress cannot reset a pane's crash budget", async 
   const ref = "session/writer";
   person(hub, "writer", { state: "lost" });
   const crash = () => hub.emit("session.lost", { ref, zone: "core", level: 2 });
-  crash();
+  crash(); // try 1 immediately (0s)
   const [first] = hub.read("troubles").rows, key = "trouble " + first.id;
   assert.equal(reopens.mock.callCount(), 1);
+  for (let i = 0; i < 3; i++) {
+    hub.emit("session.progress", { ref }); // enters watched (not solved!)
+    assert.equal(hub.read("trouble", { id: first.id }).state, "watched");
+    crash(); // relapses during watch window without resetting tries
+    assert.equal(hub.read("troubles").rows[0].id, first.id);
+    await go(key);
+  }
   hub.emit("session.progress", { ref });
-  crash();
-  assert.equal(hub.read("troubles").rows[0].id, first.id);
-  assert.equal(reopens.mock.callCount(), 1);
-  await go(key);
-  hub.emit("session.progress", { ref });
-  crash();
+  crash(); // 5th crash after 4 retries [0,10,60,300] exhausts budget -> repair
   const [issue] = hub.read("troubles").rows;
   assert.equal(issue.state, "helped");
-  assert.equal(issue.tries, 2);
-  assert.equal(issue.count, 3);
+  assert.equal(issue.tries, 4);
+  assert.equal(issue.count, 5);
   assert.equal(hub.dueAt(key), undefined);
   assert.equal(hub.tables.task.count("kind='fix'"), 1);
   assert.equal(hub.read("troubles", { state: "all" }).rows.length, 1);
 });
 
-test("the hub's own message cannot cure a hang; a tool result from the agent can", t => {
-  const { hub } = terminal(t);
+test("the hub's own message cannot cure a hang; a tool result from the agent can", async t => {
+  const { hub, go } = terminal(t);
   const name = "busy", ref = "session/" + name;
   person(hub, name, { state: "working", facts: { turns: 1, last: "toolUse" } });
   hub.emit("session.still", { ref, level: 2 });
+  const [issue] = hub.read("troubles").rows;
   hub.emit("session.working", { ref, data: { progress: false, role: "user" } });
-  assert.equal(hub.read("troubles").rows.length, 1);
+  assert.equal(hub.read("trouble", { id: issue.id }).state, "retrying");
   hub.emit("session.progress", { ref, data: { progress: true, role: "toolResult" } });
+  assert.equal(hub.read("trouble", { id: issue.id }).state, "watched");
+  await go("trouble " + issue.id);
   assert.equal(hub.read("troubles").rows.length, 0);
 });
 
@@ -406,14 +436,14 @@ test("a verified refusal repair wakes the original agent once and tells the lead
   judge(hub, issue.helper, true, { name: "Lee", role: "lead" }, "Verified.");
   assert.equal(sent.filter(([name]) => name === "worker").length, 1);
   assert.ok(hub.dueAt(key) > hub.now());
-  const before = hub.tables.message.count();
+  assert.equal(hub.read("trouble", { id: issue.id }).state, "watched");
+  assert.equal(hub.dueAt(key), hub.now() + 86_400_000, "24h idle->owner verification window");
   hub.tables.trouble.set(issue.id, { what: "The model declined the work" }); // the name of a fault and what a person reports have no full stop
   await go(key);
-  assert.equal(hub.tables.message.count(), before + 1);
-  assert.match(hub.tables.message.all("ORDER BY id DESC LIMIT 1")[0].text, /^The model declined the work\. No progress followed the repair\./, "two sentences, so that the page can say each in Chinese");
+  assert.ok(hub.tables.message.all().some(m => /^The model declined the work\. No progress followed the repair within 24 hours\./.test(m.text)),
+    "lead notified with two sentences after 24h with no progress");
   const waiting = hub.read("trouble", { id: issue.id });
-  assert.match(waiting.next, /协调员|主管|lead|coordinator/);
-  assert.equal(waiting.state, "helped");
+  assert.equal(waiting.state, "human", "24h idle without proof hands back to owner instead of closing solved");
   assert.equal(hub.dueAt(key), undefined);
   assert.equal(hub.tables.task.count("kind='fix'"), 1);
 });
@@ -481,10 +511,13 @@ test("a missing lead whose automatic recovery failed needs the owner, not a repa
   const { hub, go } = terminal(t);
   const recover = t.mock.method(hub.modules.session, "recover", () => {});
   hub.tables.session.set("Lee", { state: "lost" });
-  hub.emit("session.lost", { ref: "session/Lee", level: 2 });
+  const lose = () => hub.emit("session.lost", { ref: "session/Lee", level: 2 });
+  lose(); // try 1 immediately (0s)
   const [issue] = hub.read("troubles").rows, key = "trouble " + issue.id;
-  await go(key);
-  await go(key);
+  for (let i = 0; i < 4; i++) {
+    lose();
+    if (hub.dueAt(key)) await go(key);
+  }
   const [notice] = hub.read("notices").rows;
   assert.equal(hub.read("trouble", { id: issue.id }).state, "human");
   assert.equal(notice.type, "repair");
@@ -497,8 +530,10 @@ test("a missing lead whose automatic recovery failed needs the owner, not a repa
   hub.modules.human.settleNotice(hub, notice.id, { choice: "done", rev: notice.rev },
     { name: "user", role: "user", person: "user", trust: "own", proof: "device", final: true });
   await go(key);
-  assert.equal(recover.mock.callCount(), 3);
+  assert.equal(recover.mock.callCount(), 5);
   hub.emit("session.working", { ref: "session/Lee" });
+  assert.equal(hub.read("trouble", { id: issue.id }).state, "watched");
+  await go(key);
   assert.equal(hub.read("trouble", { id: issue.id }).state, "solved");
 });
 

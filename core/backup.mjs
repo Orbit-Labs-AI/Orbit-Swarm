@@ -256,10 +256,16 @@ function collectRemote({ stateDir, backupTo, key }) {
   return {};
 }
 
-async function secondCopy({ backupTo, backupEncrypt, requireMount, backupKeep, key, stateDir }, local, expected) {
+function isInsideDir(target, base) {
+  const rel = path.relative(path.resolve(base), path.resolve(target));
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+async function secondCopy({ backupTo, backupEncrypt, requireMount, backupKeep, key, stateDir, root }, local, expected) {
   if (!backupEncrypt) throw broken("refusing to write plaintext second copy");
+  const mustMount = requireMount ?? (Boolean(root) && !isInsideDir(backupTo, root));
   if (!fs.statSync(backupTo, { throwIfNoEntry: false })?.isDirectory() ||
-      requireMount && !fs.existsSync(path.join(backupTo, ".swarm-mount"))) {
+      mustMount && !fs.existsSync(path.join(backupTo, ".swarm-mount"))) {
     throw broken("second backup destination is not mounted");
   }
   const keyStore = createBackupKeyStore({ stateDir });
@@ -372,7 +378,7 @@ if (import.meta.main && process.send) {
 
 export async function backup({ why = "hand", hub, root = ROOT, stateDir = path.join(root, "state"),
   dbFile = path.join(stateDir, path.basename(DB)), callKey, now = Date.now(), backupTo = "", backupEncrypt = true,
-  key, keyStore, backupKeep = [7, 4], programPath, signal, skipBoot = false, requireMount = false } = {}) {
+  key, keyStore, backupKeep = [7, 4], programPath, signal, skipBoot = false, requireMount } = {}) {
   if (typeof why !== "string" || !/^[a-z][a-z0-9_-]{0,47}$/i.test(why)) throw Object.assign(Error("invalid backup purpose"), { code: "usage" });
   return serializeFor(stateDir, async () => {
     const folder = path.join(stateDir, "backups");
@@ -397,8 +403,9 @@ export async function backup({ why = "hand", hub, root = ROOT, stateDir = path.j
     try {
       if (live) snapshot = await copy(hub, stage, { signal, holder: "backup/" + name });
       else await vacuumIntoChild(dbFile, path.join(stage, "board.db"));
-      const options = { stage, name, now, why, stateDir, objects: hub?.objects.root ?? path.join(stateDir, "objects"),
-        programPath, skipBoot, backupTo, backupKeep, requireMount, backupEncrypt, key: key ?? keyStore?.getKey()?.key ?? key };
+      const mustMount = requireMount ?? (Boolean(backupTo) && !isInsideDir(backupTo, root));
+      const options = { stage, name, now, why, root, stateDir, objects: hub?.objects.root ?? path.join(stateDir, "objects"),
+        programPath, skipBoot, backupTo, backupKeep, requireMount: mustMount, backupEncrypt, key: key ?? keyStore?.getKey()?.key ?? key };
       return await (live ? inWorker(options, hub, signal ?? hub.signal) : assemble(options));
     } catch (error) {
       if (error.code === "ENOENT" || /missing content in the copy|ENOENT/.test(error.message)) {

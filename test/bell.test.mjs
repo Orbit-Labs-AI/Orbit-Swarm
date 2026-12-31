@@ -3,6 +3,7 @@ import { createDecipheriv, createECDH, createPublicKey, hkdfSync, verify as cryp
 import test from "node:test";
 import path from "node:path";
 import { kernel, person, root, stop } from "./kernel.mjs";
+import { planBell } from "../modules/human/bell.mjs";
 import {
   b64urlDecode, b64urlEncode, encryptPush, generateVapidKeys,
   sendLocalNotice, sendWebPush, signVapid
@@ -460,4 +461,28 @@ test("S5-07(5c) bell.show inherits board tz setting, replans calls on tz change,
   assert.equal(hub.read("bell").habits.timezone, "America/New_York");
   await hub.do("set", { words: ["tz", "Europe/London"] });
   assert.equal(hub.read("bell").habits.timezone, "America/New_York");
+});
+
+test("planBell keeps an already-due urgent wake stable across millisecond clock ticks (idempotent reaction)", async t => {
+  const hub = kernel(t);
+  let clock = Date.UTC(2027, 0, 4, 16, 0, 0);
+  hub.now = () => clock;
+  await hub.start();
+  hub.setTo("userLanguage", "en");
+  openZone(hub, "core", {});
+  await hub.do("need", {
+    words: ["decide", "Drop the plan?"],
+    options: { zone: "core", why: "Urgent.", option: ["yes|Ship|Go", "no|Wait|Hold"], recommend: "yes", because: "Ready.", to: ["user"], due: "20m", silence: "drop" }
+  }, USER_TERM);
+  // Exercise planBell twice across a 1 ms tick inside one reaction transaction (as checkIdempotent does on "human on notice.*")
+  hub.tx(() => {
+    planBell(hub, "user");
+    const firstWake = hub.store.value("SELECT wake FROM bell_state WHERE person='user'");
+    assert.equal(firstWake, clock);
+    hub.checkIdempotent("human on notice.*", null, () => {
+      clock += 1;
+      planBell(hub, "user");
+    });
+    assert.equal(hub.store.value("SELECT wake FROM bell_state WHERE person='user'"), firstWake);
+  });
 });

@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { CODE } from "../core/paths.mjs";
-import { buildManifest, buildNotice, checkLicenses, currentTarget, parseSemver, readJsonSafe } from "../core/release.mjs";
+import { buildManifest, buildNotice, CANONICAL_TARGETS, checkLicenses, currentTarget, parseSemver, readJsonSafe, sha256File } from "../core/release.mjs";
 import { compressTarGz, compressTarGzAsync, compressTarXz, compressTarXzAsync, packDirToTar } from "../core/tar.mjs";
 import { compilePtyHelper } from "../host/terminal.mjs";
 
@@ -144,14 +144,58 @@ export function packCore(options) {
   });
 }
 
+export function verifyPiPin(pin, { archivePath, commitSha } = {}) {
+  if (!pin || typeof pin !== "object") throw new Error("Pi pin metadata is required");
+  parseSemver(pin.version);
+  const sha = String(pin.sha256 ?? "").trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(sha) || /^0+$/.test(sha)) {
+    throw new Error("Pi pin requires a valid non-zero 64-hex sha256");
+  }
+  const commit = pin.commit ? String(pin.commit).trim().toLowerCase() : null;
+  const tarballUrl = pin.tarball_url ? String(pin.tarball_url).trim() : null;
+  if (!commit && !tarballUrl) {
+    throw new Error("Pi pin requires a pinned 40-hex commit SHA or HTTPS tarball_url");
+  }
+  if (commit && !/^[0-9a-f]{40}$/.test(commit)) {
+    throw new Error(`invalid Pi pin commit SHA: ${pin.commit}`);
+  }
+  if (tarballUrl) {
+    let parsed;
+    try { parsed = new URL(tarballUrl); } catch { throw new Error(`invalid Pi pin tarball_url: ${tarballUrl}`); }
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
+      throw new Error("Pi pin tarball_url must use HTTPS without credentials");
+    }
+  }
+  if (archivePath) {
+    const actual = sha256File(archivePath);
+    if (actual !== sha) {
+      throw new Error(`Pi archive SHA-256 mismatch for ${archivePath}: got ${actual}, expected ${sha}`);
+    }
+  }
+  if (commitSha && commit && commitSha.trim().toLowerCase() !== commit) {
+    throw new Error(`Pi commit mismatch: got ${commitSha.trim()}, expected ${commit}`);
+  }
+  return { ok: true, version: pin.version, sha256: sha, commit, tarball_url: tarballUrl };
+}
+
 export function packPi(options) {
+  const target = options.target ?? currentTarget();
+  if (!CANONICAL_TARGETS.includes(target)) {
+    throw new Error(`unsupported Pi target ${target}; expected one of ${CANONICAL_TARGETS.join(", ")}`);
+  }
+  if (options.pin) {
+    const verifiedPin = verifyPiPin(options.pin, { archivePath: options.piArchive, commitSha: options.piCommit });
+    if (options.piVersion && options.piVersion !== verifiedPin.version) {
+      throw new Error(`Pi version ${options.piVersion} does not match pinned version ${verifiedPin.version}`);
+    }
+  }
   const src = path.resolve(options.piSourceDir), outDir = path.resolve(options.outDir);
   if (outDir === src || outDir.startsWith(src + path.sep)) {
     throw new Error(`packPi output directory (${outDir}) must be outside piSourceDir (${src})`);
   }
   const packages = options.packages ?? scanPackages(src);
   if (!packages.length) throw new Error("Pi package scan found zero packages; refusing to pack unverified tree");
-  const result = pack("pi", options.piVersion, { ...options, outDir }, packages, tree => copy(src, tree, PI_SKIP));
+  const result = pack("pi", options.piVersion ?? options.pin?.version, { ...options, target, outDir }, packages, tree => copy(src, tree, PI_SKIP));
   return { ...result, packages: packages.length };
 }
 
@@ -164,14 +208,26 @@ export function flags(words, switches) {
 }
 
 if (import.meta.main) {
-  const args = flags("out target key-epoch built pi-dir repo version node node-license pty", "pi no-xz no-archives official");
+  const args = flags("out target key-epoch built pi-dir pi-pin pi-archive pi-sha256 pi-commit pi-actual-commit pi-tarball-url repo version node node-license pty", "pi no-xz no-archives official");
   const options = {
     outDir: path.resolve(args.out ?? (args.pi ? path.join(os.tmpdir(), "orbit-swarm-pi-dist") : "./dist")),
     target: args.target, keyEpoch: Number(args["key-epoch"] ?? 1), built: args.built,
     xz: !args["no-xz"], archives: !args["no-archives"]
   };
+  let pin;
+  if (args["pi-pin"]) pin = readJsonSafe(path.resolve(args["pi-pin"]));
+  else if (args["pi-sha256"] || args["pi-commit"] || args["pi-tarball-url"]) {
+    pin = { version: args.version ?? "1.12.0", sha256: args["pi-sha256"], commit: args["pi-commit"], tarball_url: args["pi-tarball-url"] };
+  }
   const result = args.pi
-    ? packPi({ ...options, piSourceDir: args["pi-dir"] ?? ".", piVersion: args.version ?? "1.12.0" })
+    ? packPi({
+      ...options,
+      piSourceDir: args["pi-dir"] ?? ".",
+      piVersion: args.version ?? pin?.version ?? "1.12.0",
+      pin,
+      piArchive: args["pi-archive"] ? path.resolve(args["pi-archive"]) : undefined,
+      piCommit: args["pi-actual-commit"]
+    })
     : packCore({ ...options, official: args.official, repoDir: args.repo, version: args.version, nodeBin: args.node, nodeLicense: args["node-license"], ptyBin: args.pty });
   console.log(JSON.stringify({ ok: true, version: result.version, target: result.target, files: result.files }));
 }

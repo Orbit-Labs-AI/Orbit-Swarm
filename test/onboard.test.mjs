@@ -276,7 +276,7 @@ test("J7.6, S109, S144 doctor --install runs all 10 offline checks read-only, an
   const mirror = path.join(tmp, "mirror");
   signRelease({
     coreTrees: [packed.treeDir], outDir: mirror, privateKeyPem: key.private_pem,
-    version: "0.1.0", installShPath: path.join(CODE, "install.sh"), xz: false
+    version: "0.1.0", installShPath: path.join(CODE, "install.sh"), xz: false, allowPartial: true
   });
 
   const fakeHome = path.join(tmp, "home");

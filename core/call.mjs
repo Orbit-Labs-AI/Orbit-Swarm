@@ -1,8 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { take } from "./text.mjs";
-import { errorBody } from "./answer.mjs";
+import { errorBody, problemOf } from "./answer.mjs";
 import { conflict } from "./ledger-rows.mjs";
+import { stateDirOf } from "./move.mjs";
+import { isAccessReviewPending } from "./restore.mjs";
 import { access, fail as refusal, personCaller } from "./rights.mjs";
 import { retired } from "./retirement.mjs";
 import { inline } from "./object.mjs";
@@ -223,6 +225,9 @@ export class Calls {
 
   async receive(verb, args, caller, key, from, request, preview = false) {
     const { ledger, hub } = this, { name, role } = caller ?? {};
+    if (isAccessReviewPending(stateDirOf(hub))) {
+      throw problemOf("away", "access review pending after restore; complete swarm server access-review --approve", {}, { case: "review-pending", wait: 5000 });
+    }
     if (request?.device && (!request.life || !request.incarnation)) throw maybe();
     if (!key || !from || !name) throw Error("a routed call needs a key and an authenticated origin");
     const end = request?.device ?? from, user = name === "user" && role === "user" && end === from;
@@ -302,6 +307,9 @@ export class Calls {
   async #forward(target, request) {
     const { hub, ledger } = this, verb = hub.verbs.get(request.verb);
     if (!verb) throw fail("unknown", "no such command");
+    if (isAccessReviewPending(stateDirOf(hub))) {
+      throw problemOf("away", "access review pending after restore; complete swarm server access-review --approve", {}, { case: "review-pending", wait: 5000 });
+    }
     if (!current(hub, request)) throw maybe();
     if (hub.live.node && target === "door") return hub.live.node.forward(request);
     const caller = request.caller ?? { name: request.who, role: "user" };
@@ -339,6 +347,7 @@ export class Calls {
     let row = store.get("SELECT * FROM outbox WHERE who=? AND key=?", who, key);
     if (row && row.of !== of) throw again();
     if (row && !current(hub, row)) throw maybe();
+    if (row?.state === "maybe") throw maybe();
     if (row?.state === "done" && JSON.parse(row.answer)?.pendingReview)
       store.run("UPDATE outbox SET state='waiting',answer=NULL WHERE n=?", row.n);
     if (!row) {
@@ -371,6 +380,14 @@ export class Calls {
 
   async #drain(waitKey) {
     const { hub, store } = this, held = new Set();
+    if (isAccessReviewPending(stateDirOf(hub))) {
+      const pending = store.value("SELECT 1 FROM outbox WHERE state IN ('waiting','maybe') LIMIT 1");
+      if (pending && !hub.live.node) {
+        hub.later("outbox", this.#pause, () => this.retry());
+        this.#pause = Math.min(30000, this.#pause * 2);
+      }
+      return;
+    }
     for (const row of store.all("SELECT * FROM outbox WHERE state='waiting' ORDER BY n LIMIT 1000")) {
       const order = JSON.stringify([row.who, row.destination]);
       if (held.has(order)) continue;

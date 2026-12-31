@@ -1,5 +1,7 @@
 import { hash } from "node:crypto";
 import { problemOf } from "../../core/answer.mjs";
+import { stateDirOf } from "../../core/move.mjs";
+import { isAccessReviewPending } from "../../core/restore.mjs";
 import { check } from "../../core/guard.mjs";
 import { leaving } from "../../core/leaving.mjs";
 import { alias, binding, branchId, storeOf, transport } from "./workplace.mjs";
@@ -436,6 +438,7 @@ async function perform(hub, row, operation) {
 }
 
 async function send(hub, host) {
+  if (isAccessReviewPending(stateDirOf(hub))) return false;
   const table = hub.tables.forge_outbox;
   const operation = hub.tx(() => {
     const next = reserve(table.all("WHERE host=? ORDER BY id", host), host, hub.now());

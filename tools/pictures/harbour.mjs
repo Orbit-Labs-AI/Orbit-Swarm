@@ -84,7 +84,18 @@ export const scene = (words) => async function play(hub, name, load) {
   at(401, () => { for (const [name, value] of [["userLanguage", words.language], ["boardTitle", words.board.title], ["boardDescription", words.board.about]]) hub.setTo(name, value); });
   const setupHarnesses = (atTime) => {
     const steps = ["start", "message", "tool", "stop", "end", "resume", "recall"].map((step) => ({ step, ok: true, ms: Math.round(900 + 700 * roll()) }));
-    for (const [id, version, models] of [["claude", "2.1.358", ["Opus", "Haiku"]], ["codex", "0.180.0", ["GPT-6.3"]], ["pi", "1.12.0", ["Gemini 4", "Kimi", "DeepSeek"]]]) hub.tables.harness.put({ id, use: 1, checked: atTime, version, state: "good", good: { version }, accounts: [{ id: "1" }], models: models.map((name) => ({ id: name, name })), proof: { live: true, steps } });
+    for (const [id, version, models] of [
+      ["claude", "2.1.358", ["Opus", "Haiku"]],
+      ["codex", "0.180.0", ["GPT-6.3"]],
+      ["pi", "1.12.0", ["Gemini 4", "Kimi", "DeepSeek"]],
+      ["agy", "1.6.6", ["Gemini 4", "Helium"]],
+      ["copilot", "1.0.129", ["GPT-4.1"]],
+      ["dsh", "0.4.0-rc.2", ["DeepSeek"]],
+      ["opencode", "2.7.0", ["DeepSeek", "Kimi"]],
+      ["qwen", "0.35.1", ["Qwen"]],
+      ["kimi", "2.12.0", ["Kimi"]],
+      ["goose", "1.64.0", ["Claude"]]
+    ]) hub.tables.harness.put({ id, use: 1, checked: atTime, version, state: "good", good: { version }, accounts: [{ id: "1" }], models: models.map((name) => ({ id: name, name })), proof: { live: true, steps } });
     for (const [id, cores, memory, disk, free] of [["here", 16, 64, 994, { cores: 6, memory: 21, disk: 412 }], ["mini", 10, 16, 460, { cores: 7, memory: 7, disk: 96 }]]) hub.tables.resource.put({ id, kind: "machine", person: "user", node: id, have: { cores, memory, disk }, has: ["git"], free, most: {}, load: {}, state: "ready", n: 1, seen: atTime });
   };
   at(400, () => {

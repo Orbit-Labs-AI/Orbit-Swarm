@@ -15,7 +15,7 @@ async function serve() {
     const { joinServer } = await import("../surface/join.mjs");
     await joinServer(DB, { code: invite, store: "file" });
   }
-  const { hub, page, end } = await begin();
+  const { hub, page, end } = await begin({ port: 0 });
   const stop = async () => { await end(); process.exit(0); };
   if (!process.connected) return stop();
   process.once("disconnect", stop);

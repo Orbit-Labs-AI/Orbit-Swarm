@@ -8,7 +8,7 @@ import { checkpoint } from "../../core/far.mjs";
 import { machineName, stateDirOf } from "../../core/move.mjs";
 import { DB, ROOT } from "../../core/paths.mjs";
 import { DAY_MS, HOUR_MS, classifyDiskLevel, classifyWalState, decideMemoryAction,
-  evaluateProbeResult, forecastDiskFull } from "../../core/watch-policy.mjs";
+  detectMemoryLeak, evaluateProbeResult, forecastDiskFull } from "../../core/watch-policy.mjs";
 
 const GB = 2 ** 30, MB = 2 ** 20;
 const size = file => fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0;
@@ -67,11 +67,11 @@ export async function checkDisk(hub, options = {}) {
   if (hub.live.diskFull && !status.blockWrites && spareReady) delete hub.live.diskFull;
   const freeGb = round(freeBytes / GB, 2);
   const forecast = forecastDiskFull(samples, freeBytes, now);
-  const full = forecast?.fullMonth ?? null, changed = status.mark !== c.disk.mark;
+  const full = forecast?.fullMonth ?? null, fullDays = forecast?.daysLeft ?? null, changed = status.mark !== c.disk.mark;
   const diskPaused = Boolean(hub.live.diskFull?.releasedSpare || (hub.live.diskFull && !spareReady));
   const blockWrites = status.blockWrites || diskPaused;
   const effectiveStatus = { ...status, blockWrites };
-  c.disk = { freeGb, stateGb, full, ...effectiveStatus, uploadsPaused: status.stopUploadsRuns || blockWrites, synthetic: !liveStat };
+  c.disk = { freeGb, stateGb, full, fullDays, ...effectiveStatus, uploadsPaused: status.stopUploadsRuns || blockWrites, synthetic: !liveStat };
   if (status.warn && (changed || options.forceEmit)) {
     emit(hub, "hub.disk", { freeGb, mark: status.mark, full, topDir: options.topDir ?? "state" }, {
       level: status.level, class: "machine", code: status.blockWrites ? "disk.full" : "disk.low",
@@ -123,10 +123,20 @@ export async function checkWal(hub, options = {}) {
 }
 
 export function checkMemory(hub, { now = hub.now(), usage = process.memoryUsage(),
-  mostMb = hub.setting("memoryMost"), requestRestart = message => process.send?.(message) } = {}) {
+  mostMb = hub.setting("memoryMost"), idle = hub.live.idle !== false,
+  requestRestart = message => process.send?.(message) } = {}) {
   const rssMb = round(usage.rss / MB, 1), heapMb = round(usage.heapUsed / MB, 1);
   const c = cacheOf(hub);
   c.restarts ??= JSON.parse(hub.store.value("SELECT value FROM setting WHERE name='watch.memoryRestarts'") ?? "[]");
+  c.hourlyMinRss ??= [];
+  const hour = Math.floor(now / HOUR_MS);
+  const last = c.hourlyMinRss.at(-1);
+  if (last?.hour === hour) last.minRssMb = Math.min(last.minRssMb, rssMb);
+  else {
+    c.hourlyMinRss.push({ hour, minRssMb: rssMb });
+    if (c.hourlyMinRss.length > 24) c.hourlyMinRss.shift();
+  }
+  const leak = detectMemoryLeak(c.hourlyMinRss);
   const decision = decideMemoryAction({ rssMb, heapMb, mostMb, now, restartTimestamps: c.restarts });
   c.restarts = decision.restartTimestamps;
   if (decision.exceeded) {
@@ -136,8 +146,15 @@ export function checkMemory(hub, { now = hub.now(), usage = process.memoryUsage(
       thing: "memory/" + machineName(hub), text: `Hub RSS ${rssMb} MiB exceeded ${mostMb} MiB; scheduling quiet restart.`
     });
     requestRestart({ again: "memory" });
+  } else if (leak.leaking && c.lastLeakHour !== hour) {
+    c.lastLeakHour = hour;
+    emit(hub, "hub.heavy", { ...decision.summary, hours: leak.hours, growthMb: leak.growthMb, action: idle ? "restart" : "wait-idle" }, {
+      level: 2, class: "hub", code: "leak",
+      thing: "hub/" + machineName(hub), text: `Hub hourly minimum RSS grew by ${leak.growthMb} MiB across ${leak.hours} consecutive hours.`
+    });
+    if (idle) requestRestart({ again: "memory" });
   }
-  return { rssMb, heapMb, mostMb, decision };
+  return { rssMb, heapMb, mostMb, decision, leak };
 }
 
 const probeFile = fileURLToPath(new URL("../../core/probe.mjs", import.meta.url));
@@ -178,12 +195,13 @@ export async function probeFront(hub, { publicUrl = hub.live.public?.at?.[0]?.ur
   const result = evaluateProbeResult({ keyDays, ...raw }, {
     certWarnDays: hub.setting("certWarnDays"), keyWarnDays: hub.setting("keyWarnDays"),
     prevFailing: c.public.stage && c.public.stage !== "ok", prevStage: c.public.stage,
+    prevCertBucket: c.public.certBucket ?? null,
     fails: c.public.fails ?? 0, prevNotified: Boolean(c.public.notified),
     ...(threshold != null && { threshold })
   });
   const { stage, ok, certDays, error, level } = result;
   const at = publicUrl || null;
-  c.public = { at, seenAt: now, ok, stage, certDays, keyDays: result.keyDays, fails: result.fails, notified: result.notified };
+  c.public = { at, seenAt: now, ok, stage, certDays, certBucket: result.certBucket, keyDays: result.keyDays, fails: result.fails, notified: result.notified };
   const machine = machineName(hub), thing = "front/" + machine;
   if (ok && hub.tables.trouble && hub.modules.trouble?.solved) {
     const open = hub.tables.trouble.all("WHERE solved IS NULL AND era IS NULL AND hub = ? AND thing = ?", machine, thing);

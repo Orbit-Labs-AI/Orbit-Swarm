@@ -4,7 +4,7 @@ import { problemOf } from "./answer.mjs";
 import { checkOpAside, criticalAside, oldFieldProblem, UPGRADE_SAFE_OPS } from "./aside-guard.mjs";
 import { check, scan, second } from "./guard.mjs";
 import { argumentsOf, values } from "./usage.mjs";
-import { access, allows, fail, heldRight, holds, levels, local, through, ticket } from "./rights.mjs";
+import { access, allows, fail, heldRight, holds, isLocalOwner, levels, local, through, ticket } from "./rights.mjs";
 import { dispatch, issuesSecret, routeOf } from "./call.mjs";
 import { canPreview, canTransact } from "./table.mjs";
 import { of as originOf } from "./origin.mjs";
@@ -211,14 +211,34 @@ function principal({ scope, presentation }) {
   return presentation ?? { ...scope.caller, owner: scope.all, checked: {} };
 }
 
+function assertLocalOwnerRead(hub, who) {
+  if (!(hub.readOnly || hub.mode === "read")) return;
+  if ("access" in hub) {
+    if (isLocalOwner(hub.access?.caller)) return;
+  } else if (who == null) {
+    return;
+  } else if (typeof who.owner === "boolean" && !who.name && (!who.person || who.person === "user") && !who.trust && !who.caller) {
+    if (who.owner === true) return;
+  } else if (who.caller && typeof who.caller === "object") {
+    if (isLocalOwner(who.caller)) return;
+  } else if (isLocalOwner(who)) {
+    return;
+  }
+  throw problemOf("state", "database is in read-only mode; only the local owner may read while restoring", {}, { mode: "read", next: "swarm doctor" });
+}
+
 export function read(hub, name, args = {}, who) {
   if (hub.live?.copied && !copiedReads.has(name)) throw fail(409, copiedMessage(hub.live.copied, who?.lang));
+  assertLocalOwnerRead(hub, who);
   const fn = hub.reads.get(name);
-  if (fn?.long && !hub.store.readOnly && !("access" in hub)) {
+  if (fn?.long && !hub.store.readOnly && !hub.readOnly && hub.mode !== "read" && !("access" in hub)) {
     const caller = who?.owner === true && !who.name ? local : who ?? local;
     return hub.far(name, args, caller);
   }
   const context = entrance(hub, who, true);
+  if ((hub.readOnly || hub.mode === "read") && !context.presentation && !isLocalOwner(context.scope.caller)) {
+    throw problemOf("state", "database is in read-only mode; only the local owner may read while restoring", {}, { mode: "read", next: "swarm doctor" });
+  }
   permitted(fn, context.scope, name, true, args);
   if (fn.query) args = fn.query(args);
   const internal = context.scope.all && (!who || context.presentation || projecting.getStore()?.caller === who);
@@ -235,7 +255,11 @@ export function read(hub, name, args = {}, who) {
 
 export function row(hub, ref, who) {
   if (hub.live?.copied) throw fail(409, copiedMessage(hub.live.copied, who?.lang));
+  assertLocalOwnerRead(hub, who);
   const context = entrance(hub, who, true, false), caller = principal(context);
+  if ((hub.readOnly || hub.mode === "read") && !context.presentation && !isLocalOwner(context.scope.caller)) {
+    throw problemOf("state", "database is in read-only mode; only the local owner may read while restoring", {}, { mode: "read", next: "swarm doctor" });
+  }
   const blocks = context.scope.criticalBlocks ?? criticalAside(hub);
   if (blocks?.global) throw oldFieldProblem(blocks.global);
   const at = ref.indexOf("/"), kind = ref.slice(0, at), key = ref.slice(at + 1);
@@ -257,7 +281,7 @@ function mode(hub, name, scope) {
 }
 
 function prepare(hub, name, given, who, batch) {
-  if (hub.readOnly) throw problemOf("broken", "database is in read-only mode (broken); restore a verified backup");
+  if (hub.readOnly || hub.mode === "read") throw problemOf("broken", "database is in read-only mode (broken); restore a verified backup");
   if (who?.as != null) throw fail(403, "a preview is read-only");
   if (hub.live?.restarting && name !== "lead.take") throw fail(409, "Restart to open the new machine");
   if (hub.live?.copied && !(hub.live.copied.id && name === "link.rename")) throw fail(409, copiedMessage(hub.live.copied, who?.lang));

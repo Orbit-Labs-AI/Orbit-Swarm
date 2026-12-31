@@ -339,7 +339,7 @@ if (import.meta.main) {
       const { board, life, seq } = hub.boardMeta();
       process.send({
         alive: hub.mode === "read" ? 0 : seq,
-        ...(hub.live.reviewHistory && { holdSeq: true }),
+        ...((hub.live.reviewHistory || hub.mode === "read") && { holdSeq: true }),
         board,
         life,
         rssMb: Math.round(mem.rss / 1048576),

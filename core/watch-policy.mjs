@@ -62,6 +62,33 @@ export function decideMemoryAction({ rssMb, heapMb = 0, mostMb = 1024, restartTi
     summary: { rssMb: Math.round(rssMb), heapMb: Math.round(heapMb), mostMb: Math.round(mostMb) } };
 }
 
+export function detectMemoryLeak(hourlyMins = [], { minHours = 12 } = {}) {
+  const ordered = hourlyMins
+    .filter(p => Number.isFinite(p?.hour) && Number.isFinite(p?.minRssMb))
+    .sort((a, b) => a.hour - b.hour);
+  if (ordered.length < minHours) return { leaking: false, hours: ordered.length, growthMb: 0 };
+  const window = ordered.slice(-minHours);
+  for (let i = 1; i < window.length; i++) {
+    if (window[i].hour !== window[i - 1].hour + 1 || !(window[i].minRssMb > window[i - 1].minRssMb)) {
+      return { leaking: false, hours: i, growthMb: 0 };
+    }
+  }
+  return {
+    leaking: true,
+    hours: minHours,
+    fromMb: window[0].minRssMb,
+    toMb: window.at(-1).minRssMb,
+    growthMb: Number((window.at(-1).minRssMb - window[0].minRssMb).toFixed(1))
+  };
+}
+
+export function certReminderBucket(certDays, certWarnDays = 14) {
+  if (certDays == null || certDays > certWarnDays) return null;
+  if (certDays <= 1) return 1;
+  if (certDays <= 3) return 3;
+  return 14;
+}
+
 export function nextLocalHourSchedule({ nowMs, targetHour, lastRanLocalDate, timeZone = Temporal.Now.timeZoneId() }) {
   const day = Temporal.Instant.fromEpochMilliseconds(nowMs).toZonedDateTimeISO(timeZone).toPlainDate();
   const date = lastRanLocalDate && lastRanLocalDate >= day.toString()
@@ -84,11 +111,12 @@ export function planSampleThinning(rows, { now, buckets = new Map() }) {
 }
 
 export function evaluateProbeResult(probe, {
-  certWarnDays = 14, keyWarnDays = 90, prevFailing, prevStage, fails, prevNotified, threshold = 3
+  certWarnDays = 14, keyWarnDays = 90, prevFailing, prevStage, prevCertBucket = null, fails, prevNotified, threshold = 3
 } = {}) {
   const { ok, certDays = null, keyDays = null } = probe;
   const certExpiring = certDays != null && certDays <= certWarnDays;
   const keyExpiring = keyDays != null && keyDays <= keyWarnDays;
+  const certBucket = certExpiring ? certReminderBucket(certDays, certWarnDays) : (keyExpiring ? "key" : null);
   const stage = !ok ? probe.stage : certExpiring || keyExpiring ? "cert" : "ok";
   const error = !ok ? probe.error ?? "public probe failed at " + stage
     : certExpiring ? `outer TLS certificate expires in ${certDays} days`
@@ -103,14 +131,14 @@ export function evaluateProbeResult(probe, {
     notify = nextFails >= needed && (!wasNotified || prevStage !== stage);
     notified = wasNotified || notify;
   } else if (stage === "cert") {
-    notify = !(wasNotified && prevStage === "cert");
+    notify = !(wasNotified && prevStage === "cert" && (prevCertBucket == null || prevCertBucket === certBucket));
     notified = true;
     recovered = Boolean(wasNotified && prevStage && prevStage !== "cert");
   } else {
     recovered = Boolean(wasNotified || prevFailing);
   }
   return { ok, stage, notify, error, level: !ok && stage === "cert" ? 3 : error ? 2 : 0,
-    certDays, keyDays, certExpiring, keyExpiring, fails: nextFails, notified, recovered, retrying };
+    certDays, keyDays, certExpiring, keyExpiring, certBucket, fails: nextFails, notified, recovered, retrying };
 }
 
 export function evaluateHousekeepingLag(row, now) {
@@ -130,4 +158,65 @@ export function validateDeadManUrl(value, caller) {
   if (!url || url.protocol !== "https:" || url.username || url.password)
     fail("usage", "deadManUrl must use HTTPS without login details");
   return url.href;
+}
+
+export const SCALING_STEPS = [
+  { step: 1, key: "offload-agents", en: "Stop running agents and tests on the server.", zh: "先不在服务器上跑 Agent 和测试。" },
+  { step: 2, key: "trim-retention", en: "Shorten retention days and move large files off the server.", zh: "缩短保留的天数，把大文件移走。" },
+  { step: 3, key: "add-peer", en: "Add a peer machine to share some zones.", zh: "加一台对等机器分担几个分区。" },
+  { step: 4, key: "migrate-host", en: "Migrate the whole server to a larger machine.", zh: "最后才整机搬迁到更大的机器。" }
+];
+
+export function evaluateScalingAdvice(health = {}) {
+  const signals = [];
+  if (health.loop?.sustainedSlow || (health.loop?.slowdownMs ?? 0) >= 10 * MINUTE_MS) {
+    signals.push({ key: "slowdown10m", value: health.loop?.slowdownMs ?? null,
+      en: "Response slowdown has lasted at least 10 minutes.", zh: "反应变慢持续了十分钟以上。" });
+  }
+  if (health.disk?.fullDays != null && health.disk.fullDays < 60) {
+    signals.push({ key: "diskUnder60d", value: health.disk.fullDays,
+      en: `Disk is projected to fill in ${health.disk.fullDays} days (< 60 days).`,
+      zh: `硬盘预计 ${health.disk.fullDays} 天后写满（不足 60 天）。` });
+  }
+  if ((health.memory?.restarts24h ?? 0) > 1) {
+    signals.push({ key: "memoryRestarts", value: health.memory.restarts24h,
+      en: `Memory limit triggered ${health.memory.restarts24h} restarts in 24 hours.`,
+      zh: `过去 24 小时因内存重启了 ${health.memory.restarts24h} 次。` });
+  }
+  if (health.backup?.lastSeconds != null && health.backup.lastSeconds > 120) {
+    signals.push({ key: "backupOver120s", value: health.backup.lastSeconds,
+      en: `Last backup took ${health.backup.lastSeconds}s (> 120s).`,
+      zh: `最近一次备份耗时 ${health.backup.lastSeconds} 秒（超过 120 秒）。` });
+  }
+  const connections = (health.line?.nodes ?? 0) + (health.line?.pages ?? 0);
+  if (connections > 300) {
+    signals.push({ key: "connectionsOver300", value: connections,
+      en: `Active connections reached ${connections} (> 300).`,
+      zh: `当前同时在线连接数达到 ${connections}（超过 300）。` });
+  }
+  return { needed: signals.length > 0, signals, advice: signals.length ? SCALING_STEPS : [] };
+}
+
+export const PEER_DEADMAN_MS = 10 * MINUTE_MS;
+
+export function evaluatePeerDeadman({ peers = {}, peerSeen = {}, now, thresholdMs = PEER_DEADMAN_MS }) {
+  const nextSeen = { ...peerSeen };
+  const silent = [], recovered = [];
+  for (const [id, info] of Object.entries(peers)) {
+    if (info?.online) {
+      if (nextSeen[id]?.alerted) recovered.push({ id, lastSeenAt: nextSeen[id].at });
+      nextSeen[id] = { at: now, alerted: false };
+      continue;
+    }
+    const prev = nextSeen[id];
+    const lastAt = prev?.at ?? info?.since ?? null;
+    if (lastAt == null) continue;
+    if (now - lastAt >= thresholdMs) {
+      silent.push({ id, lastSeenAt: lastAt, silentMs: now - lastAt, alreadyAlerted: Boolean(prev?.alerted) });
+      nextSeen[id] = { at: lastAt, alerted: true };
+    } else if (!prev) {
+      nextSeen[id] = { at: lastAt, alerted: false };
+    }
+  }
+  return { silent, recovered, nextSeen };
 }

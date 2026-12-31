@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { criticalRowAside, oldFieldProblem } from "./aside-guard.mjs";
 
 const quote = name => '"' + name.replaceAll('"', '""') + '"';
 const pick = (row, fields) => Object.fromEntries(fields.map(k => [k, row[k]]));
@@ -123,6 +124,8 @@ export class LedgerRows {
       if (Object.values(key).includes(null)) conflict("a shared row needs its whole key");
       if (old && next && !isDeepStrictEqual(key, pick(next, keys))) conflict("a shared key cannot change");
       if (!this.#allows(tbl, old, next, line)) conflict("stale attachment turn");
+      const blocked = criticalRowAside(this.store, tbl, key);
+      if (blocked) throw oldFieldProblem(blocked);
       if (!next) rows.push([tbl, "drop", key]);
       else {
         const full = !old || this.schemas.get(tbl).writer === "agent" && next.turn > old.turn;

@@ -29,14 +29,15 @@ export const explicit = "e.state = 'valid'";
 
 function graphRows(hub, where, values, limit, order = limit == null ? "number" : "number DESC", index = "") {
   const page = `ORDER BY ${order}${limit == null ? "" : " LIMIT ?"}`;
+  const hasEdges = Boolean(hub.store.value(`SELECT 1 FROM edge e WHERE ${explicit} LIMIT 1`));
+  const needsCol = hasEdges ? `, (SELECT json_group_array(needs) FROM edge e WHERE e.task = t.id AND ${explicit}) AS needs` : "";
   const rows = hub.store.all(`SELECT t.*,
     CASE WHEN t.parent IS NULL OR EXISTS(SELECT 1 FROM task p WHERE p.id = t.parent) THEN t.parent END AS parent,
-    CASE WHEN t.request IS NULL OR EXISTS(SELECT 1 FROM task r WHERE r.id = t.request) THEN t.request END AS request,
-    (SELECT json_group_array(needs) FROM edge e WHERE e.task = t.id AND ${explicit}) AS needs
+    CASE WHEN t.request IS NULL OR EXISTS(SELECT 1 FROM task r WHERE r.id = t.request) THEN t.request END AS request${needsCol}
     FROM task t${index} WHERE ${where} ${page}`, ...values, ...(limit == null ? [] : [pageSize(limit, 60, Number.MAX_SAFE_INTEGER)]));
   return rows.map(row => {
     const t = hub.tables.task.read(row);
-    t.needs = JSON.parse(t.needs);
+    t.needs = !hasEdges || t.needs === "[]" || !t.needs ? [] : JSON.parse(t.needs);
     t.areas = t.spec?.areas ?? [];
     return t;
   });

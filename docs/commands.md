@@ -842,12 +842,16 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
 
 ## `drill skill`
 
-    swarm drill skill <name> --model
-    Try five paired tasks with and without a bundled skill in an isolated play swarm
+    swarm drill skill <name> --model --harness --spend? --budget:num
+    Try five paired tasks with and without a bundled skill in an isolated swarm
     Right: own
       --model  Which model to use
+      --harness  Harness to run the paired tasks with
+      --spend  Authorize paid model calls for a real-model drill
+      --budget  Maximum dollar ceiling for a paid drill (default 2)
 
     swarm drill skill swarm-message
+    swarm drill skill swarm-task --harness pi --model claude-sonnet-4 --spend --budget 2
     swarm guide swarm-start
 
 ## `enter`

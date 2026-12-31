@@ -293,3 +293,80 @@ test("reaching session ceiling holds task with one For you notice; go --more res
   assert.equal(freed.lacks, null);
   assert.equal(hub.tables.notice.all("WHERE cause=? AND state IN ('below','open','back')", "ceiling:" + s.name).length, 0);
 });
+
+test("H1 4th-crash failure rescues allowlisted dirty files, closes failed session, and opens successor without copying permits", async t => {
+  const { execFileSync } = await import("node:child_process");
+  const { recoverFailed } = await import("../modules/session/rescue.mjs");
+  const { post } = await import("../modules/message.mjs");
+  const hub = kernel(t);
+  hub.live.play = true;
+  hub.after = () => {};
+  const repoDir = path.join(root, "h1-repo-" + Date.now());
+  fs.mkdirSync(repoDir, { recursive: true });
+  const git = (...args) => execFileSync("git", ["-C", repoDir, ...args], {
+    encoding: "utf8",
+    env: { ...process.env, GIT_AUTHOR_NAME: "Test", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "Test", GIT_COMMITTER_EMAIL: "t@example.com" }
+  });
+  git("init", "-q", "-b", "main");
+  fs.writeFileSync(path.join(repoDir, "app.js"), "export const v = 1;\n");
+  git("add", "app.js");
+  git("commit", "-q", "-m", "init");
+
+  const s = hub.modules.session.open(hub, { name: "crasher", role: "build", zone: "core", harness: "play", cwd: repoDir, text: "implement parser" });
+  const task = hub.modules.task.add(hub, { zone: "core", title: "Build parser", state: "doing", owner: s.name }, "user");
+  hub.tables.session.set(s.name, { task: task.id, state: "lost", why: "crashed", noted: { failures: 4 } });
+  hub.store.run("UPDATE shift SET state='closed', ended=?, released=?, cwd=? WHERE session=?", hub.now(), hub.now(), repoDir, s.name);
+
+  // Dirty allowlisted file + forbidden .env + secret-bearing file
+  fs.writeFileSync(path.join(repoDir, "app.js"), "export const v = 2;\n");
+  fs.writeFileSync(path.join(repoDir, ".env"), "API_KEY=secret\n");
+  fs.writeFileSync(path.join(repoDir, "leak.txt"), "token = sk-proj-1234567890abcdefghijklmnopqrstuvwxyz123456\n");
+
+  // Add a permit scoped to crasher, spoken history, open question, and unread mail
+  hub.store.run("INSERT INTO permit(zone,session,tool,pattern,by,at) VALUES('core',?,'shell','npm test','user',?)", s.name, hub.now());
+  hub.store.run("INSERT INTO spoken(session,shift,zone,at,kind,text) VALUES(?,1,'core',?,'step','edited app.js with sk-proj-1234567890abcdefghijklmnopqrstuvwxyz123456')", s.name, hub.now());
+  const other = hub.modules.session.open(hub, { name: "colleague", role: "build", zone: "core", harness: "play" });
+  post(hub, { from: { name: other.name, person: "user", trust: "swarm", zone: "core" }, to: [s.name], kind: "question", text: "Should parser handle EOF?" });
+
+  const savedCalls = [];
+  hub.modules.repo = {
+    ...hub.modules.repo,
+    save: async (_hub, args) => {
+      savedCalls.push(args);
+      return { ref: "refs/swarm/rescue/" + args.name + "-" + args.n, commit: "abc1234" };
+    }
+  };
+
+  const out = await recoverFailed(hub, { session: s.name, n: s.shift, tries: 4, why: "crashed" });
+  assert.equal(savedCalls.length, 1);
+  assert.deepEqual(savedCalls[0].paths, ["app.js"]);
+  assert.equal(out.rescued.ref, "refs/swarm/rescue/crasher-1");
+  assert.ok(out.rescued.unsaved.includes(".env") && out.rescued.unsaved.includes("leak.txt"));
+  assert.ok(out.successor, "a successor session must be opened");
+
+  const failedRow = hub.tables.session.get(s.name);
+  const succRow = hub.tables.session.get(out.successor);
+  assert.equal(failedRow.state, "closed");
+  assert.ok(failedRow.ended != null);
+  assert.equal(succRow.before, s.name);
+  assert.equal(hub.tables.task.get(task.id).state, "doing", "task must stay bound for successor handover, not dropped");
+  assert.equal(hub.tables.task.get(task.id).owner, s.name);
+  assert.equal(hub.store.value("SELECT count(*) FROM permit WHERE session=?", out.successor), 0, "permit rows must never transfer");
+  assert.ok(succRow.told.includes("refs/swarm/rescue/crasher-1"));
+  assert.ok(succRow.told.includes("Should parser handle EOF?"));
+  assert.doesNotMatch(succRow.told, /sk-proj-1234567890/);
+  assert.equal(hub.events.count("kind='session.failed' AND ref=?", "session/" + s.name), 1);
+
+  // Non-git directory is left intact with unsaved paths reported
+  const nonGitDir = path.join(root, "h1-nongit-" + Date.now());
+  fs.mkdirSync(nonGitDir, { recursive: true });
+  fs.writeFileSync(path.join(nonGitDir, "draft.txt"), "unsaved notes");
+  const s2 = hub.modules.session.open(hub, { name: "crasher-nongit", role: "build", zone: "core", harness: "play", cwd: nonGitDir });
+  hub.tables.session.set(s2.name, { state: "lost", why: "crashed", noted: { failures: 4 } });
+  hub.store.run("UPDATE shift SET state='closed', ended=?, released=?, cwd=? WHERE session=?", hub.now(), hub.now(), nonGitDir, s2.name);
+  const out2 = await recoverFailed(hub, { session: s2.name, n: s2.shift, tries: 4, why: "crashed" });
+  assert.equal(out2.rescued.ref, undefined);
+  assert.ok(out2.rescued.unsaved.includes("draft.txt"));
+  assert.equal(fs.readFileSync(path.join(nonGitDir, "draft.txt"), "utf8"), "unsaved notes");
+  assert.equal(hub.tables.session.get(s2.name).state, "closed");
+});

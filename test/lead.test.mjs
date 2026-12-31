@@ -867,6 +867,88 @@ test("I7 M2 an invitation is decided by the group without copying the one-time c
   await assert.rejects(a.do("member.invite", { args: { name: "visitor", all: true }, key: "join-device" }), /already issued/);
 });
 
+test("F-03 zone.moved re-applies previously local valid edges split across hubs so offline reverse edges cannot form a cycle", async t => {
+  const { hubs: [a, b], cut } = grid(t, ["a", "b"]);
+  const { moveHome, finishMove } = await import("../core/home.mjs");
+  const { connectEdges, reconcile } = await import("../modules/task/edges.mjs");
+  const sync = () => {
+    for (const line of a.ledger.follow("a", b.ledger.seq("a"))) b.ledger.offer(line);
+    for (const line of b.ledger.follow("b", a.ledger.seq("b"))) a.ledger.offer(line);
+    for (const line of a.ledger.follow(a.ledger.group, b.ledger.seq(a.ledger.group))) b.ledger.offer(line, { decided: true });
+    for (const line of b.ledger.follow(b.ledger.group, a.ledger.seq(b.ledger.group))) a.ledger.offer(line, { decided: true });
+  };
+  await a.live.helm.tick();
+  a.after = () => {};
+  b.after = () => {};
+  await a.ledger.numbers.refill();
+  await a.do("zone.open", { words: ["za"], options: { home: "a" } });
+  copy(a, b);
+  await a.do("zone.open", { words: ["zb"], options: { home: "a" } });
+  copy(a, b);
+  await b.ledger.numbers.refill();
+  a.tx(() => {
+    addTask(a, { id: "t1", zone: "za", title: "Waiter in za" }, "user");
+    addTask(a, { id: "t3", zone: "za", title: "Peer in za" }, "user");
+    addTask(a, { id: "t2", zone: "zb", title: "Prereq in zb" }, "user");
+    addTask(a, { id: "t4", zone: "zb", title: "Waiter in zb" }, "user");
+    connectEdges(a, [
+      { task: "t1", needs: "t2", why: "local before move" },
+      { task: "t4", needs: "t3", why: "local before move reverse pair" }
+    ]);
+  });
+  // Before move, both edges are local valid with request=NULL and no edge_need
+  assert.equal(a.store.value("SELECT count(*) FROM edge WHERE state='valid' AND request IS NULL"), 2);
+  assert.equal(a.store.value("SELECT count(*) FROM edge_need"), 0);
+  sync();
+
+  // Move zb from hub a to hub b (emits zone.moved)
+  const moved = await moveHome(a, "zb", "b", { lag: 0, by: "user" });
+  await finishMove(a, moved);
+  sync();
+  await reconcile(a);
+  await reconcile(b);
+  sync();
+  await reconcile(a);
+  await reconcile(b);
+  sync();
+  await reconcile(a);
+  await reconcile(b);
+  sync();
+
+  // Both split edges must now have request UUIDs, edge_need on their prerequisite homes, and edge_ok='yes'
+  for (const h of [a, b]) {
+    assert.equal(h.store.value("SELECT count(*) FROM edge WHERE state='valid' AND request IS NOT NULL"), 2);
+    assert.equal(h.store.value("SELECT count(*) FROM edge_need"), 2);
+    assert.equal(h.store.value("SELECT count(*) FROM edge_ok WHERE decided='yes'"), 2);
+  }
+
+  // Disconnect hub a and hub b
+  cut.add("b");
+
+  // Direct reverse edge on disconnected peer is immediately rejected as a cycle
+  assert.throws(() => b.tx(() => connectEdges(b, [{ task: "t2", needs: "t1" }])), /wait for each other/);
+
+  // Concurrent local bridge edges on both disconnected hubs MUST be gated as 'asked' (not local 'valid')
+  a.tx(() => connectEdges(a, [{ task: "t3", needs: "t1" }]));
+  b.tx(() => connectEdges(b, [{ task: "t2", needs: "t4" }]));
+  assert.equal(a.store.value("SELECT state FROM edge WHERE task='t3' AND needs='t1'"), "asked");
+  assert.equal(b.store.value("SELECT state FROM edge WHERE task='t2' AND needs='t4'"), "asked");
+
+  // Reconnect and reconcile: leader approves at most one bridge and refuses the other -> no cycle!
+  cut.clear();
+  for (let i = 0; i < 4; i++) {
+    sync();
+    await reconcile(a);
+    await reconcile(b);
+  }
+  sync();
+  for (const h of [a, b]) {
+    assert.equal(h.store.value("SELECT count(*) FROM edge WHERE state='asked'"), 0);
+    assert.ok(h.store.value("SELECT count(*) FROM edge WHERE state='valid'") <= 3);
+    assert.equal(h.store.value("SELECT count(*) FROM edge_ok WHERE decided='no'"), 1);
+  }
+});
+
 test("R3 at:lead sends group changes to the consensus writer", async t => {
   const { hubs: [h] } = grid(t, ["a"]);
   await h.live.helm.tick();

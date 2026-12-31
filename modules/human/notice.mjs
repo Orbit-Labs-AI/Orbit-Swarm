@@ -194,11 +194,19 @@ export function computeMay(n, type, hub = null) {
 const details = ["options", "recommend", "because", "propose", "parts", "silence", "files", "link", "second",
   "ask", "prior", "pinnedPoints", "suggestStanding", "offlineNote", "checked", "repair"];
 const viewer = ({ person, name, owner }) => person ?? name ?? (owner ? "user" : undefined);
-function project(hub, row, view, full = false) {
-  const type = getNoticeType(hub, row.type, row.v);
+const EMPTY_BLOCKS = Object.freeze({ now: 0, behind: 0, tasks: [] });
+function project(hub, row, view, full = false, cache = null) {
+  let type;
+  if (cache) {
+    const key = row.type + "@" + (row.v ?? "");
+    type = cache.types.get(key);
+    if (!type) { type = getNoticeType(hub, row.type, row.v); cache.types.set(key, type); }
+  } else {
+    type = getNoticeType(hub, row.type, row.v);
+  }
   const { body, detail, wake, hub: issuer, answers, did, trail, ...out } = row;
-  out.urgent = effectiveUrgent(row, hub.now());
-  out.blocks = computeBlocks(hub, row);
+  out.urgent = effectiveUrgent(row, cache ? cache.now : hub.now());
+  out.blocks = cache && !cache.blocked.has("N" + row.id) ? EMPTY_BLOCKS : computeBlocks(hub, row);
   out.may = computeMay(row, type, hub);
   if (type.take("proof") === "touch") out.proof = "touch";
   const lang = view?.lang ?? hub.setting("userLanguage");
@@ -303,11 +311,16 @@ export function listNotices(hub, filters = {}, view = { owner: hub.owner }) {
   add(`state IN (${states.map(() => "?").join(",")})`, ...states);
   const order = history ? "ORDER BY coalesce(settled, changed) DESC, id DESC LIMIT ?" : "";
   if (history) values.push(limit + 1);
+  const blocked = new Set();
+  if (hub.tables.edge) {
+    for (const r of hub.store.all("SELECT DISTINCT needs FROM edge WHERE needs GLOB 'N[0-9]*'")) blocked.add(r.needs);
+  }
+  const cache = { types: new Map(), blocked, now: hub.now() };
   const groups = { blocking: [], needs: [], reading: [], settled: [] };
   for (const row of hub.store.each(`SELECT * FROM notice WHERE ${where.join(" AND ")} ${order}`, ...values)) {
     const n = hub.tables.notice.read(row);
     if (!canSeeNotice(hub, n, view)) continue;
-    const item = project(hub, n, view);
+    const item = project(hub, n, view, false, cache);
     const group = !activeStates.includes(n.state) ? "settled" : n.form === "read" ? "reading"
       : item.urgent || item.blocks.now || n.form === "allow" ? "blocking" : "needs";
     groups[group].push(item);

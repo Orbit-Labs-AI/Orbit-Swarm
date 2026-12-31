@@ -106,16 +106,35 @@ export function file(hub, caller, ref, path) {
   return { ref: "A" + a.id + "@" + v.n, digest: v.digest, bytes: v.bytes, type: MEDIA[/\.(\w+)$/.exec(name)?.[1].toLowerCase()], name };
 }
 
+const hasMessageFileIndex = new WeakMap();
+function useMessageFileIndex(hub) {
+  if (hub.tables?.message_file) return true;
+  let ok = hasMessageFileIndex.get(hub.store);
+  if (ok === undefined) {
+    ok = Boolean(hub.store.value("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='message_file'"));
+    hasMessageFileIndex.set(hub.store, ok);
+  }
+  return ok;
+}
+
 function remarksFor(hub, a, v, part, caller) {
   if (!hub.tables?.message) return [];
-  const rows = hub.store.all(
-    "SELECT DISTINCT m.id FROM message m, json_each(m.files) j " +
-    "WHERE m.files IS NOT NULL AND m.state IN ('open','done') AND m.era IS ? " +
-    "AND j.value LIKE ? " +
-    "AND NOT EXISTS (SELECT 1 FROM message c WHERE c.replaces=m.id AND c.state IN ('open','done')) " +
-    "ORDER BY m.at DESC, m.id DESC LIMIT 100",
-    a.era ?? null, "A" + a.id + "@%"
-  );
+  const rows = useMessageFileIndex(hub)
+    ? hub.store.all(
+      "SELECT m.id FROM message_file mf CROSS JOIN message m ON m.id=mf.message " +
+      "WHERE mf.entry=? AND m.state IN ('open','done') AND m.era IS ? " +
+      "AND NOT EXISTS (SELECT 1 FROM message c WHERE c.replaces=m.id AND c.state IN ('open','done')) " +
+      "ORDER BY m.at DESC, m.id DESC LIMIT 100",
+      a.id, a.era ?? null
+    )
+    : hub.store.all(
+      "SELECT DISTINCT m.id FROM message m, json_each(m.files) j " +
+      "WHERE m.files IS NOT NULL AND m.state IN ('open','done') AND m.era IS ? " +
+      "AND j.value LIKE ? " +
+      "AND NOT EXISTS (SELECT 1 FROM message c WHERE c.replaces=m.id AND c.state IN ('open','done')) " +
+      "ORDER BY m.at DESC, m.id DESC LIMIT 100",
+      a.era ?? null, "A" + a.id + "@%"
+    );
   if (!rows.length) return [];
   const wantPart = part ? fold(part) : null, out = [];
   for (const { id } of rows) {

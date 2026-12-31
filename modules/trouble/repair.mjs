@@ -11,7 +11,7 @@ import { waitFor } from "../task.mjs";
 import { active, find, nameOf } from "./behind.mjs";
 import { gateSucceed } from "./gate.mjs";
 import { watchWindow } from "./retry.mjs";
-import { step, solved, help, isGatedTarget, arm, watchForRelapse, escalate } from "./response.mjs";
+import { step, solved, help, isGatedTarget, arm, watchForRelapse, escalate, hasAnySignedInAgent, noSignedInAgent } from "./response.mjs";
 import { context, causeOf } from "./admission.mjs";
 
 /** Repair tasks, capacity/budget limits, independent proof verification and signed-release checks (section 4.10). */
@@ -127,14 +127,46 @@ export function roomForRepair(hub, zone) {
 }
 
 export function fillRepairSlots(hub) {
-  const pending = hub.store.all(`SELECT t.id,t.first,t.zone,p.agents blockedCount FROM trouble t
-    JOIN trouble_priority p ON p.id=t.id
-    WHERE t.state='open' AND t.era IS NULL AND t.solved IS NULL AND t.due IS NULL AND t.helper IS NULL
-      AND t.behind IS NULL AND t.hub=? ORDER BY t.id`, hub.ledger?.id ?? "here");
-  for (const item of prioritizeRepairs(pending)) {
-    if (!roomForRepair(hub, item.zone ?? (hub.tables.zone.get("swarm") ? "swarm" : null))) continue;
+  if (!hasAnySignedInAgent(hub)) return;
+  const [zoneMax, totalMax] = hub.setting("repairsAtOnce");
+  const live = hub.store.all(`SELECT zone FROM task WHERE kind='fix' AND state NOT IN ('done','dropped')
+    AND era IS NULL AND json_extract(spec,'$.trouble') IS NOT NULL`);
+  let total = live.length;
+  if (total >= totalMax) return;
+  const byZone = new Map();
+  for (const r of live) byZone.set(r.zone ?? "", (byZone.get(r.zone ?? "") ?? 0) + 1);
+  const hasSwarm = Boolean(hub.tables.zone.get("swarm"));
+  const noAgentCache = new Map();
+  const maxSkipped = Math.max(32, totalMax * 8);
+  let nonRepairable = 0;
+  for (const item of hub.store.each(`SELECT t.id, t.first, t.zone, t.person, t.task
+      FROM trouble t JOIN trouble_priority p ON p.id = t.id
+      WHERE t.state='open' AND t.era IS NULL AND t.solved IS NULL AND t.due IS NULL AND t.helper IS NULL
+        AND t.behind IS NULL AND t.hub=? AND NOT (t.class='machine' AND t.code='clock.jump')
+      ORDER BY p.agents DESC, t.first ASC, t.id ASC`, hub.ledger?.id ?? "here")) {
+    if (total >= totalMax) break;
+    const targetZone = item.zone ?? (hasSwarm ? "swarm" : null);
+    const zKey = targetZone ?? "";
+    if ((byZone.get(zKey) ?? 0) >= zoneMax) continue;
+    const work = item.task && hub.tables.task.get(item.task);
+    const person = work?.person ?? item.person ?? "user";
+    const agentKey = person + "\0" + zKey;
+    let lacksAgent = noAgentCache.get(agentKey);
+    if (lacksAgent === undefined) {
+      lacksAgent = noSignedInAgent(hub, person, targetZone);
+      noAgentCache.set(agentKey, lacksAgent);
+    }
+    if (lacksAgent) continue;
     const row = hub.tables.trouble.get(item.id);
-    help(hub, row, row.task && hub.tables.task.get(row.task));
+    if (!row || row.state !== "open" || row.solved != null || row.helper != null) continue;
+    help(hub, row, work);
+    const updated = hub.tables.trouble.get(item.id);
+    if (updated?.helper && updated.helper !== row.helper) {
+      total++;
+      byZone.set(zKey, (byZone.get(zKey) ?? 0) + 1);
+    } else if (++nonRepairable >= maxSkipped) {
+      break;
+    }
   }
 }
 
@@ -441,6 +473,7 @@ export function proof(hub, e) {
   if (!helper?.spec?.trouble) return;
   const row = trouble.first(`WHERE ${active} AND id = ?`, helper.spec.trouble);
   if (!row || row.helper !== id || row.due != null) return;
+  if (e.seq != null && hub.store.value("SELECT 1 FROM event WHERE kind='trouble.helped' AND ref=? AND json_extract(data,'$.source')=?", "trouble/" + row.id, e.seq)) return;
   if (kind === "task.done") {
     const original = hub.events.get(row.log);
     const due = hub.now() + hub.setting("quietAfterFix") * 60_000, at = clock(due, hub.now());
@@ -480,5 +513,5 @@ export function proof(hub, e) {
   }
   const who = helper.owner ?? e.by;
   step(hub, row, { next: "The hub is waiting for proof of recovery." },
-    "{who} reported a remedy for “{title}”; the hub is waiting for proof.", { who, by: who, detail: helper.spec.said });
+    "{who} reported a remedy for “{title}”; the hub is waiting for proof.", { who, by: who, detail: helper.spec.said, source: e.seq });
 }

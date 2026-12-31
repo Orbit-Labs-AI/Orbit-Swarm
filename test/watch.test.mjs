@@ -1136,3 +1136,16 @@ test("18 Full disk: partial 10 MiB state/spare resumes to 64 MiB under scaled mi
   assert.equal(store.hasSpare, true);
   assert.equal(fs.statSync(sparePath).size, 64 * 1024 * 1024);
 });
+
+test("health().loop reports live event-loop lagP99Ms and slowSteps from hub.timings", async t => {
+  const hub = kernel(t);
+  await hub.start();
+  hub.measure("slow.probe", () => {
+    const end = performance.now() + 65;
+    while (performance.now() < end) {}
+  });
+  await new Promise(r => setTimeout(r, 30));
+  const h = hub.modules.watch.health(hub);
+  assert.ok(h.loop.lagP99Ms > 0, "lagP99Ms must report non-zero loop delay after 65ms block, got " + h.loop.lagP99Ms);
+  assert.ok(h.loop.slowSteps >= 1, "slowSteps must reflect measured slow steps, got " + h.loop.slowSteps);
+});

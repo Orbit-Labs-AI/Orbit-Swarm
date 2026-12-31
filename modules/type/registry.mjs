@@ -350,10 +350,22 @@ export function get(hub, name, text, version, { zone, digest: expected, read = f
 function aside(row, reason) {
   return Object.freeze({ board:row.board, id:row.id, scope:row.scope, v:row.version, digest:row.digest, aside:reason });
 }
+function matchesSaved(saved, row) {
+  return saved.digest === row.digest && saved.body === row.body && saved.by === row.by &&
+    saved.starts === row.starts && saved.dependencies === row.dependencies && saved.evidence === row.evidence;
+}
 function restoreType(hub,row,expected,path) {
   const key = refOf(row) + "@" + row.version;
   if (expected && expected !== row.digest) return aside(row,"the definition changed");
   if (path.has(key) || path.size >= 32) return aside(row,"invalid dependency chain");
+  let cache = caches.get(hub);
+  if (!row.base && (!row.dependencies || row.dependencies === "[]") && cache) {
+    const saved = cache.get(key);
+    if (saved && !saved.parent && !saved.bound.length && matchesSaved(saved, row)) {
+      if (cache.size >= 400) { cache.delete(key); cache.set(key, saved); }
+      return saved.type;
+    }
+  }
   path.add(key);
   try {
     const resolve = (name, pin, digest) => {
@@ -365,15 +377,14 @@ function restoreType(hub,row,expected,path) {
       return type;
     };
     const parent = row.base ? resolve(row.board,row.base + "@" + row.based,row.parentDigest) : undefined;
-    const deps = JSON.parse(row.dependencies ?? "[]");
+    const deps = !row.dependencies || row.dependencies === "[]" ? [] : JSON.parse(row.dependencies);
     if (!Array.isArray(deps) || deps.some(d => !object(d))) refuse("invalid dependencies");
-    const bound = deps.map(d => resolve(d.board,d.pin,d.digest));
-    if (!caches.has(hub)) caches.set(hub,new Map());
-    const cache = caches.get(hub), saved = cache.get(key);
-    const stamp = JSON.stringify([row.body,row.digest,row.by,row.starts,row.dependencies,row.evidence]);
-    if (saved && saved.stamp === stamp && saved.parent === parent && bound.every((t,i) => t === saved.bound[i])) {
-      cache.delete(key);
-      cache.set(key,saved);
+    const bound = deps.length ? deps.map(d => resolve(d.board,d.pin,d.digest)) : [];
+    if (!cache) caches.set(hub, cache = new Map());
+    const saved = cache.get(key);
+    if (saved && matchesSaved(saved, row) && saved.parent === parent &&
+        saved.bound.length === bound.length && bound.every((t,i) => t === saved.bound[i])) {
+      if (cache.size >= 400) { cache.delete(key); cache.set(key, saved); }
       return saved.type;
     }
     const lookup = (board,name) => {
@@ -386,7 +397,7 @@ function restoreType(hub,row,expected,path) {
     const type = build(hub,file,parent,{ program:row.by === "program" || !row.base, stored:true, scope:row.scope, v:row.version, by:row.by,
       lookup, outputs:readEvidence(row.evidence) });
     if (type.digest !== row.digest || type.starts !== row.starts) refuse("the definition changed");
-    cache.set(key,{ stamp,parent,bound,type });
+    cache.set(key,{ digest:row.digest, body:row.body, by:row.by, starts:row.starts, dependencies:row.dependencies, evidence:row.evidence, parent, bound, type });
     if (cache.size > 500) cache.delete(cache.keys().next().value);
     return type;
   } catch (error) {

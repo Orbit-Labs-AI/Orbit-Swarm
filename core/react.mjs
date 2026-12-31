@@ -20,9 +20,10 @@ export class Reactions {
   #followers = [];
   #failures = new Map();
 
-  constructor(hub) {
+  constructor(hub, { verifyIdempotent = false } = {}) {
     this.hub = hub;
     this.db = hub.store;
+    this.verifyIdempotent = verifyIdempotent;
     if (!this.db.readOnly) this.db.run("INSERT OR IGNORE INTO reader(name,seq,at) VALUES ('on',?,?)", hub.seq, hub.now());
   }
 
@@ -41,10 +42,15 @@ export class Reactions {
       const table = this.hub.tables[d.table], step = "due " + name;
       const source = table.name, at = d.at;
       this.db.exec(`CREATE INDEX IF NOT EXISTS "${step}" ON ${source}(${at}) WHERE ${d.open}`);
-      const select = `SELECT * FROM ${source} WHERE (${d.open})`;
       const columns = table.keys.map(key => source + "." + key);
       const id = columns.length > 1 ? "json_array(" + columns.join(",") + ")" : columns[0];
-      const first = `${select} AND NOT EXISTS (SELECT 1 FROM stuck WHERE step=? AND what=CAST(${id} AS TEXT)) ORDER BY ${at}`;
+      const tail = `WHERE (${d.open}) AND NOT EXISTS (SELECT 1 FROM stuck WHERE step=? AND what=CAST(${id} AS TEXT)) ORDER BY ${at}`;
+      let first = `SELECT * FROM ${source} ${tail}`;
+      const indexed = `SELECT * FROM ${source} INDEXED BY "${step}" ${tail}`;
+      try {
+        this.db.all("EXPLAIN QUERY PLAN " + indexed, step);
+        first = indexed;
+      } catch {}
       add(this.#due, step, { ...d, table, first });
     }
     for (const [name, w] of Object.entries(module.watch ?? {})) {
@@ -237,17 +243,18 @@ export class Reactions {
         h.at(key, wait?.next, () => this.#look(w, id));
       });
       return wait;
-    }));
+    }, () => w.look(h, id)));
   }
 
-  #try(r, id, cause, task) {
+  #try(r, id, cause, task, verify) {
     const h = this.hub, db = this.db, what = r.look ? JSON.stringify(id) : String(id);
     try {
       h.isolate(r.step, cause, task);
+      if (this.verifyIdempotent && verify) h.checkIdempotent(r.step, cause, verify);
       this.#failures.delete(r.step);
       db.run("DELETE FROM stuck WHERE step=? AND what=?", r.step, what);
     } catch (error) {
-      if (!db.inTransaction) throw error;
+      if (error?.idempotency || !db.inTransaction) throw error;
       const failures = this.#failures.get(r.step) ?? { count: 0, since: cause?.seq ?? h.seq };
       this.#failures.set(r.step, { count: failures.count + 1, since: failures.since, why: error.message });
       if (failures.count === 19) this.skip(r.step, error.message, "hub", failures.since);
@@ -261,11 +268,12 @@ export class Reactions {
   }
 
   #react(r, e) {
-    this.#try(r, e.seq, e, () => {
+    const run = () => {
       const target = r.at?.(e) ?? e.ref;
       if (target !== "each" && !r.each && !this.hub.mine(target)) return;
       return r.run(this.hub, e);
-    });
+    };
+    this.#try(r, e.seq, e, run, run);
   }
 
   #events(end) {
@@ -290,11 +298,11 @@ export class Reactions {
     return true;
   }
 
-  #fire(d, row) {
+  #fire(d, row, parsed = false) {
     const id = d.table.identity(row), h = this.hub;
     const cause = this.#overdue.get(keyOf(d.step, id));
     this.#try(d, id, cause, () => {
-      const result = d.run(h, d.table.read(row));
+      const result = d.run(h, parsed ? row : d.table.read(row));
       const next = d.table.byIdentity(id, d.open);
       if (next && next[d.at] <= row[d.at]) throw Error(d.step + " left its row where it was");
       return result;
@@ -311,25 +319,63 @@ export class Reactions {
     }
     if (r.look) return this.#look(r, JSON.parse(what));
     const row = r.table.byIdentity(what, r.open);
-    if (row && row[r.at] <= this.hub.now()) this.#fire(r, row);
+    if (row && row[r.at] <= this.hub.now()) this.#fire(r, row, true);
     else this.db.run("DELETE FROM stuck WHERE step=? AND what=?", step, what);
   }
 
-  #deadline() {
-    const h = this.hub, db = this.db;
-    const retry = db.get("SELECT step,what,next FROM stuck WHERE next IS NOT NULL ORDER BY next LIMIT 1");
-    let at = retry?.next, run = () => this.#retry(retry);
+  #deadline(end) {
+    const h = this.hub, db = this.db, now = h.now();
+    const DUE_BATCH = 100;
+    const due = [];
+    let nextAt;
+    const noteNext = at => { if (at != null && (nextAt == null || at < nextAt)) nextAt = at; };
+    for (const retry of db.all("SELECT step,what,next FROM stuck WHERE next IS NOT NULL AND next<=? ORDER BY next LIMIT ?", now, DUE_BATCH)) {
+      due.push({ at: retry.next, kind: "retry", retry });
+    }
     for (const d of this.#due) if (this.#active(d)) {
+      let collected = 0;
       for (const row of db.each(d.first, d.step)) {
-        if (at != null && at <= row[d.at]) break;
-        if (h.ledger && d.table.writer && !h.ledger.owns(d.table.name, d.table.read(row))) continue;
-        at = row[d.at];
-        run = () => this.#fire(d, row);
-        break;
+        const at = row[d.at];
+        if (at > now) {
+          if (!h.ledger || !d.table.writer || h.ledger.owns(d.table.name, d.table.read(row))) {
+            noteNext(at);
+            break;
+          }
+          continue;
+        }
+        const parsed = d.table.read(row);
+        if (h.ledger && d.table.writer && !h.ledger.owns(d.table.name, parsed)) continue;
+        due.push({ at, kind: "due", d, id: d.table.identity(row) });
+        if (++collected >= DUE_BATCH) break;
       }
     }
-    if (at != null && at <= h.now()) { h.commit(run); return true; }
-    if (h.dueAt("deadlines") !== at) h.at("deadlines", at, () => this.settle());
+    if (due.length) {
+      due.sort((a, b) => a.at - b.at);
+      const batch = due.slice(0, DUE_BATCH);
+      h.commit(() => {
+        let ran = 0;
+        for (const item of batch) {
+          if (ran > 0 && end != null && performance.now() >= end) break;
+          if (item.kind === "retry") {
+            const live = db.get("SELECT step,what,next FROM stuck WHERE step=? AND what=? AND next IS NOT NULL AND next<=?",
+              item.retry.step, item.retry.what, now);
+            if (!live) continue;
+            this.#retry(live);
+            ran++;
+          } else {
+            if (!this.#active(item.d)) continue;
+            const row = item.d.table.byIdentity(item.id, item.d.open);
+            if (!row || row[item.d.at] > now) continue;
+            if (h.ledger && item.d.table.writer && !h.ledger.owns(item.d.table.name, row)) continue;
+            this.#fire(item.d, row, true);
+            ran++;
+          }
+        }
+      });
+      return true;
+    }
+    noteNext(db.value("SELECT min(next) FROM stuck WHERE next IS NOT NULL AND next>?", now));
+    if (h.dueAt("deadlines") !== nextAt) h.at("deadlines", nextAt, () => this.settle());
     return false;
   }
 
@@ -351,7 +397,7 @@ export class Reactions {
           run();
           continue;
         }
-        if (!this.#deadline() && !this.#follow(end)) return;
+        if (!this.#deadline(end) && !this.#follow(end)) return;
       } while (performance.now() < end);
       this.#next = setImmediate(() => { this.#next = null; this.settle(); });
     } finally { this.#busy = false; }

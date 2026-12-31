@@ -223,9 +223,9 @@ swarm demo
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/architecture-zh-dark.svg">
-    <img src="docs/assets/diagrams/architecture-zh-light.svg" alt="同一个进程由上到下分三部分。入口：命令行、HTTP、MCP、其他程序、手机和网页。模块逐个列出名称：任务与规划、Agent 与调度、检查与合入、消息、分区与成员、故障与守护、上下文与资料库、计算机、统计、扩展。公共机制：模块声明、权限、guard、事务、账本、事件、时钟、类型、规则语言、租约、文件内容、后台作业。蓝线：一次写入从命令 swarm send 经过权限、guard、事务、账本和事件到达网页。金线：swarm order 经过 human、task、dispatch、session、check 和 repo 变成合入的代码。下方：守护进程启动调度服务，调度服务启动辅助进程和 Agent，Agent 在系统的隔离中运行；检出、文件内容、备份和 board.db 在磁盘上。外部：成员的计算机、GitHub、通知、遥测和模型服务商。黑线：你的第二台计算机保存全部记录，第三台参与投票。" width="100%">
+    <img src="docs/assets/diagrams/architecture-zh-light.svg" alt="Orbit Swarm 四层核心架构图。第一层统一入口与安全门禁：命令行 swarm、网页与移动端 PWA（:4724 与 :4725 SSE）、HTTP API、MCP 工具与程序身份统一汇入横向门禁条，依次经模块声明注册表、五级分区权限（ACL）与 guard 防护（密钥拦截与提示词防御）。第二层持久化调度服务内核：单一 Node 26 进程承载 36 个模块与零轮询事件总线，包含共享类型与规则引擎的统一三看板抽象（消息看板、任务看板、资料库与产物）以及编排与控制平面四支柱（调度与额度、分区与隔离、检查与代码库、守护、故障与遥测）。第三层持久化存储与高可用底座：SQLite WAL 账本（board.db）、SHA-256 内容寻址存储、系统钥匙串、AES-256-GCM 加密备份与小于 1 秒自动拉起的看守进程。第四层左右分栏：左侧为沙箱化 Agent 运行时（macOS Seatbelt 与 Linux bubblewrap 加 cgroups 隔离独立 Git 工作树，运行 Claude Code、Codex、Pi 及 Antigravity、Copilot、OpenCode、DSH、Qwen Code、Kimi、goose 等 ACP Agent）；右侧为分布式对等集群与远程成员（PQ-TLS 1.3 全双工与多数派见证切换的对等调度节点、带分区裁剪视图与离线 --once 队列的成员设备，以及 GitHub 与模型服务商）。" width="100%">
   </picture><br>
-  <em>单一调度服务进程内的 36 个模块、底层共享内核，以及周围的外部进程与对等机器。</em>
+  <em>四层核心架构：统一入口与安全门禁、含三看板与控制平面的单一调度进程、SQLite WAL 持久化底座，以及沙箱 Agent 运行时与分布式对等集群。</em>
 </p>
 
 依赖严格向下单向流动：入口（命令行、`127.0.0.1:4724` 上的 HTTP、Unix 套接字 `hub.sock`、MCP、网页端）调用已声明模块，模块调用 `core/`。单个调度服务进程以 WAL 模式写入唯一的 SQLite 数据库（`node:sqlite`，开启 `fullfsync=ON`、`checkpoint_fullfsync=ON`、`secure_delete=ON`，WAL 上限 8 MiB）。每次变更先提交落盘，再经 SSE（`Last-Event-ID`）广播事件。调度与唤醒基于事件与显式截止时间，不使用轮询。可规则化的逻辑留在服务端，需要判断的工作交给 Agent 与人。基于 Node 26 构建，零 npm 依赖。完整设计见 [Wiki 第 1 章](docs/wiki/01-structure.zh-CN.md)。

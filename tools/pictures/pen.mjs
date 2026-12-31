@@ -110,14 +110,14 @@ const mix = ({ line: one, soft }) => blend(one, soft);
 const blend = (a, b) => "#" + [1, 3, 5].map((from) => Math.round((parseInt(a.slice(from, from + 2), 16) * 3 + parseInt(b.slice(from, from + 2), 16)) / 4).toString(16).padStart(2, "0")).join("");
 
 /** The whole picture. TITLE is the sentence it says, ABOUT tells it to somebody who can't see it. */
-export function picture({ height, title, about, body }, ground, language) {
+export function picture({ width = WIDTH, height, title, about, style = "", body }, ground, language) {
   const drawn = body.flat(9).join(""), face = (family, data) => `@font-face{font-family:${family};font-weight:400 700;src:url(data:font/woff2;base64,${data})}`;
   const fonts = face("Funnel", letters.funnel) + (/class="[^"]*code/.test(drawn) ? face("'Source Code'", letters.code) : "");
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${WIDTH} ${height}" width="${WIDTH}" height="${height}" role="img" aria-labelledby="title about" lang="${language === "zh" ? "zh-CN" : "en"}">
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-labelledby="title about" lang="${language === "zh" ? "zh-CN" : "en"}">
 <title id="title">${safe(title)}</title>
 <desc id="about">${safe(about)}</desc>
-<style>${fonts}${dress(ground)}</style>
-<rect class="fill ground" width="${WIDTH}" height="${height}" rx="${CORNER}"/>
+<style>${fonts}${dress(ground)}${style}</style>
+<rect class="fill ground" width="${width}" height="${height}" rx="${CORNER}"/>
 ${drawn}
 </svg>
 `;

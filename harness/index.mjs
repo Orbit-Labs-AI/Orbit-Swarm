@@ -127,6 +127,31 @@ export function settings(hub, id, opts, caller) {
   return { id };
 }
 
+function resolveBin(program) {
+  if (!program || typeof program !== "string") return null;
+  if (path.isAbsolute(program)) return fs.statSync(program, { throwIfNoEntry: false })?.isFile() ? program : null;
+  for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
+    if (!dir) continue;
+    const candidate = path.join(dir, program);
+    try {
+      if (fs.statSync(candidate).isFile()) { fs.accessSync(candidate, fs.constants.X_OK); return candidate; }
+    } catch {}
+  }
+  return null;
+}
+
+export function effectiveGood(row) {
+  if (!row?.use) return null;
+  if (row.state === "good" && row.good?.version === row.version) {
+    return { path: row.path ?? null, version: row.version, fallback: false };
+  }
+  if (row.state !== "good" && row.good?.path && row.good?.version &&
+      row.good.path !== row.path && fs.existsSync(row.good.path)) {
+    return { path: row.good.path, version: row.good.version, fallback: true };
+  }
+  return null;
+}
+
 export function list(hub, { all = false } = {}, view = {}) {
   const table = hub.tables.harness;
   const ids = new Set([...builtIn.keys(), ...table.all().map(row => row.id)]);
@@ -142,9 +167,10 @@ export function list(hub, { all = false } = {}, view = {}) {
         checked: row?.checked ?? null, accounts: 0, models: [], tried: [], live: false, experimental: false, deprecated: true });
       continue;
     }
-    const d = description(hub, id), a = adapter(hub, id);
+    const d = description(hub, id), a = adapter(hub, id), eff = effectiveGood(row);
     rows.push({ id, name: a.name, can: a.can, state: row?.state ?? "new", version: row?.version,
       why: row?.why, use: !!row?.use, speaks: d?.speaks, install: all ? d?.install : undefined,
+      ...(eff?.fallback && { fallback: { version: eff.version, path: eff.path } }),
       machine: hub.ledger?.id ?? "here", checked: row?.checked ?? null,
       ...(view.owner && row?.dir ? { dir: row.dir } : {}),
       accounts: (row?.accounts ?? []).filter(account => (account.person ?? "user") ===
@@ -277,10 +303,12 @@ export async function trial(hub, id, { run, spend }) {
     }
     const failed = steps.find(s => !s.ok && !s.skipped);
     const bad = steps.find(s => !s.ok && !s.skipped && REQUIRED_TRIAL_STEPS.has(s.step));
-    const keepGood = !spend && !failed && row.state === "good" && row.good?.version === row.version && row.good?.path === row.path;
+    const goodPath = row.path ?? resolveBin(adapter(hub, id).program);
+    const keepGood = !spend && !failed && row.state === "good" && row.good?.version === row.version &&
+      (row.good?.path === row.path || row.good?.path === goodPath);
     const state = bad ? "bad" : failed ? "new" : spend || keepGood ? "good" : "new";
     table.set(id, { state, proof: keepGood ? row.proof : { steps, live: spend && state === "good" },
-      good: state === "good" ? { version: row.version, path: row.path } : row.good,
+      good: state === "good" ? { version: row.version, path: goodPath } : row.good,
       why: failed ? (failed.why ?? failed.step) : state === "good" ? null : "model trial needs consent" });
     if (failed) hub.count("fault.harness");
     hub.modules.resource?.syncSupplies?.(hub);
@@ -354,13 +382,13 @@ export function credentials(until, now) {
 
 export function offers(hub, { harness, model, needs = [], not = [], apart, person, zone, reports, machines, trial = false, native = false, includeUntried = false } = {}) {
   const rows = trial || native ? [hub.tables.harness.get(harness)] : reports ?? [
-    ...hub.tables.harness.all(includeUntried ? "WHERE state IN ('good','new') AND use=1" : "WHERE state='good' AND use=1"),
+    ...hub.tables.harness.all(includeUntried ? "WHERE use=1 AND (state IN ('good','new') OR good IS NOT NULL)" : "WHERE use=1 AND (state='good' OR good IS NOT NULL)"),
     ...[...(hub.live.remoteHarnesses?.values() ?? [])].flat()
   ];
   const choices = [], off = hub.setting("offAccounts");
   for (const row of rows) {
     if (!row?.use || harness && harness !== row.id) continue;
-    const ready = row.state === "good" && row.good?.version === row.version;
+    const eff = effectiveGood(row), ready = Boolean(eff);
     if (native) {
       if (!row.version || !["new", "good"].includes(row.state)) continue;
     } else if (trial) {

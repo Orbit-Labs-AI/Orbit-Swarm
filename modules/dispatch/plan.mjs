@@ -22,7 +22,11 @@ export function history(hub) {
     if (!learned.has(t.class)) learned.set(t.class, learn(byClass.get(t.class) ?? []));
     return learned.get(t.class);
   };
-  return { duration: t => forTask(t).duration(t), estimate: (t, o, p) => forTask(t).estimate(t, o, p) };
+  const alarms = [];
+  for (const cls of byClass.keys()) {
+    for (const alarm of forTask({ class: cls }).alarms) alarms.push({ ...alarm, class: cls ?? null });
+  }
+  return { duration: t => forTask(t).duration(t), estimate: (t, o, p) => forTask(t).estimate(t, o, p), alarms };
 }
 
 export function forecast(hub, plan) {
@@ -75,7 +79,9 @@ function waitingSummary(tasks, zh) {
   return more > 0 ? `${first} and ${more} more wait.` : sorted.length === 1 ? `${first} waits.` : `${first} wait.`;
 }
 
-function blockSpec(hub, task, failure) {
+const MAX_SHARED_ABOUT = 100;
+
+function blockSpec(hub, task, failure, recipCache) {
   if (!failure) return null;
   const person = task.person || "user", priv = Boolean(task.private || task.spec?.private);
   const isStranded = Boolean(failure.for === "away" && failure.machine && hub.tables.resource.get(failure.machine)?.state === "away");
@@ -90,7 +96,10 @@ function blockSpec(hub, task, failure) {
   }
   if (isStranded) {
     const key = priv ? `dispatch:away:${failure.machine}:priv:${task.id}` : `dispatch:away:${failure.machine}`;
-    return { key, kind: "away", person, priv, machine: failure.machine, failure, to: recipientsOf(hub, task) };
+    const rKey = (priv ? "1" : "0") + "\0" + (task.zone ?? "") + "\0" + person;
+    let to = recipCache?.get(rKey);
+    if (!to) { to = recipientsOf(hub, task); recipCache?.set(rKey, to); }
+    return { key, kind: "away", person, priv, machine: failure.machine, failure, to };
   }
   if (failure.lasting) {
     if (failure.for === "signin") {
@@ -99,7 +108,10 @@ function blockSpec(hub, task, failure) {
     }
     const key = priv ? `dispatch:impossible:${task.id}`
       : `dispatch:impossible:${task.zone || "global"}:${person}:${failure.for}:${failure.say}`;
-    return { key, kind: "impossible", person, priv, failure, to: recipientsOf(hub, task) };
+    const rKey = (priv ? "1" : "0") + "\0" + (task.zone ?? "") + "\0" + person;
+    let to = recipCache?.get(rKey);
+    if (!to) { to = recipientsOf(hub, task); recipCache?.set(rKey, to); }
+    return { key, kind: "impossible", person, priv, failure, to };
   }
   return null;
 }
@@ -202,9 +214,9 @@ export function explain(hub, task, failure, { notify = true } = {}) {
 export function syncBlockNotices(hub, entries = [], { scoped = true } = {}) {
   if (!hub.modules.human?.raise || !hub.tables.notice) return;
   const here = hub.ledger?.id ?? "here";
-  const groups = new Map();
+  const groups = new Map(), recipCache = new Map();
   for (const { task, failure } of entries) {
-    const spec = blockSpec(hub, task, failure);
+    const spec = blockSpec(hub, task, failure, recipCache);
     if (!spec) continue;
     let group = groups.get(spec.key);
     if (!group) {
@@ -216,15 +228,19 @@ export function syncBlockNotices(hub, entries = [], { scoped = true } = {}) {
     for (const who of spec.to) group.to.add(who);
   }
   for (const [key, group] of groups) {
-    const about = group.tasks.map(t => "task/" + t.id);
+    const about = group.tasks.length <= MAX_SHARED_ABOUT
+      ? group.tasks.map(t => "task/" + t.id)
+      : group.tasks.toSorted((a, b) => a.number - b.number).slice(0, MAX_SHARED_ABOUT).map(t => "task/" + t.id);
     const { title, why, detail } = noticeCopy(hub, group);
     const existing = hub.tables.notice.first(
       "WHERE hub=? AND cause=? AND era IS NULL AND state IN ('below','open','back')", here, key
     );
     if (existing) {
       if (!ownNotice(hub, existing)) continue;
-      const mergedAbout = [...new Set([...(existing.about ?? []), ...about])];
-      if (existing.title !== title || existing.why !== why || mergedAbout.length !== (existing.about?.length ?? 0)) {
+      const mergedAbout = [...new Set([...(existing.about ?? []), ...about])].slice(0, MAX_SHARED_ABOUT);
+      const aboutChanged = mergedAbout.length !== (existing.about?.length ?? 0) ||
+        mergedAbout.some((v, i) => v !== existing.about[i]);
+      if (existing.title !== title || existing.why !== why || aboutChanged) {
         hub.tables.notice.set(existing.id, { title, why, detail, about: mergedAbout, changed: hub.now() });
       }
       continue;

@@ -36,7 +36,7 @@ test("an extension checks the parsed command and contributes to the one committe
 
 test("rollback discards reactions, timers, rows and work; recursive events follow the transaction in order", t => {
   const hub = kernel(t), seen = [];
-  hub.use({ name: "trial", events: { first: { keep: "year" }, third: { keep: "year" } }, on: { first: h => h.emit("third") } });
+  hub.use({ name: "trial", events: { first: { keep: "year" }, third: { keep: "year" } }, on: { first: h => { if (!h.events.count("kind='third'")) h.emit("third"); } } });
   hub.listen(({ events }) => seen.push(...events.map(e => e.kind)));
   assert.throws(() => hub.tx(() => {
     hub.emit("first");

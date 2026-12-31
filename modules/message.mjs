@@ -91,14 +91,68 @@ function talk(hub, args) {
 }
 
 const receipts = (hub, id) => hub.store.all(`SELECT reader, handed, read FROM ${mailTimes} WHERE message = ?`, id);
-function rowOf(hub, m, view = {}) {
+function batchMeta(hub, list, caller) {
+  if (!list.length) return null;
+  const ids = list.map(m => m.id), placeholders = ids.map(() => "?").join(",");
+  const replaced = new Map(), valueRows = ids.map(() => "(?)").join(",");
+  for (const r of hub.store.all(`WITH ids(id) AS (VALUES ${valueRows})
+    SELECT m.replaces, m.id FROM ids CROSS JOIN message m
+    ON m.replaces = ids.id AND m.replaces IS NOT NULL AND m.state IN ('done','open')`, ...ids)) {
+    if (!replaced.has(r.replaces)) replaced.set(r.replaces, r.id);
+  }
+  const counts = new Map();
+  for (const r of hub.store.all(`SELECT r.message, count(*) AS readers,
+      sum(CASE WHEN r.handed IS NOT NULL OR EXISTS (SELECT 1 FROM seen s WHERE s.message=r.message AND s.reader=r.reader AND s.handed IS NOT NULL) THEN 1 ELSE 0 END) AS handed,
+      sum(CASE WHEN r.read IS NOT NULL OR EXISTS (SELECT 1 FROM seen s WHERE s.message=r.message AND s.reader=r.reader AND s.read IS NOT NULL) THEN 1 ELSE 0 END) AS read
+    FROM receipt r WHERE r.message IN (${placeholders}) GROUP BY r.message`, ...ids)) {
+    counts.set(r.message, r);
+  }
+  const replied = new Map();
+  for (const r of hub.store.all(`SELECT re, count(DISTINCT sender) AS n FROM message
+    WHERE re IN (${placeholders}) AND kind='answer' AND state='done' AND json_extract(plan,'$.late') IS NOT 1
+    GROUP BY re`, ...ids)) {
+    replied.set(r.re, r.n);
+  }
+  let models = null;
+  if (!caller.name) {
+    const senders = [...new Set(list.map(m => m.sender))];
+    models = new Map();
+    for (const r of hub.store.all(`SELECT name, model FROM session WHERE name IN (${senders.map(() => "?").join(",")})`, ...senders)) {
+      models.set(r.name, r.model);
+    }
+  }
+  return { replaced, counts, replied, models };
+}
+function rowOf(hub, m, view = {}, batch = null, knownReader = null) {
   const caller = view.caller ?? view;
-  m = readable(hub, m, caller.name || caller.owner === false ? caller : undefined);
+  const checkCaller = caller.name || caller.owner === false ? caller : undefined;
+  if (batch && knownReader && checkCaller && checkCaller.name === knownReader && m &&
+      m.state !== "held" && m.state !== "dropped" && !batch.replaced.has(m.id) && !(checkCaller.name === "guest" && !m.zone)) {
+    m = screened(hub, m);
+  } else {
+    m = readable(hub, m, checkCaller);
+  }
   if (!m) return;
   const { held, text, end, plan, wake, hub: writer, ...rest } = m;
   const hidden = held && !view.owner;
-  const got = receipts(hub, m.id);
-  const replaced = hub.store.value("SELECT id FROM message WHERE replaces=? AND state IN ('done','open')", m.id);
+  let readers, handed, read, replaced, replied, model;
+  if (batch) {
+    const c = batch.counts.get(m.id);
+    readers = c?.readers ?? 0;
+    handed = c?.handed ?? 0;
+    read = c?.read ?? 0;
+    replaced = batch.replaced.get(m.id);
+    replied = batch.replied.get(m.id) ?? 0;
+    model = caller.name ? undefined : batch.models?.get(m.sender);
+  } else {
+    const got = receipts(hub, m.id);
+    readers = got.length;
+    handed = got.filter(r => r.handed != null).length;
+    read = got.filter(r => r.read != null).length;
+    replaced = hub.store.value("SELECT id FROM message WHERE replaces=? AND state IN ('done','open')", m.id);
+    replied = hub.store.value("SELECT count(DISTINCT sender) FROM message WHERE re=? AND kind='answer' AND state='done' AND json_extract(plan,'$.late') IS NOT 1", m.id);
+    model = caller.name ? undefined : hub.store.value("SELECT model FROM session WHERE name=?", m.sender);
+  }
   const options = plan && Object.fromEntries(["at","when","until","every","most","next","since","reminded","skipped","why"].filter(k => plan[k] != null).map(k => [k,plan[k]]));
   const guest = caller?.person === "guest" || caller?.name === "guest";
   let shownText = hidden ? null : rendered(m);
@@ -111,13 +165,16 @@ function rowOf(hub, m, view = {}) {
   }
   const row = { ...rest, ...(guest && { files: undefined }), type: m.kind, from: m.sender, plan: options, replaced, end: caller.name === m.sender ? end : undefined,
     urgent: m.urgent ? true : undefined, text: shownText, length: hidden ? text?.length : undefined,
-    model: caller.name ? undefined : hub.store.value("SELECT model FROM session WHERE name=?", m.sender), readers: got.length,
-    handed: got.filter(r => r.handed != null).length, read: got.filter(r => r.read != null).length,
-    replied: hub.store.value("SELECT count(DISTINCT sender) FROM message WHERE re=? AND kind='answer' AND state='done' AND json_extract(plan,'$.late') IS NOT 1", m.id) };
+    model, readers, handed, read, replied };
   if (!caller.name) return row;
-  const { sender, kind, model, answered, era, length, ...publicRow } = row;
+  const { sender, kind, model: _model, answered, era, length, ...publicRow } = row;
   publicRow.to = m.to.map(a => a.startsWith("@") ? a : "@" + a);
   return Object.fromEntries(Object.entries(publicRow).filter(([, value]) => value != null));
+}
+function rowsOf(hub, list, view, knownReader = null) {
+  if (!list.length) return [];
+  const batch = batchMeta(hub, list, view.caller ?? view);
+  return list.map(m => rowOf(hub, m, view, batch, knownReader)).filter(Boolean);
 }
 
 function home(hub, args, caller) {
@@ -398,7 +455,7 @@ export const message = {
       if (inbox) {
         const entries = hub.store.all(`SELECT message.* FROM (SELECT message AS received FROM receipt WHERE reader=?) r
           CROSS JOIN message WHERE id=received AND ${where.join(" AND ")} ORDER BY received DESC LIMIT ?`, reader, ...values, size + 1);
-        const rows = entries.map(r => rowOf(hub, hub.tables.message.read(r), view)).filter(Boolean);
+        const rows = rowsOf(hub, entries.map(r => hub.tables.message.read(r)), view, reader);
         const result = paginate(rows, { limit: size, cursorAfter });
         if (result.page || before) {
           const total = hub.store.value(`SELECT count(*) FROM (SELECT 1 FROM (SELECT message AS received FROM receipt WHERE reader=?) r
@@ -409,7 +466,7 @@ export const message = {
         return result;
       }
       const order = hub.ledger ? "at DESC, machine DESC, id DESC" : "id DESC";
-      const rows = hub.tables.message.all(`WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT ?`, ...values, size + 1).map(m => rowOf(hub, m, view)).filter(Boolean);
+      const rows = rowsOf(hub, hub.tables.message.all(`WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT ?`, ...values, size + 1), view);
       const result = paginate(rows, { limit: size, cursorAfter });
       if (result.page || before) {
         const total = hub.store.value(`SELECT count(*) FROM (SELECT 1 FROM message WHERE ${allMatch} LIMIT 1001)`, ...allValues);

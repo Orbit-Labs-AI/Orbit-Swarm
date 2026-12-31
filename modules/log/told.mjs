@@ -15,6 +15,8 @@ export const told = {
   "message.chatter": ["{who} and others woke each other {n} times without getting on."],
   "message.waiting": ["{who} waits for an answer to message #{no}.", "{who} waits for an answer."],
   "advice.question": ["{who} still waits for an answer to message #{no}."],
+  "advice.model": ["{model} passed first time in only {now} of the last {n} tasks, down from {before}%.", "A model passed first time less often recently."],
+  "model.degraded": ["{model} passed first time in only {now} of the last {n} tasks, down from {before}%.", "A model passed first time less often recently."],
   "decision.made": ["{who} made a decision in message #{no}."],
   "guard.held": ["Message #{no} needs somebody to judge it.", "Something held back needs somebody to judge it."],
   "guard.joined": ["Message #{no} says the same as another one that is held back.", "Something says the same as what is held back already."],

@@ -443,7 +443,14 @@ export const CMD_ZH = Object.freeze({
     say: "停止调度服务，直到再次运行 swarm up",
     about: { agents: "同时停止受管的 Agent 进程" }
   },
-  "drill.skill": { say: "在隔离的 play 环境中用五组对照任务检验内置技能的效果" },
+  "drill.skill": {
+    say: "在隔离环境中用五组对照任务检验内置技能的效果（支持 play 或经授权的真实模型）",
+    about: {
+      harness: "用于运行对照任务的 Harness",
+      spend: "授权此次真实模型演练产生实际模型调用费用",
+      budget: "付费演练的最高费用上限（美元，默认 2）"
+    }
+  },
   enter: {
     say: "将当前已打开的外部对话登记接入 Swarm",
     about: {

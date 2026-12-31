@@ -983,3 +983,57 @@ test("Ch22: role lead with --zone, coord without --zone, duplicate chief, and im
   assert.equal(hub.events.count("kind='hub.fault'"), faultsBefore);
   assert.equal(hub.tables.trouble.count("class='hub'"), 0);
 });
+
+test("H2 canary rollback advertises and uses previous good.path on disk when upgraded harness fails trial", async t => {
+  const { effectiveGood, offers, list } = await import("../harness/index.mjs");
+  const { report } = await import("../modules/resource.mjs");
+  const { state: reportState } = await import("../modules/dispatch/report.mjs");
+  const hub = kernel(t);
+  const goodBin = path.join(root, "fake-pi-good-" + Date.now());
+  const badBin = path.join(root, "fake-pi-bad-" + Date.now());
+  fs.writeFileSync(goodBin, "#!/bin/sh\necho good\n", { mode: 0o755 });
+  fs.writeFileSync(badBin, "#!/bin/sh\necho bad\n", { mode: 0o755 });
+
+  hub.tables.harness.put({
+    id: "pi",
+    path: badBin,
+    version: "2.0.0-broken",
+    state: "bad",
+    good: { version: "1.9.0", path: goodBin },
+    proof: { steps: [{ step: "start", ok: false, why: "bad format" }] },
+    accounts: [{ id: "anthropic-1" }],
+    models: [{ id: "anthropic-1/claude-sonnet-4", family: "claude" }],
+    use: 1,
+    why: "trial failed",
+    checked: hub.now()
+  });
+
+  const eff = effectiveGood(hub.tables.harness.get("pi"));
+  assert.deepEqual(eff, { path: goodBin, version: "1.9.0", fallback: true });
+
+  // offers(), harness list, resource supplies, and peer report must all keep pi usable via good.path
+  const avail = offers(hub, { harness: "pi" });
+  assert.equal(avail.length, 1);
+  assert.equal(avail[0].harness, "pi");
+  assert.equal(avail[0].model, "anthropic-1/claude-sonnet-4");
+
+  const listed = list(hub, { all: true }).find(r => r.id === "pi");
+  assert.equal(listed.state, "bad");
+  assert.deepEqual(listed.fallback, { version: "1.9.0", path: goodBin });
+  const words = hub.reads.get("harnesses").words([listed]);
+  assert.match(words, /using 1\.9\.0 \(canary failed\)/);
+
+  await report(hub, { cores: 4, cpu: 10, memory: 16, free: 12, disk: 50, totalDisk: 100, has: ["git"] });
+  assert.ok(hub.tables.resource.get("here/anthropic-1"), "account resource must stay published during canary rollback");
+  assert.ok(hub.tables.resource.get("here/model/anthropic-1/claude-sonnet-4"), "model resource must stay published");
+
+  const pkt = reportState(hub, "peer-1");
+  const wireHarness = pkt.harness.find(h => h.id === "pi");
+  assert.equal(wireHarness?.version, "1.9.0");
+  assert.equal(wireHarness?.good?.version, "1.9.0");
+
+  // Once the old good.path disappears from disk, rollback stops and harness is excluded
+  fs.rmSync(goodBin, { force: true });
+  assert.equal(effectiveGood(hub.tables.harness.get("pi")), null);
+  assert.equal(offers(hub, { harness: "pi" }).length, 0);
+});

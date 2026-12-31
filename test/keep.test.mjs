@@ -176,6 +176,7 @@ describe("K1 step ring, masking and pure recovery policy", () => {
     const { applyMode } = await import("../core/keep.mjs");
     const seen = [];
     const hub = kernel(t);
+    hub.reactions.verifyIdempotent = false;
     const step = "sampled on sample.new";
     hub.use({ name: "sampled", events: { "sample.new": { keep: "day" } },
       on: { "sample.new": (_h, event) => { seen.push(event.seq); } } });
@@ -997,4 +998,79 @@ describe("K1 locks, crash collection, modes, fallback page and doctor", () => {
     assert.equal(await waitDead([prodOut.keeperPid, prodOut.hubPid], 4000), true, "stopBoardsUnder must stop nested keeper and hub");
     assert.equal(fs.existsSync(nestedShift), false, "stopBoardsUnder must remove nested board shift folders");
   });
+});
+
+test("F-01 keeper restarts hub immediately after WAL flush failure without waiting 25s silence timeout", async t => {
+  const dir = fs.mkdtempSync(path.join(root, "flush-restart-"));
+  const stateDir = path.join(dir, "state");
+  fs.mkdirSync(stateDir, { recursive: true });
+  const marker = path.join(dir, "failed-once");
+  const wrapper = path.join(dir, "main-wrap.mjs");
+  const mainUrl = new URL("../core/main.mjs", import.meta.url).href;
+  fs.writeFileSync(wrapper, `
+    import fs from "node:fs";
+    import { begin, watchFlushFailure } from ${JSON.stringify(mainUrl)};
+    const { hub, end, shut } = await begin();
+    let leaving = false;
+    watchFlushFailure(hub, { shut: () => { leaving = true; shut(); } });
+    if (process.send) {
+      hub.beat = () => {
+        if (!process.connected || hub.store.failure || hub.closing) return;
+        const { board, life, seq } = hub.boardMeta();
+        process.send({ alive: seq, board, life });
+      };
+    }
+    process.send?.("ready");
+    for (const sig of ["SIGTERM", "SIGINT", "SIGHUP", "disconnect"]) {
+      process.once(sig, async () => { if (leaving) return; leaving = true; await end().catch(() => {}); process.exit(0); });
+    }
+    if (!fs.existsSync(${JSON.stringify(marker)})) {
+      fs.writeFileSync(${JSON.stringify(marker)}, "1");
+      hub.store.sync = async () => { throw Error("EIO: injected WAL flush failure"); };
+      hub.emit("hub.started", { by: "hub", text: "trigger flush fail" });
+      hub.flushed().catch(() => {});
+    }
+  `);
+  const keeperProc = spawn(process.execPath, [
+    "--input-type=module", "-e",
+    `import { keep } from "./core/keep.mjs"; await keep({ mainPath: ${JSON.stringify(wrapper)}, silence: 25000, readyTimeout: 10000 });`
+  ], {
+    cwd: process.cwd(),
+    env: { ...process.env, SWARM_ROOT: dir, SWARM_PORT: "0" },
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  let logs = "";
+  keeperProc.stderr.on("data", d => { logs += d.toString(); });
+  keeperProc.stdout.on("data", d => { logs += d.toString(); });
+  t.after(async () => {
+    try { keeperProc.kill("SIGTERM"); } catch {}
+    await Promise.race([once(keeperProc, "exit"), new Promise(r => setTimeout(r, 3000))]);
+    stopBoardsUnder(dir);
+  });
+
+  const hubLog = () => {
+    const logDir = path.join(stateDir, "logs");
+    if (!fs.existsSync(logDir)) return logs;
+    return logs + "\n" + fs.readdirSync(logDir).map(f => fs.readFileSync(path.join(logDir, f), "utf8")).join("\n");
+  };
+  const started = performance.now();
+  let firstHub = null, restartedHub = null;
+  while (performance.now() - started < 12000) {
+    const info = kept(path.join(stateDir, "keeper.json"));
+    if (info.hub && !firstHub) firstHub = info.hub;
+    if (info.ready && info.hub && firstHub && info.hub !== firstHub && fs.existsSync(marker)) {
+      restartedHub = info.hub;
+      break;
+    }
+    if (info.ready && info.hub && fs.existsSync(marker) && hubLog().includes("EIO: injected WAL flush failure")) {
+      restartedHub = info.hub;
+      break;
+    }
+    await new Promise(r => setTimeout(r, 100));
+  }
+  const elapsed = performance.now() - started;
+  const allLogs = hubLog();
+  assert.ok(restartedHub, "keeper must restart hub after flush failure; logs: " + allLogs);
+  assert.ok(elapsed < 12000, "restart must happen immediately without 25s heartbeat wait, took " + Math.round(elapsed) + "ms");
+  assert.match(allLogs, /EIO: injected WAL flush failure/);
 });

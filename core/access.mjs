@@ -1,6 +1,7 @@
 import { types } from "node:util";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { problemOf } from "./answer.mjs";
+import { checkOpAside, criticalAside, oldFieldProblem, UPGRADE_SAFE_OPS } from "./aside-guard.mjs";
 import { check, scan, second } from "./guard.mjs";
 import { argumentsOf, values } from "./usage.mjs";
 import { access, allows, fail, heldRight, holds, levels, local, through, ticket } from "./rights.mjs";
@@ -84,8 +85,15 @@ export function refusal(fn, scope, name) {
 
 export const canOffer = (fn, a, name = fn.name) => !refusal(fn, a, name);
 
-function permitted(fn, a, name, list) {
+function permitted(fn, a, name, list, given) {
   const error = refusal(fn, a, name);
+  if (error === "unknown" && fn && !UPGRADE_SAFE_OPS.has(name) && !UPGRADE_SAFE_OPS.has(fn.command)) {
+    if (a.criticalBlocks?.global) throw oldFieldProblem(a.criticalBlocks.global);
+    if (a.blockedZones?.size) {
+      if (given?.zone && a.blockedZones.has(given.zone)) throw oldFieldProblem(a.blockedZones.get(given.zone));
+      if (!a.all && !a.reach.size) throw oldFieldProblem(a.blockedZones.values().next().value);
+    }
+  }
   if (error === "person") throw personOnly();
   if (error === "ownership") throw fail(403, "only its owner can do this");
   if (error) throw fail(404, list ? `there is no list ${name}` : `there is no ${name.replace(".", " ")} (swarm help)`);
@@ -93,7 +101,7 @@ function permitted(fn, a, name, list) {
 
 const tags = { T: "task", M: "message", "#": "message", A: "file", C: "check", R: "run", P: "proof" };
 
-function handle(window, kinds, word, caller, read = false) {
+function handle(window, kinds, word, caller, read = false, hub = null, scope = null) {
   if (kinds.length > 1 && typeof word === "string") {
     const [path, board, key] = /^(task|message|file|check|run|type|trouble|agent|zone|proof)\/(.+)$/.exec(word) ?? [];
     const tag = tags[/^([TM#ACRP])\d+(?:@\d+)?$/.exec(word)?.[1]];
@@ -114,6 +122,20 @@ function handle(window, kinds, word, caller, read = false) {
     const place = h.place ? h.place(row, caller) : kind === "zone" ? id : row.zone;
     return { kind, id, place, row };
   }
+  if (scope?.blockedZones?.size) {
+    if (kinds.includes("zone") && scope.blockedZones.has(word)) throw oldFieldProblem(scope.blockedZones.get(word));
+    if (hub && hub !== window) {
+      for (const kind of kinds) {
+        const h = hub.handles.get(kind);
+        if (!h) continue;
+        const row = typeof h === "function" ? h(hub, word, caller, read) : h.find(hub, word, caller, read);
+        if (row == null) continue;
+        const id = h.id ? h.id(row) : row.id ?? row.name ?? row;
+        const place = h.place ? h.place(row, caller) : kind === "zone" ? id : row.zone;
+        if (place && scope.blockedZones.has(place)) throw oldFieldProblem(scope.blockedZones.get(place));
+      }
+    }
+  }
   if (window.owner && kinds[0] === "zone") {
     const options = window.store.all("SELECT id FROM zone WHERE state='open' ORDER BY id LIMIT 8");
     if (options.length) throw fail(404, "there is no zone " + word + "; choose " + options.map(z => z.id).join(", "));
@@ -121,8 +143,9 @@ function handle(window, kinds, word, caller, read = false) {
   throw missing(kinds[0], word);
 }
 
-function resolve({ scope, window }, fn, given, list) {
+function resolve({ scope, window, hub }, fn, given, list) {
   const args = { ...given }, found = [];
+  if (args.zone && scope.blockedZones?.has(args.zone)) throw oldFieldProblem(scope.blockedZones.get(args.zone));
   for (const part of fn.parts ?? []) {
     const name = part.option ?? part.word, value = args[name];
     if (value == null) continue;
@@ -136,7 +159,7 @@ function resolve({ scope, window }, fn, given, list) {
       const zone = args.zone ?? (found[0]?.place && found[0].place !== "*" ? found[0].place : undefined);
       const actor = kinds.length === 1 && kinds[0] === "type" && zone
         ? { ...scope.caller, zone } : scope.caller;
-      const item = fn.filterHandle?.(window, name, ref, actor, args) || handle(window, kinds, ref, actor, list);
+      const item = fn.filterHandle?.(window, name, ref, actor, args) || handle(window, kinds, ref, actor, list, hub, scope);
       found.push({ ...item, first, name });
       return fn.reference ? fn.reference(item) : item.id;
     };
@@ -153,6 +176,8 @@ function resolve({ scope, window }, fn, given, list) {
   const isRootPlanOp = rootPlanOps.has(fn.name) || rootPlanOps.has(fn.command);
   const rootPlanSelf = Boolean(scope.rootPlan && isRootPlanOp && explicit == null && ownRootPlan(found[0]));
   function require(right, zone) {
+    if (scope.criticalBlocks?.global) throw oldFieldProblem(scope.criticalBlocks.global);
+    if (zone && zone !== "*" && scope.blockedZones?.has(zone)) throw oldFieldProblem(scope.blockedZones.get(zone));
     if (allows(scope, right, zone)) return;
     if (right === "work" && task && zone === task.zone && scope.canFinish?.(task)) return;
     if (right === "work" && planForRoot && scope.rootPlan.canPlanZone(zone)) return;
@@ -194,13 +219,14 @@ export function read(hub, name, args = {}, who) {
     return hub.far(name, args, caller);
   }
   const context = entrance(hub, who, true);
-  permitted(fn, context.scope, name, true);
+  permitted(fn, context.scope, name, true, args);
   if (fn.query) args = fn.query(args);
   const internal = context.scope.all && (!who || context.presentation || projecting.getStore()?.caller === who);
   const input = fn.command && fn.parts && !internal ? argumentsOf(fn, {
     args: Object.fromEntries(Object.entries(args).filter(([, value]) => value !== undefined))
   }, hub.now()) : args;
-  const { args: resolved, place } = internal ? { args: input } : resolve(context, fn, input, true);
+  const { args: resolved, place } = internal ? { args: input } : resolve({ ...context, hub }, fn, input, true);
+  checkOpAside(hub, fn, context.scope, { args: resolved, place: place ?? resolved?.zone, isWrite: false, name });
   const caller = principal(context);
   const result = projecting.run({ hub, window: context.window, caller }, () => hub.measure(name, () => fn.run(context.window, resolved, caller)));
   if (!internal && !("access" in hub)) hub.modules.member?.used(hub, context.scope, place);
@@ -210,8 +236,18 @@ export function read(hub, name, args = {}, who) {
 export function row(hub, ref, who) {
   if (hub.live?.copied) throw fail(409, copiedMessage(hub.live.copied, who?.lang));
   const context = entrance(hub, who, true, false), caller = principal(context);
-  const at = ref.indexOf("/"), find = hub.rows.get(ref.slice(0, at));
-  return projecting.run({ hub, window: context.window, caller }, () => find?.(context.window, ref.slice(at + 1), caller));
+  const blocks = context.scope.criticalBlocks ?? criticalAside(hub);
+  if (blocks?.global) throw oldFieldProblem(blocks.global);
+  const at = ref.indexOf("/"), kind = ref.slice(0, at), key = ref.slice(at + 1);
+  if (kind === "zone" && context.scope.blockedZones?.has(key)) throw oldFieldProblem(context.scope.blockedZones.get(key));
+  const find = hub.rows.get(kind);
+  const result = projecting.run({ hub, window: context.window, caller }, () => find?.(context.window, key, caller));
+  if (result?.zone && context.scope.blockedZones?.has(result.zone)) throw oldFieldProblem(context.scope.blockedZones.get(result.zone));
+  if (result == null && context.scope.blockedZones?.size && context.window !== hub && find) {
+    const raw = find(hub, key, { ...caller, owner: true });
+    if (raw?.zone && context.scope.blockedZones.has(raw.zone)) throw oldFieldProblem(context.scope.blockedZones.get(raw.zone));
+  }
+  return result;
 }
 
 function mode(hub, name, scope) {
@@ -228,10 +264,11 @@ function prepare(hub, name, given, who, batch) {
   const fn = hub.verbs.get(name);
   const context = entrance(hub, who);
   mode(hub, name, context.scope);
-  permitted(fn, context.scope, name, false);
+  permitted(fn, context.scope, name, false, given);
   if (batch && (!canTransact(fn) || fn.issues || fn.final && !given.dry || fn.secret))
     throw fail(400, "this command cannot be part of an atomic batch");
-  const { args, place } = resolve(context, fn, argumentsOf(fn, given, hub.now()), false);
+  const { args, place } = resolve({ ...context, hub }, fn, argumentsOf(fn, given, hub.now()), false);
+  checkOpAside(hub, fn, context.scope, { args, place: place ?? args.zone, isWrite: true, name });
   const caller = principal(context);
   Object.assign(caller, { dry: !!(given.dry ?? caller.dry), cwd: given.cwd, signal: who?.signal ?? given.signal, tell: who?.tell ?? given.tell, stdin: given.stdin, key: given.key ?? given.once });
   const writable = () => hub.checkWrite(fn, { ...args, zone: place ?? args.zone }, caller);
@@ -314,7 +351,7 @@ export async function doVerb(hub, name, input = {}, who, call) {
     const fn = [...hub.reads.values()].find(item => item.command === name);
     if (fn) {
       if (given.dry) throw fail(400, "only writes can be previewed");
-      permitted(fn, access(hub, who ?? local), name, true);
+      permitted(fn, access(hub, who ?? local), name, true, given);
       return read(hub, fn.name, argumentsOf(fn, given, hub.now()), who);
     }
   }
@@ -327,8 +364,8 @@ export async function doVerb(hub, name, input = {}, who, call) {
     const scope = access(hub, caller);
     if (scope.all) return;
     if (!holds(work.scope, scope)) throw fail(403, "access changed; ask again");
-    permitted(fn, scope, name, false);
-    if (before) resolve({ scope, window: through(hub, caller) }, fn, argumentsOf(fn, given, hub.now()), false);
+    permitted(fn, scope, name, false, given);
+    if (before) resolve({ scope, window: through(hub, caller), hub }, fn, argumentsOf(fn, given, hub.now()), false);
   }
   const recheck = () => {
     caller.signal?.throwIfAborted();

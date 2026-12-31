@@ -33,6 +33,7 @@ function collect(value, found, key = "") {
 /** Only pairs needed by this answer travel with it. The original is never replaced. */
 export function present(hub, name, value) {
   if (!value || !PAGES.has(name) || !hub.tables.translation) return value;
+  if (!(hub.owner && hub.setting("translate")) && !hub.store.value("SELECT 1 FROM translation LIMIT 1")) return value;
   if (Array.isArray(value.rows)) return { ...value, rows: present(hub, name, value.rows) };
   const rows = Array.isArray(value) ? value : [value], sets = [], texts = new Set();
   for (const row of rows) {

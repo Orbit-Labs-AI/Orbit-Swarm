@@ -11,7 +11,7 @@ import { PORT } from "../core/paths.mjs";
 import { fail } from "../core/answer.mjs";
 import { accessReviewAdvice } from "../core/restore.mjs";
 import { blockedAdvice } from "../core/watch-policy.mjs";
-import { levels, may } from "../core/rights.mjs";
+import { atTerminal, levels, may } from "../core/rights.mjs";
 import { observe, misses, missSQL } from "./surface/misses.mjs";
 export { observe };
 
@@ -176,22 +176,30 @@ export const surface = {
   },
   events: { "setting.changed": { keep: "year" } },
   jobs: {
-    "drill.skill": { at: "here", died: "repeat", tries: [], most: 1, limit: 90000, async run(_hub, job, signal) {
+    "drill.skill": { at: "here", died: "repeat", tries: [], most: 1, limit: 300000, async run(_hub, job, signal) {
       const { drill } = await import("../surface/drill.mjs");
-      return drill(job.data.name, signal);
+      return drill(job.data, signal);
     } }
   },
   verbs: {
     ...Object.fromEntries(Object.entries(OFFLINE_COMMANDS).map(([name, fn]) => [name, { ...fn, at: "here", run: offline }])),
     "drill.skill": { at: "here",
-      right: "own", waits: true, place: personal, args: "<name> --model",
-      say: "Try five paired tasks with and without a bundled skill in an isolated play swarm",
-      eg: ["swarm drill skill swarm-message"],
-      run(hub, { name, model = "play" }, caller) {
+      right: "own", waits: true, place: personal, args: "<name> --model --harness --spend? --budget:num",
+      about: { harness: "Harness to run the paired tasks with", spend: "Authorize paid model calls for a real-model drill", budget: "Maximum dollar ceiling for a paid drill (default 2)" },
+      say: "Try five paired tasks with and without a bundled skill in an isolated swarm",
+      eg: ["swarm drill skill swarm-message", "swarm drill skill swarm-task --harness pi --model claude-sonnet-4 --spend --budget 2"],
+      run(hub, { name, model = "play", harness, spend = false, budget }, caller) {
         actor(caller);
-        if (model !== "play") fail("person", "this drill only runs play; paid models require separate cost approval");
+        if (model !== "play") {
+          if (!spend || !atTerminal(caller)) fail("person", "paid model drill requires --spend and local owner terminal confirmation");
+          const cap = budget ?? 2;
+          if (!Number.isFinite(cap) || cap <= 0 || cap > 50) fail("usage", "choose a positive budget up to 50 dollars");
+        }
         if (!skills().some(page => page.name === name)) fail("missing", "choose a bundled skill from swarm guide");
-        return hub.order("drill.skill", { by: caller.name, key: caller.key, data: { name, model } });
+        const data = model === "play"
+          ? { name, model, ...(harness && { harness }) }
+          : { name, model, ...(harness && { harness }), spend: true, budget: budget ?? 2 };
+        return hub.order("drill.skill", { by: caller.name, key: caller.key, data });
       }
     },
     set: { at: "setting", right: "admin", place: args => args.zone ?? "*", args: "<name> [value:text...] --zone:zone",

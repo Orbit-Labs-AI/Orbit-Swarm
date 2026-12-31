@@ -1,6 +1,7 @@
 /** Completed tasks inform model selection, reusable lessons and warnings about delayed work. */
 import { clock, short, span } from "../core/text.mjs";
 import { chiefOf } from "../core/address.mjs";
+import { history } from "./dispatch/plan.mjs";
 import { tell } from "./message.mjs";
 import { serviceOf } from "./session/models.mjs";
 
@@ -92,8 +93,29 @@ function shortage(hub, account, resets, at) {
     { service: serviceOf(account).replace(/^The /, ""), at: clock(at, now) }, "swarm set offAccounts '" + off + "'");
 }
 
+function modelAlarms(hub, alarms) {
+  if (!hub.owner || hub.closing) return;
+  const list = alarms ?? history(hub).alarms;
+  if (!list?.length) return;
+  const unique = "era IS NULL AND kind = ? AND ref = ? AND json_extract(data, '$.key') = ?";
+  for (const alarm of list) {
+    if (!alarm?.model || alarm.at == null) continue;
+    const ref = "model/" + alarm.model, key = alarm.model + "@" + alarm.at;
+    if (hub.events.count(unique, "advice.model", ref, key)) continue;
+    const before = Math.round(alarm.before * 100);
+    const data = { model: alarm.model, now: alarm.now, n: alarm.n, before };
+    const say = "{model} passed first time in only {now} of the last {n} tasks, down from {before}%.";
+    propose(hub, "model", ref, null, key, null, say, data, "swarm model list");
+    hub.emit("model.degraded", { by: "hub", ref, level: 2, data: { ...data, key, say } });
+  }
+}
+
 export const learn = {
-  name: "learn", recent, lessons, brief, shortage,
+  name: "learn", recent, lessons, brief, shortage, modelAlarms,
+  events: {
+    "advice.model": { keep: "year" },
+    "model.degraded": { keep: "year" }
+  },
   on: {
     "session.opened": overlap,
     "session.working": overlap,
@@ -101,7 +123,10 @@ export const learn = {
       if (!ref || !hub.owner) return;
       const task = hub.tables.task.get(ref.slice(5));
       if (!task || task.era) return;
-      if (kind === "task.done") hub.modules.context.completed(hub, task);
+      if (kind === "task.done") {
+        hub.modules.context.completed(hub, task);
+        modelAlarms(hub);
+      }
       if (kind !== "task.changed") duration(hub, task);
       if (["task.added", "task.waiting", "task.doing", "task.changed", "task.done"].includes(kind)) bottleneck(hub, zone);
     }

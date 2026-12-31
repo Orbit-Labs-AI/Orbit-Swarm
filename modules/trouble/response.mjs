@@ -16,7 +16,17 @@ import { titleZh } from "./views.mjs";
 
 const isZh = hub => Boolean(hub.settings?.has("userLanguage") && hub.setting("userLanguage") === "zh");
 
-function noSignedInAgent(hub, person = "user", zone = null) {
+export function hasAnySignedInAgent(hub) {
+  if (isPlay(hub)) return true;
+  const hasMachines = hub.tables.resource?.count("kind='machine'") > 0;
+  const hasHarnessRows = hub.tables.harness?.count() > 0;
+  if (!hasMachines && !hasHarnessRows && !hub.setting("dispatch")) return true;
+  if (hub.tables.harness?.count("state='good' AND use=1") > 0) return true;
+  for (const list of hub.live.remoteHarnesses?.values() ?? []) if (list?.length) return true;
+  return false;
+}
+
+export function noSignedInAgent(hub, person = "user", zone = null) {
   if (isPlay(hub)) return false;
   const hasMachines = hub.tables.resource?.count("kind='machine'") > 0;
   const hasHarnessRows = hub.tables.harness?.count() > 0;

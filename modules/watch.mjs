@@ -3,6 +3,7 @@ import { custody } from "./watch/custody.mjs";
 import { copyStatus } from "../core/picture.mjs";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
+import { monitorEventLoopDelay } from "node:perf_hooks";
 import path from "node:path";
 import { clock, span } from "../core/text.mjs";
 import { duration } from "../core/value.mjs";
@@ -123,7 +124,18 @@ function health(hub) {
     ...(simulated && { simulatedNow: now }),
     life: hub.tables.board.first("WHERE life>0 ORDER BY life DESC")?.life ?? 1,
     memory: { rss: Math.round(mem.rss / mb), heap: Math.round(mem.heapUsed / mb), most: hub.setting("memoryMost") },
-    loop: { lagP99Ms: c.loop.lagP99Ms, slowSteps: c.loop.slowSteps }, disk: { freeGb, stateGb, full },
+    loop: (() => {
+      hub.live.loopDelay?.touch?.();
+      const hist = hub.live.loopDelay?.hist;
+      const lagP99Ms = hist && hist.count > 0 ? Number((hist.percentile(99) / 1e6).toFixed(1)) : c.loop.lagP99Ms;
+      let slowSteps = c.loop.slowSteps;
+      if (hub.timings?.size) {
+        let total = 0;
+        for (const entry of hub.timings.values()) total += entry.slow ?? 0;
+        slowSteps = Math.max(slowSteps, total);
+      }
+      return { lagP99Ms, slowSteps };
+    })(), disk: { freeGb, stateGb, full },
     database: { mb: dbMb, walMb, checkedAt, check },
     backup: { lastAt, tried, second, encrypted, secondLastAt, secondError, ageHours: lastAt == null ? null : Number(((now - lastAt) / HOUR_MS).toFixed(1)) },
     public: { at, seenAt, ok, certDays, keyDays },
@@ -264,7 +276,29 @@ export const watch = {
     "watch.upkeep": { died: "repeat", limit: 20000, run: (hub, job, signal) => runUpkeep(hub, job.data.name, { signal }) }
   },
   join: serveMove,
+  stop(hub) {
+    hub.live.loopDelay?.stop();
+    delete hub.live.loopDelay;
+  },
   start(hub) {
+    if (!hub.live.loopDelay) {
+      const hist = monitorEventLoopDelay({ resolution: 20 });
+      let active = false, idleTimer = null;
+      const disarm = () => {
+        idleTimer = null;
+        if (active) { hist.disable(); active = false; }
+      };
+      const touch = (ms = 5000) => {
+        if (hub.closing) return;
+        if (!active) { hist.enable(); active = true; }
+        clearTimeout(idleTimer);
+        idleTimer = setTimeout(disarm, ms);
+        idleTimer.unref?.();
+      };
+      touch(2000);
+      const off = hub.listen(() => touch(5000));
+      hub.live.loopDelay = { hist, touch, stop() { off(); clearTimeout(idleTimer); disarm(); } };
+    }
     if (hub.store.readOnly || hub.rest) return;
     hub.answer("bye", async function* ({ why }, from) {
       if (why !== "retired") fail("usage", "Expected a retirement notice.");

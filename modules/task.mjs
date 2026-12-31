@@ -18,7 +18,7 @@ import { checkOpenLimit, OPEN_TASK_LIMIT, taskDepth } from "./task/limits.mjs";
 import { booked, budget, settle } from "./task/budget.mjs";
 import { activity, pauseRestored, readyWhen } from "./task/watch.mjs";
 import { current, faultSignature, nextEpoch, outcome, reset, roundEvent, roundsOf, target } from "./task/round.mjs";
-import { connectEdges, reconcile } from "./task/edges.mjs";
+import { connectEdges, reapplySplitEdges, reconcile } from "./task/edges.mjs";
 import { rivals, splitHands } from "./task/hands.mjs";
 import { checkReceipt, handover, keepLate, receive, save, saveBeforeTransfer, saveSession, withEvidence } from "./task/save.mjs";
 import { apply, bookRow, compare, consumer, replaceLinks, versioned } from "./task/load.mjs";
@@ -563,14 +563,23 @@ function collision(zones, task, active) {
 export function startable(hub) {
   const open = graphOf(hub, "state NOT IN ('done', 'dropped') AND kind NOT IN ('request', 'decision')");
   const zones = new Map(hub.tables.zone.all().map(z => [z.id, z]));
-  const running = open.filter(t => RUNNING.includes(t.state)), packs = Map.groupBy(open.filter(t => t.state !== "landing"), packKey), found = [];
+  const running = open.filter(t => RUNNING.includes(t.state));
+  const hasChildren = new Set();
+  for (const t of open) if (t.parent) hasChildren.add(t.parent);
+  const packs = Map.groupBy(open.filter(t => t.state !== "landing"), packKey), found = [];
   for (const members of packs.values()) {
-    if (!members.every(t => ["ready", "waiting"].includes(t.state) && enclosed(hub, t) && readyWhen(hub, t))) continue;
-    if (!members.every(t => unmet(hub, t.id).every(({ needs }) => members.some(m => m.id === needs)))) continue;
-    if (members.some(t => collision(zones, t, running))) continue;
     if (zones.get(members[0].zone)?.state !== "open") continue;
-    const first = members.length === 1 ? members[0] : rank(members, open)[0];
-    found.push({ ...first, members: (order(members).sorted ?? members).map(t => t.id), priority: Math.min(...members.map(t => t.priority ?? 2)) });
+    if (!members.every(t => ["ready", "waiting"].includes(t.state) && (!t.parent || enclosed(hub, t)) && readyWhen(hub, t))) continue;
+    if (!members.every(t => (!t.parent && !hasChildren.has(t.id) && !t.needs?.length) ||
+        unmet(hub, t.id).every(({ needs }) => members.some(m => m.id === needs)))) continue;
+    if (running.length && members.some(t => collision(zones, t, running))) continue;
+    if (members.length === 1) {
+      const only = members[0];
+      found.push({ ...only, members: [only.id], priority: only.priority ?? 2 });
+    } else {
+      const first = rank(members, open)[0];
+      found.push({ ...first, members: (order(members).sorted ?? members).map(t => t.id), priority: Math.min(...members.map(t => t.priority ?? 2)) });
+    }
   }
   return rank(found, open);
 }
@@ -580,8 +589,10 @@ export function group(hub, ids, pack) {
 }
 
 function waits(hub, task, reason) {
-  const t = taskOf(hub, typeof task === "string" ? task : task.id);
   const waits = reason?.say ?? null, lacks = reason?.for ?? null;
+  if (task && typeof task === "object" && "waits" in task && "lacks" in task &&
+      (task.waits ?? null) === waits && (task.lacks ?? null) === lacks) return;
+  const t = taskOf(hub, typeof task === "string" ? task : task.id);
   if (t.waits === waits && t.lacks === lacks) return;
   if (!localZone(hub, t.zone)) fail("usage", "only the home of a task can change it");
   hub.tables.task.set(t.id, { waits, lacks, changed: hub.now() });
@@ -1359,8 +1370,11 @@ export const task = {
       if (kind === "edge.valid") hub.tx(() => weighTree(hub, ref.slice(5)));
       if (hub.live.helm) hub.after(() => reconcile(hub));
     } },
-    "zone.moved": { at: () => "each", run(hub) {
-      if (hub.live.helm) hub.after(() => reconcile(hub));
+    "zone.moved": { at: () => "each", run(hub, event) {
+      if (hub.live.helm) {
+        reapplySplitEdges(hub, { movedZone: event.zone });
+        hub.after(() => reconcile(hub));
+      }
     } },
     "task.*": { at: () => "each", run(hub, { ref, kind, data }) {
       if (ref?.startsWith("task/") && kind !== "task.stuck") hub.after(() => activity(hub, ref.slice(5)));
@@ -1398,6 +1412,7 @@ export const task = {
     } },
     "session.failed": { at: () => "each", run(hub, { ref, data }) {
       const name = ref.slice(8), s = hub.tables.session.get(name);
+      if (data?.successor || s?.after || (s && hub.modules.post?.pendingSuccessor?.(hub, s))) return;
       const why = data?.why || s?.why || "session failed";
       hub.tx(() => {
         for (const t of hub.tables.task.all("WHERE owner = ? AND state = 'doing' AND era IS NULL", name)) {

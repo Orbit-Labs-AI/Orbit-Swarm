@@ -35,15 +35,21 @@ const capabilities = [process.platform === "darwin" ? "macos" : process.platform
 for (const tool of ["git", "docker"]) if ((process.env.PATH ?? "").split(path.delimiter)
   .some(dir => dir && fs.existsSync(path.join(dir, tool)))) capabilities.push(tool);
 
+let hasBattery = null;
 /** One look at this machine. The first one can't say how busy it is: that takes two. */
 async function activityOf(policy) {
   if (process.platform !== "darwin" || policy === "never") return {};
   const command = async (exe, args) => (await execute(exe, args, { timeout: 1500, maxBuffer: 512 * 1024 })).stdout;
+  if (policy === "laptops" && hasBattery === false) {
+    const heat = await command("/usr/bin/pmset", ["-g", "therm"]);
+    return activity({ idle: Infinity, charging: true, battery: undefined, hot: /CPU_Speed_Limit\s*=\s*\d{1,2}\b/.test(heat) }, policy);
+  }
   const [battery, hid, heat] = await Promise.all([
     command("/usr/bin/pmset", ["-g", "batt"]), command("/usr/sbin/ioreg", ["-r", "-c", "IOHIDSystem", "-d", "1"]),
     command("/usr/bin/pmset", ["-g", "therm"])
   ]);
   const percent = /(\d+)%/.exec(battery)?.[1];
+  if (hasBattery === null) hasBattery = Boolean(percent);
   return activity({ idle: Number(/"HIDIdleTime"\s*=\s*(\d+)/.exec(hid)?.[1]) / 1e9,
     charging: !battery.includes("Battery Power"), battery: percent ? Number(percent) / 100 : undefined,
     hot: /CPU_Speed_Limit\s*=\s*\d{1,2}\b/.test(heat) }, policy);

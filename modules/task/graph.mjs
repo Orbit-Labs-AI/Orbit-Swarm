@@ -229,6 +229,9 @@ export function bundle(tasks, most = 5) {
 }
 
 export function rank(ready, tasks) {
+  if (!tasks.some(t => t.parent != null || t.needs?.length > 0)) {
+    return [...ready].sort((a, b) => (a.priority ?? 2) - (b.priority ?? 2) || weightOf(b) - weightOf(a) || (a.created ?? 0) - (b.created ?? 0));
+  }
   const reach = reaches(tasks), waiting = new Map();
   for (const task of tasks) for (const id of task.needs) waiting.set(id, (waiting.get(id) ?? 0) + 1);
   const key = t => [t.priority ?? 2, -(reach.get(t.id) ?? 0), -(waiting.get(t.id) ?? 0), t.created ?? 0];

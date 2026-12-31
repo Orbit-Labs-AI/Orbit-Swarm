@@ -815,3 +815,189 @@ test("S82 one failed step rolls back its rows, orders, timers and outgoing event
   assert.deepEqual(heard, ["probe.sent"]);
   assert.equal(h.store.value("SELECT tries FROM stuck"), 1);
 });
+
+test("F-01 flush failure stops clock beats and invokes watchFlushFailure immediate non-zero exit with OS error", async () => {
+  const { watchFlushFailure } = await import("../core/main.mjs");
+  const store = new Store(":memory:", { sync: async () => { throw Error("EIO: disk flush failed"); } });
+  const h = new Hub(store).use(probe);
+  let beats = 0, shutCalled = 0, exitCode = null, stderr = "";
+  h.beat = () => { beats++; };
+  watchFlushFailure(h, {
+    shut: () => { shutCalled++; },
+    exit: code => { exitCode = code; },
+    write: msg => { stderr += msg; }
+  });
+  try {
+    h.clock.start();
+    h.clock.pulse();
+    assert.equal(beats, 1);
+    h.emit("probe.sent");
+    await assert.rejects(h.flushed(), /EIO: disk flush failed/);
+    assert.equal(shutCalled, 1);
+    assert.equal(exitCode, 1);
+    assert.match(stderr, /EIO: disk flush failed/);
+    h.clock.pulse();
+    assert.equal(beats, 1, "idle hub must not emit heartbeats after flush failure");
+  } finally {
+    store.close();
+  }
+});
+
+test("F-04 concurrently due rows batch up to 100 rows per commit", async t => {
+  let wall = 10_000;
+  const ran = [];
+  const h = board(t, {
+    due: {
+      "probe.wake": {
+        table: "probe", at: "wake", open: "wake IS NOT NULL",
+        run(hub, row) {
+          ran.push(row.id);
+          hub.tables.probe.set(row.id, { wake: null, n: 1 });
+        }
+      }
+    }
+  }, { now: () => wall, steady: () => 0 });
+  h.commit(() => {
+    for (let i = 0; i < 2000; i++) h.tables.probe.add({ wake: wall + 1000 + i });
+  });
+  await h.start();
+  let commits = 0, maxPerCommit = 0;
+  const origCommit = h.commit.bind(h);
+  h.commit = (task, opts) => {
+    const before = ran.length;
+    const out = origCommit(task, opts);
+    const delta = ran.length - before;
+    if (delta > 0) {
+      commits++;
+      if (delta > maxPerCommit) maxPerCommit = delta;
+    }
+    return out;
+  };
+  wall += 5000;
+  h.reactions.settle();
+  while (ran.length < 2000) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(ran.length, 2000);
+  assert.ok(maxPerCommit <= 100, "at most 100 due rows per commit, got " + maxPerCommit);
+  assert.ok(commits >= 20 && commits <= 30, "expected ~20 batched commits for 2000 due rows, got " + commits);
+});
+
+test("F-05 verifyIdempotent automatically runs on and watch steps twice and fails loudly on second-run side effects", async t => {
+  // Idempotent on + watch pass
+  const ok = board(t, {
+    on: { "probe.sent": (hub, e) => hub.tables.probe.set(e.data.id, { n: 1 }) },
+    watch: { "probe.watch": { open: "SELECT id FROM probe", look(hub, id) {
+      if (hub.tables.probe.get(id)?.n === 1) return;
+      return { refs: ["probe/" + id] };
+    } } }
+  }, { verifyIdempotent: true });
+  await ok.start();
+  const okId = ok.tables.probe.add({ wake: null, n: 0 });
+  ok.emit("probe.sent", { data: { id: okId } });
+  assert.equal(ok.tables.probe.get(okId).n, 1);
+
+  // Non-idempotent on mutating table row on second run fails loudly
+  const badRow = board(t, {
+    on: { "probe.sent": (hub, e) => hub.tables.probe.set(e.data.id, { n: hub.tables.probe.get(e.data.id).n + 1 }) }
+  }, { verifyIdempotent: true });
+  const rId = badRow.tables.probe.add({ wake: null, n: 0 });
+  assert.throws(() => badRow.emit("probe.sent", { data: { id: rId } }), /is not idempotent.*mutated table/);
+
+  // Non-idempotent on emitting event on second run fails loudly
+  const badEmit = board(t, {
+    on: { "probe.sent": hub => { hub.emit("probe.done"); } }
+  }, { verifyIdempotent: true });
+  assert.throws(() => badEmit.emit("probe.sent"), /is not idempotent.*emitted 1 event/);
+
+  // Non-idempotent on ordering a new non-coalescing job on second run fails loudly
+  let jobSeq = 0;
+  const badJob = board(t, {
+    jobs: { "probe.send": { died: "repeat", run() {} } },
+    on: { "probe.sent": hub => { hub.order("probe.send", { key: "k-" + (++jobSeq) }); } }
+  }, { verifyIdempotent: true });
+  assert.throws(() => badJob.emit("probe.sent"), /is not idempotent.*ordered non-coalescing job/);
+
+  // Non-idempotent watch mutating a row on second run fails loudly
+  const badWatch = board(t, {
+    watch: { "probe.mut": { open: "SELECT id FROM probe", look(hub, id) {
+      hub.tables.probe.set(id, { n: hub.tables.probe.get(id).n + 1 });
+    } } }
+  }, { verifyIdempotent: true });
+  assert.throws(() => badWatch.tables.probe.add({ wake: null, n: 0 }), /is not idempotent.*mutated table/);
+});
+
+test("F-06 event retention preserves events for lagging registered external programs up to keepProgramEvents and resumes across restart", async t => {
+  const { channel } = await import("../core/stream.mjs");
+  const { MODULES } = await import("../core/modules.mjs");
+  const { openZone } = await import("../modules/zone.mjs");
+  const day = 86400000;
+  let wall = 10 * day;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "prog-ret-"));
+  const dbFile = path.join(dir, "board.db");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  const openHub = () => {
+    const s = new Store(dbFile);
+    const h = new Hub(s, { now: () => wall, steady: () => 0 }).use(...MODULES);
+    return { s, h };
+  };
+
+  let { s, h } = openHub();
+  t.after(async () => { try { await h.close(); } catch {} try { s.close(); } catch {} });
+
+  h.tx(() => {
+    openZone(h, "core", { title: "Core" }, "user");
+    h.tables.program.add({ name: "bot1", person: "user", title: "Bot 1", zones: ["core"], level: 2, until: wall + 30 * day, token: 1 });
+    h.tables.device.add({ id: "dev-bot1", person: "user", kind: "program", session: "bot1", pin: "a".repeat(64), state: "open", at: wall, until: wall + 30 * day });
+    h.tables.session.add({ name: "bot1", hub: "here", person: "user", role: "program", origin: "program", zone: "core", end: "dev-bot1", state: "idle", since: wall });
+    h.emit("task.changed", { zone: "core", ref: "task/T1", by: "user", at: wall });
+  });
+  const progCaller = { name: "bot1", session: "bot1", person: "user", role: "program", zone: "core", end: "dev-bot1", trust: "swarm", external: true };
+
+  // Program polls /api/events channel -> cursor persisted in reader
+  const c1 = channel(h, progCaller, { zone: "core" });
+  const firstPage = c1.page(c1.position(0), undefined, e => ({ seq: e.seq, kind: e.kind }), 50);
+  assert.ok(firstPage.rows.length >= 1);
+  const savedCursor = firstPage.rows.at(-1).seq;
+  const savedRow = h.store.get("SELECT seq, at FROM reader WHERE name='program dev-bot1'");
+  assert.ok(savedRow && savedRow.seq >= 1);
+
+  // Emit a short-lived (keep: day) event BEFORE and AFTER the program cursor
+  const beforeCursor = h.emit("limit.observed", { zone: "core", ref: "zone/core", by: "hub", at: wall });
+  const c1b = channel(h, progCaller, { zone: "core" });
+  const p1b = c1b.page(savedCursor, undefined, e => ({ seq: e.seq, kind: e.kind }), 50);
+  const cursorAfterFirst = p1b.rows.at(-1).seq;
+
+  const retainedEvent = h.emit("limit.observed", { zone: "core", ref: "zone/core", by: "hub", at: wall + 1000 });
+  h.reactions.settle();
+  // Advance 5 days (< keepProgramEvents=7, > keep:day=2): beforeCursor is pruned, retainedEvent is kept!
+  wall += 5 * day;
+  await h.thin();
+  assert.equal(h.events.get(beforeCursor.seq), undefined, "already-read keep:day event must be pruned after 2 days");
+  assert.ok(h.events.get(retainedEvent.seq), "unread keep:day event must be retained within keepProgramEvents grace window");
+
+  // Simulate hub restart on the same SQLite DB and verify persisted cursor resumption!
+  await h.close();
+  s.close();
+  ({ s, h } = openHub());
+  const c2 = channel(h, progCaller, { zone: "core" });
+  const resumed = c2.page(cursorAfterFirst, undefined, e => ({ seq: e.seq, kind: e.kind }), 50);
+  assert.equal(resumed.rows.length, 1, "program must resume from persisted cursor across restart");
+  assert.equal(resumed.rows[0].kind, "limit.observed");
+
+  // Emit another keep:day event, advance 8 days (> keepProgramEvents=7) without program polling -> pruned!
+  const laterEvent = h.emit("limit.observed", { zone: "core", ref: "zone/core", by: "hub", at: wall + 1000 });
+  h.reactions.settle();
+  wall += 8 * day;
+  await h.thin();
+  assert.equal(h.events.get(laterEvent.seq), undefined, "day event must be pruned after keepProgramEvents grace expires");
+
+  // Revoked program must not hold back retention
+  const c3 = channel(h, progCaller, { zone: "core" });
+  c3.page(c3.position(c3.top()), undefined, e => ({ seq: e.seq, kind: e.kind }), 50);
+  const afterRevoke = h.emit("limit.observed", { zone: "core", ref: "zone/core", by: "hub", at: wall + 1000 });
+  h.reactions.settle();
+  h.tables.device.set("dev-bot1", { state: "cut", cut: wall + 1000 });
+  wall += 3 * day;
+  await h.thin();
+  assert.equal(h.events.get(afterRevoke.seq), undefined, "revoked program must not retain expired day events");
+});

@@ -20,7 +20,7 @@ import { open } from "./session.mjs";
 import { isPlay } from "./session/runtime.mjs";
 import { accountOf } from "./session/models.mjs";
 import { assignments, graphOf, packKey, startable } from "./task.mjs";
-import { assessTask, modelLimit, offersFor, hold, may, RUNNING, running, places, rank, launchOffer, select, account, full, hasWaiters, width, describe, choiceWords, workClaim, blockedBy, choices, personOf } from "./dispatch/choice.mjs";
+import { assessTask, createDispatchContext, modelLimit, offersFor, hold, may, RUNNING, running, places, rank, launchOffer, select, account, full, hasWaiters, width, describe, choiceWords, workClaim, blockedBy, choices, personOf } from "./dispatch/choice.mjs";
 import { assign, begin, finishTake, needed, prove, release, releaseIdleOwnVerifiers, offerReady, next, verify } from "./dispatch/assign.mjs";
 
 export { account, claim, forecast, full, may, offersFor, usual, width };
@@ -89,8 +89,15 @@ function wake(hub) {
 }
 
 function queue(hub) {
-  if (!hub.access) return [...(hub.live.queue ?? [])].map(([task, why]) => ({ task, why }));
-  return hub.tables.task.all("WHERE era IS NULL AND (state='ready' OR waits IS NOT NULL OR (kind='request' AND state='doing' AND owner IS NULL AND json_extract(spec,'$.needsPlan')=1)) ORDER BY priority,number LIMIT 500")
+  if (!hub.access) {
+    const out = [];
+    for (const [task, why] of hub.live.queue ?? []) {
+      out.push({ task, why });
+      if (out.length >= 100) break;
+    }
+    return out;
+  }
+  return hub.store.all("SELECT id, state, waits, lacks FROM task WHERE era IS NULL AND (state='ready' OR waits IS NOT NULL OR (kind='request' AND state='doing' AND owner IS NULL AND json_extract(spec,'$.needsPlan')=1)) ORDER BY priority,number LIMIT 100")
     .map(t => ({ task: t.id, why: t.waits ?? t.state, code: t.lacks ?? undefined }));
 }
 
@@ -238,17 +245,19 @@ export function dispatch(hub) {
     }
     const autoMembers = new Map();
     for (const [id, lead] of autoPacks) (autoMembers.get(lead) ?? autoMembers.set(lead, []).get(lead)).push(id);
+    const ctx = createDispatchContext(hub);
     const widths = hub.live.widths = new Map();
     const candidates = [], eligible = new Map(), claims = new Map();
     const unrestricted = new Map(), budgetEstimates = new Map(), budgetRoots = new Set();
     const waitingGates = hub.live.waitingGates = new Set(), blockedEntries = [];
-    const estimates = work.length ? history(hub) : null;
+    const estimates = work.length && ctx.hasAnyOffers ? history(hub) : null;
+    if (estimates?.alarms?.length) hub.modules.learn?.modelAlarms?.(hub, estimates.alarms);
     for (const task of work) {
-      const zone = hub.tables.zone.get(task.zone), autoLead = autoPacks.get(task.id);
+      const zone = ctx.zone(task.zone), autoLead = autoPacks.get(task.id);
       const key = autoLead ? "auto:" + autoLead : packKey(task);
       if (seen.has(key)) continue;
       seen.add(key);
-      const { request, options, available, feasible, levels, needs, failure } = assessTask(hub, task, { estimates });
+      const { request, options, available, feasible, levels, needs, failure } = assessTask(hub, task, { estimates, ctx });
       if (failure?.for === "budget") {
         const taskLevels = levels.filter(l => l.id && !l.daily);
         if (taskLevels.length && feasible.length) {
@@ -264,11 +273,11 @@ export function dispatch(hub) {
       if (failure?.for === "there" && Number.isFinite(failure.until)) nextThere = Math.min(nextThere, failure.until);
       if (failure) blockedEntries.push({ task, failure });
       explain(hub, task, failure, { notify: false });
-      if (!widths.has(task.zone)) widths.set(task.zone, width(hub, task.zone, work));
+      if (!widths.has(task.zone)) widths.set(task.zone, width(hub, task.zone, work, ctx));
       const ceiling = zone?.most ?? widths.get(task.zone);
       let wait = failure?.say;
       if (!wait && reserved.has(task.id)) wait = "offered to a waiting agent";
-      if (!wait && running(hub, "zone = ? AND role NOT IN ('coord', 'verify')", task.zone) >= ceiling)
+      if (!wait && ctx.runningInZone(task.zone) >= ceiling)
         wait = zone?.most ? zone.title + " has its " + some(ceiling, "place") : "no independent place is free";
       if (wait) {
         if (!reserved.has(task.id) && failure && ["room", "width"].includes(failure.for)) needRoom++;
@@ -348,11 +357,25 @@ export function dispatch(hub) {
         }
       }
     }
+    const queueKey = JSON.stringify(queue(hub));
+    if (queueKey !== hub.live.lastQueueKey) {
+      hub.live.lastQueueKey = queueKey;
+      const elapsed = hub.now() - (hub.live.lastQueueTouchAt ?? 0);
+      if (elapsed >= 1000) {
+        hub.live.lastQueueTouchAt = hub.now();
+        hub.later("queue.touch");
+        hub.touch("queue/now");
+      } else if (!hub.dueAt("queue.touch")) {
+        hub.later("queue.touch", Math.max(50, 1000 - elapsed), () => {
+          hub.live.lastQueueTouchAt = hub.now();
+          hub.touch("queue/now");
+        });
+      }
+    }
   });
   if (opened && (hub.live.waitingProofs?.size || [...why.values()].includes("one after the other"))) hub.later("dispatch", pause, () => dispatch(hub));
   if (Number.isFinite(nextThere)) hub.at("dispatch.there", nextThere, () => soon(hub));
   if (hub.live.helm) hub.after(() => borrow(hub));
-  hub.touch("queue/now");
 }
 const each = run => ({ at: () => "each", run });
 const strain = (hub, { seq, origin }) => {

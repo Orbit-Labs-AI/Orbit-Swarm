@@ -1,7 +1,7 @@
 import { agentReports, receiveAgents } from "./member-agent.mjs";
 import { bootID } from "../../host/identity.mjs";
 import { may, through } from "../../core/rights.mjs";
-import { adapter, offers } from "../../harness/index.mjs";
+import { adapter, effectiveGood, offers } from "../../harness/index.mjs";
 import { closing, withdraw } from "./loan.mjs";
 import { reconsider } from "./lease.mjs";
 import { settle, stillAssigned } from "./purse.mjs";
@@ -67,7 +67,7 @@ export function state(hub, target, turn) {
   const leases = hub.tables.lease.all("WHERE node=? AND (ended IS NULL OR acked IS NULL) AND substr(id,1,?)=?",
     node, prefix.length, prefix).map(r => ({ id: r.id, state: r.state, epoch: r.epoch, final: r.final,
       start: r.start == null ? null : Math.max(0, r.start - hub.now()) / 1000, ports: r.ports }));
-  const localHarnesses = hub.tables.harness?.all("WHERE state='good' AND use=1") ?? [];
+  const localHarnesses = hub.tables.harness?.all("WHERE use=1 AND (state='good' OR good IS NOT NULL)") ?? [];
   for (const offer of offers(hub, { reports: localHarnesses })) hub.modules.resource.provide(hub, offer);
   const localResources = hub.tables.resource.all("WHERE node=?", node);
   const resources = localResources.map(({ id, kind, zone, same, have, has, free, most, load, windows, width, state, why, off, n: rn, seen }) =>
@@ -79,11 +79,12 @@ export function state(hub, target, turn) {
     .map(({ resource, whom, most, available, hours, until, spent, at }) =>
       ({ resource, whom, most, available, hours, until, spent, at })) : [];
   const harness = localHarnesses
-    .filter(h => h.good?.version === h.version)
-    .map(h => {
+    .map(h => ({ h, eff: effectiveGood(h) }))
+    .filter(({ eff }) => Boolean(eff))
+    .map(({ h, eff }) => {
       let can;
       try { can = adapter(hub, h.id).can; } catch { can = {}; }
-      return { id: h.id, version: h.version, state: "good", good: { version: h.version },
+      return { id: h.id, version: eff.version, state: "good", good: { version: eff.version },
         accounts: h.accounts ?? [], models: h.models ?? [], most: h.most ?? null, can };
     });
   const sessions = agentReports(hub, target, leases);

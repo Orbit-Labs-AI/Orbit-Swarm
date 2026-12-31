@@ -1,5 +1,6 @@
 /** The hub serializes writes, publishes only committed changes and owns one deadline per timer key. */
 import { scheduler, setTimeout as delay } from "node:timers/promises";
+import { isDeepStrictEqual } from "node:util";
 import pkg from "../package.json" with { type: "json" };
 import { Table } from "./store.mjs";
 import { isDiskFull } from "./answer.mjs";
@@ -38,7 +39,7 @@ export function machineOf(hub, by, ref) {
 }
 
 function changes() {
-  return { events: [], refs: new Set(), tasks: [], rows: new Map() };
+  return { events: [], refs: new Set(), tasks: [], rows: new Map(), mutations: [], customOrders: new Set() };
 }
 
 export const LEVELS = ["fact", "notice", "warning", "error"];
@@ -141,7 +142,7 @@ export class Hub {
   #admitting = false;
   #measureTime;
 
-  constructor(store, { owner = true, now = Date.now, steady = () => performance.now(), log = console.error } = {}) {
+  constructor(store, { owner = true, now = Date.now, steady = () => performance.now(), log = console.error, verifyIdempotent = false } = {}) {
     Object.assign(this, { store, owner, now, log });
     this.#measureTime = steady;
     this.clock = new Clock(this, steady, (key, run) => this.#guard(key, run));
@@ -151,9 +152,10 @@ export class Hub {
       store.exec("PRAGMA wal_autocheckpoint=0");
     }
     if (!store.readOnly) store.run("INSERT OR IGNORE INTO reader(name,seq,at) VALUES ('head',0,?)", now());
-    this.reactions = new Reactions(this);
+    this.reactions = new Reactions(this, { verifyIdempotent });
     this.work = new Jobs(this);
     store.write = task => this.tx(task);
+    store.onFailure = error => this.#failFlush(error);
     this.objects = new Objects(this);
     this.events = new Table(store, "event", { key: "seq", json: ["data"] });
     this.events.number = () => this.#reserve();
@@ -210,6 +212,10 @@ export class Hub {
         const table = this.tables[key] = new Table(this.store, key, options);
         table.changed = (table, before, after) => {
           if (!this.#news) return;
+          if (this.#news.checking && !isDeepStrictEqual(before, after)) {
+            const coalescingJob = key === "job" && before && after && before.id === after.id && this.jobs.get(after.kind)?.coalesce;
+            if (!coalescingJob) this.#news.mutations.push(key);
+          }
           for (const row of [before, after]) if (row) {
             const ref = table.ref(row);
             if (ref) this.#news.refs.add(ref);
@@ -268,10 +274,15 @@ export class Hub {
     return this.work.order(kind, options, this.#news.cause);
   }
 
+  #failFlush(error) {
+    this.#stop.abort(error);
+    this.work.stop(error);
+    this.clock.close();
+  }
+
   flushed() {
     return this.store.flushed().catch(error => {
-      this.#stop.abort(error);
-      this.work.stop(error);
+      this.#failFlush(error);
       throw error;
     });
   }
@@ -435,8 +446,15 @@ export class Hub {
   isolate(step, parent, run) {
     const outer = this.#news, child = changes();
     child.cause = { hop: (parent?.hop ?? 0) + 1, trace: parent?.trace ?? (parent?.seq && "#" + parent.seq) };
+    const customOrder = Object.hasOwn(this, "order") ? this.order : null;
     this.store.exec("SAVEPOINT step");
     this.#news = child;
+    if (customOrder) {
+      this.order = (kind, options, ...rest) => {
+        child.customOrders.add(kind + "\0" + (options?.key ?? ""));
+        return customOrder.call(this, kind, options, ...rest);
+      };
+    }
     try {
       if (child.cause?.hop >= 32) throw Object.assign(Error("a chain of events ends after 32: " + parent.kind), { code: "loop" });
       const result = this.measure(step, run);
@@ -450,11 +468,79 @@ export class Hub {
         for (const id of ids) outer.rows.get(table).add(id);
       }
       if (child.cause && (!outer.cause || child.cause.hop > outer.cause.hop)) outer.cause = child.cause;
+      for (const k of child.customOrders) outer.customOrders.add(k);
+      this.#lastStepOrders = child.customOrders;
       return result;
     } catch (error) {
       if (this.store.inTransaction) this.store.exec("ROLLBACK TO step; RELEASE step");
       throw error;
-    } finally { this.#news = outer; }
+    } finally {
+      if (customOrder) this.order = customOrder;
+      this.#news = outer;
+    }
+  }
+
+  #lastStepOrders = new Set();
+
+  checkIdempotent(step, parent, run) {
+    const outer = this.#news, child = changes();
+    child.checking = true;
+    child.cause = { hop: (parent?.hop ?? 0) + 1, trace: parent?.trace ?? (parent?.seq && "#" + parent.seq) };
+    const db = this.store;
+    const origRun = db.run.bind(db), origAll = db.all.bind(db);
+    const customOrder = Object.hasOwn(this, "order") ? this.order : null;
+    const firstOrders = this.#lastStepOrders;
+    const newCustomNonCoalescing = [];
+    const beforeJobs = origAll("SELECT id, kind, key, state, data, more FROM job ORDER BY id");
+    const rawSnapshots = new Map();
+    const dmlTable = /^\s*(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|UPDATE(?:\s+OR\s+\w+)?|DELETE\s+FROM)\s+["`\[]?(\w+)/i;
+    const skipRaw = new Set(["event", "reader", "stuck", "job"]);
+    db.exec("SAVEPOINT idempotent_check");
+    this.#news = child;
+    if (customOrder) {
+      this.order = (kind, options) => {
+        const tag = kind + "\0" + (options?.key ?? "");
+        if (!firstOrders.has(tag) && !this.jobs.get(kind)?.coalesce) newCustomNonCoalescing.push({ kind });
+        return { id: 0, done: Promise.resolve() };
+      };
+    }
+    db.run = (sql, ...args) => {
+      const m = dmlTable.exec(sql);
+      const tbl = m?.[1];
+      if (tbl && !skipRaw.has(tbl) && !rawSnapshots.has(tbl)) {
+        try { rawSnapshots.set(tbl, JSON.stringify(origAll(`SELECT * FROM "${tbl}"`))); }
+        catch {}
+      }
+      return origRun(sql, ...args);
+    };
+    try {
+      const result = run();
+      if (typeof result?.then === "function") throw TypeError(step + " can't wait; make it a job");
+      const afterJobs = origAll("SELECT id, kind, key, state, data, more FROM job ORDER BY id");
+      const beforeJobIds = new Set(beforeJobs.map(j => j.id));
+      const newNonCoalescing = [
+        ...afterJobs.filter(j => !beforeJobIds.has(j.id) && !this.jobs.get(j.kind)?.coalesce),
+        ...newCustomNonCoalescing
+      ];
+      const mutated = new Set(child.mutations);
+      for (const [tbl, snap] of rawSnapshots) {
+        try {
+          if (JSON.stringify(origAll(`SELECT * FROM "${tbl}"`)) !== snap) mutated.add(tbl);
+        } catch {}
+      }
+      const problems = [];
+      if (child.events.length) problems.push(`emitted ${child.events.length} event(s): ${child.events.map(e => e.kind).join(", ")}`);
+      if (newNonCoalescing.length) problems.push(`ordered non-coalescing job(s): ${newNonCoalescing.map(j => j.kind).join(", ")}`);
+      if (mutated.size) problems.push(`mutated table(s): ${[...mutated].join(", ")}`);
+      if (problems.length) {
+        throw Object.assign(new Error(`step "${step}" is not idempotent: second run ${problems.join("; ")}`), { idempotency: true });
+      }
+    } finally {
+      db.run = origRun;
+      if (customOrder) this.order = customOrder;
+      if (db.inTransaction) db.exec("ROLLBACK TO idempotent_check; RELEASE idempotent_check");
+      this.#news = outer;
+    }
   }
 
   tx(task, remote, call) {

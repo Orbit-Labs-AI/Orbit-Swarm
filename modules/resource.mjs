@@ -1,6 +1,7 @@
-import { deprecatedWhy } from "../harness/index.mjs";
+import { spawn } from "node:child_process";
+import { deprecatedWhy, effectiveGood } from "../harness/index.mjs";
 import { demoLook, sample } from "./machine.mjs";
-import { board, get } from "./type.mjs";
+import { board, get, list as listTypes } from "./type.mjs";
 import { page, fail } from "../core/answer.mjs";
 import { need } from "../core/rights.mjs";
 import { effectivePlaces, gateView } from "./trouble/gate.mjs";
@@ -227,9 +228,9 @@ function harnessSupplies(hub, node, machineHas) {
     });
   }
   const off = hub.setting?.("offAccounts") ?? [];
-  const harnesses = hub.tables.harness?.all("WHERE state='good' AND use=1") ?? [];
+  const harnesses = hub.tables.harness?.all("WHERE use=1 AND (state='good' OR good IS NOT NULL)") ?? [];
   for (const h of harnesses) {
-    if (h.good?.version !== h.version || !h.about && deprecatedWhy(h.id)) continue;
+    if (!effectiveGood(h) || !h.about && deprecatedWhy(h.id)) continue;
     const jobs = h.most ?? (h.id === "play" && machineHas?.includes("play") ? demo : 4);
     const models = (h.models ?? []).map(m => typeof m === "string" ? { id: m } : m).filter(m => m?.id);
     for (const entry of h.accounts ?? []) {
@@ -324,21 +325,200 @@ export function observe(hub, account, event = {}) {
   const node = here(hub), table = hub.tables.resource, id = node + "/" + account;
   const old = table.get(id), row = providers(hub, node).find(r => r.id === id) ?? old;
   if (!row) return;
+  if (event.seq != null && old?.width?.lastSeq === event.seq) return;
   const w = width(old?.width, hub.now(), event);
+  if (event.seq != null) w.lastSeq = event.seq;
   if (event.reset) { delete w.until; delete w.pause; w.reopened = hub.now(); }
   table.put({ ...row, node, person: owner(hub), n: (old?.n ?? 0) + 1, seen: hub.now(),
     have: { ...row.have, jobs: w.places }, width: w, state: old?.state === "off" ? "off" : row.state });
   reconsider(hub);
 }
 
+const PROBE_STATES = new Set(["ready", "busy", "shut", "full", "away", "off"]);
+const PROBE_ID = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,63}$/;
+const PROBE_TIMEOUT_MS = 10_000;
+const PROBE_MAX_OUT = 1 << 20;
+
+function validProbeAmounts(obj) {
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return false;
+  const entries = Object.entries(obj);
+  if (!entries.length) return false;
+  return entries.every(([k, v]) => k && !["__proto__", "constructor", "prototype"].includes(k) && typeof v === "number" && Number.isFinite(v) && v >= 0);
+}
+
+function probeAllowed(hub, type) {
+  if (!type.starts) return true;
+  if (type.by === "program") return true;
+  const localPerson = owner(hub);
+  if (type.by === localPerson) return true;
+  return Boolean(hub.modules.context?.allowed?.(hub, localPerson, type.starts, []));
+}
+
+function runProbeCommand(command, { timeoutMs = PROBE_TIMEOUT_MS, signal } = {}) {
+  return new Promise(resolve => {
+    const safeEnv = {};
+    for (const k of ["PATH", "HOME", "LANG", "TZ", "TMPDIR"]) if (process.env[k]) safeEnv[k] = process.env[k];
+    const isArr = Array.isArray(command);
+    const file = isArr ? command[0] : (process.platform === "win32" ? "cmd.exe" : "/bin/sh");
+    const args = isArr ? command.slice(1) : (process.platform === "win32" ? ["/c", command] : ["-c", command]);
+    let child;
+    try {
+      child = spawn(file, args, { env: safeEnv, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" });
+    } catch (error) {
+      return resolve({ ok: false, out: "", err: error.message, timedOut: false, overflow: false, code: 1 });
+    }
+    let out = "", err = "", timedOut = false, overflow = false, done = false;
+    const stopChild = () => {
+      try {
+        if (process.platform !== "win32" && child.pid) process.kill(-child.pid, "SIGKILL");
+        else child.kill("SIGKILL");
+      } catch {
+        try { child.kill("SIGKILL"); } catch {}
+      }
+    };
+    const finish = code => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      resolve({ ok: code === 0 && !timedOut && !overflow, out, err, timedOut, overflow, code: code ?? 1 });
+    };
+    const onAbort = () => { timedOut = true; stopChild(); };
+    const timer = setTimeout(() => { timedOut = true; stopChild(); }, timeoutMs);
+    if (signal?.aborted) onAbort();
+    else signal?.addEventListener("abort", onAbort, { once: true });
+    child.stdout.setEncoding("utf8").on("data", chunk => {
+      if (out.length + chunk.length > PROBE_MAX_OUT) { overflow = true; stopChild(); return; }
+      out += chunk;
+    });
+    child.stderr.setEncoding("utf8").on("data", chunk => {
+      if (err.length < 8192) err += chunk.slice(0, 8192 - err.length);
+    });
+    child.on("error", error => { err += error.message; finish(1); });
+    child.on("close", code => finish(code));
+  });
+}
+
+function parseProbeOutput(out) {
+  const rows = [], seenIds = new Set();
+  for (const raw of String(out ?? "").split("\n")) {
+    const line = raw.trim();
+    if (!line) continue;
+    const item = JSON.parse(line);
+    if (!item || typeof item !== "object" || Array.isArray(item)) throw Error("probe line must be a JSON object");
+    if (typeof item.id !== "string" || !PROBE_ID.test(item.id) || seenIds.has(item.id)) throw Error("invalid probe id");
+    if (!validProbeAmounts(item.have)) throw Error("invalid probe have");
+    if (item.free != null && !validProbeAmounts(item.free)) throw Error("invalid probe free");
+    if (item.has != null && (!Array.isArray(item.has) || item.has.some(x => typeof x !== "string"))) throw Error("invalid probe has");
+    if (item.state != null && !PROBE_STATES.has(item.state)) throw Error("invalid probe state");
+    seenIds.add(item.id);
+    rows.push({
+      id: item.id,
+      have: item.have,
+      free: item.free ?? item.have,
+      has: item.has ?? [],
+      state: item.state ?? "ready",
+      why: typeof item.why === "string" ? item.why : null
+    });
+  }
+  return rows;
+}
+
+function zeroAmounts(have) {
+  return Object.fromEntries(Object.keys(have ?? {}).map(k => [k, 0]));
+}
+
+export async function probeCustomResources(hub, { timeoutMs = PROBE_TIMEOUT_MS } = {}) {
+  resource.types(hub);
+  if (hub.closing || hub.live.successor || hub.ledger?.picture?.dirty) return [];
+  const probedTypes = listTypes(hub, "resource", { all: false })
+    .filter(t => !t.aside && !t.abstract && t.rules?.probe?.value);
+  if (!probedTypes.length) return [];
+  const node = here(hub), person = owner(hub), table = hub.tables.resource, updated = [];
+  for (const t of probedTypes) {
+    if (hub.closing) break;
+    const prevRows = table.all("WHERE node=? AND kind=?", node, t.id).filter(r => r.load?.probed);
+    const shutAll = why => {
+      if (!prevRows.length) return;
+      const seen = hub.now();
+      hub.tx(() => {
+        for (const old of prevRows) {
+          table.set(old.id, {
+            state: old.state === "off" ? "off" : "shut",
+            free: zeroAmounts(old.have),
+            why,
+            seen,
+            n: (old.n ?? 0) + 1
+          });
+          updated.push(table.get(old.id));
+        }
+        reconsider(hub);
+        publishLocal(hub);
+      });
+    };
+    if (!probeAllowed(hub, t)) {
+      shutAll("probe requires local consent");
+      continue;
+    }
+    const res = await runProbeCommand(t.rules.probe.value, { timeoutMs, signal: hub.signal });
+    if (hub.closing) break;
+    let items;
+    try {
+      if (!res.ok) throw Error(res.timedOut ? "probe timed out" : "probe failed");
+      items = parseProbeOutput(res.out);
+    } catch (error) {
+      shutAll(res.timedOut ? "probe timed out" : (error.message || "probe failed"));
+      continue;
+    }
+    const seen = hub.now(), seenIds = new Set();
+    hub.tx(() => {
+      for (const item of items) {
+        const id = node + "/" + item.id;
+        const old = table.get(id);
+        if (old && (old.kind !== t.id || old.person !== person || old.node !== node)) continue;
+        seenIds.add(id);
+        table.put({
+          id, kind: t.id, zone: t.scope || null, node, person,
+          have: item.have, free: item.free, has: item.has,
+          most: old?.most ?? {},
+          load: { probed: true, type: t.scope ? t.scope + ":" + t.id : t.id },
+          state: old?.state === "off" ? "off" : item.state,
+          why: old?.state === "off" ? old.why : item.why,
+          off: old?.off ?? null,
+          n: (old?.n ?? 0) + 1, seen
+        });
+        if (!old || old.state === "away" || old.state === "shut") {
+          hub.emit("resource.here", { ref: "resource/" + id, by: "hub", zone: t.scope || null });
+        }
+        updated.push(table.get(id));
+      }
+      for (const old of prevRows) {
+        if (seenIds.has(old.id)) continue;
+        table.set(old.id, {
+          state: old.state === "off" ? "off" : "shut",
+          free: zeroAmounts(old.have),
+          why: "probe omitted resource",
+          seen,
+          n: (old.n ?? 0) + 1
+        });
+        updated.push(table.get(old.id));
+      }
+      reconsider(hub);
+      publishLocal(hub);
+    });
+  }
+  return updated;
+}
+
 export async function report(hub, look, supplies) {
   resource.types(hub);
   look ??= demoLook(hub) ?? await sample(undefined, hub.setting("sampling") ? hub.setting("giveWay") : "never");
   if (hub.closing) return;
+  const runProbes = supplies === undefined;
   const node = here(hub), person = owner(hub), seen = hub.now();
   supplies ??= providers(hub, node, look);
   const table = hub.tables.resource, machine = machineRow(node, look);
-  return hub.tx(() => {
+  const rows = hub.tx(() => {
     if (node !== "here") {
       for (const ghost of table.all("WHERE node='here'")) {
         const busy = hub.tables.lease.all("WHERE ended IS NULL").some(l => Object.hasOwn(l.takes, ghost.id));
@@ -364,6 +544,11 @@ export async function report(hub, look, supplies) {
     publishLocal(hub);
     return table.all("WHERE node = ?", node);
   });
+  if (runProbes) {
+    await probeCustomResources(hub);
+    return table.all("WHERE node = ?", node);
+  }
+  return rows;
 }
 
 export function changed(hub, look) {
@@ -552,16 +737,18 @@ export const resource = {
       uses: (w, id) => w.store.get("SELECT count(*) AS items,max(seen) AS last FROM resource WHERE kind=?", id)
     });
   },
-  name: "resource", skill: "swarm-resource", needs: ["machine", "allowance", "task", "type"], playPlaces, report, syncSupplies, publishLocal, changed, here, owner, isOwner, localId, remoteId, observe, provide, accountFor, agentBudget, agentTerms, claim, reserve, release, cancelWaiting, sweep, rest, wake, usable, renew, receive, receiveState, disconnected, acknowledgeAgents, applyDropShares, join, remote, state, update, publish, effective,
+  name: "resource", skill: "swarm-resource", needs: ["machine", "allowance", "task", "type"], playPlaces, report, probeCustomResources, syncSupplies, publishLocal, changed, here, owner, isOwner, localId, remoteId, observe, provide, accountFor, agentBudget, agentTerms, claim, reserve, release, cancelWaiting, sweep, rest, wake, usable, renew, receive, receiveState, disconnected, acknowledgeAgents, applyDropShares, join, remote, state, update, publish, effective,
   agentWords, controlAgent, handAgent,
   on: {
     "session.*": reportSoon,
     "share.*": (hub, e) => {
       if (hub.tables.resource.get(e.data.resource)?.node === here(hub)) publishCopies(hub);
     },
-    "limit.observed": (hub, e) => observe(hub, e.ref.slice(8)),
-    "limit.empty": (hub, e) => observe(hub, e.ref.slice(8), { empty: true, resets: e.data.until }),
-    "limit.back": (hub, e) => observe(hub, e.ref.slice(8), { reset: true }),
+    "limit.observed": (hub, e) => observe(hub, e.ref.slice(8), { seq: e.seq }),
+    "limit.empty": (hub, e) => observe(hub, e.ref.slice(8), { empty: true, resets: e.data.until, seq: e.seq }),
+    "limit.back": (hub, e) => observe(hub, e.ref.slice(8), { reset: true, seq: e.seq }),
+    "type.added": (hub, e) => { if (e.data?.board === "resource") hub.after(() => probeCustomResources(hub).catch(() => {})); },
+    "type.allowed": (hub, e) => { if (e.data?.board === "resource") hub.after(() => probeCustomResources(hub).catch(() => {})); },
     "member.cut": { at: () => "each", run: (hub, e) => {
       if (e.data?.end) purgeCutDevice(hub, e.data.end);
       else if (e.data?.who && !e.data?.invitation) {

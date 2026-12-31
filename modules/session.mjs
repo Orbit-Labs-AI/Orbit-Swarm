@@ -617,11 +617,12 @@ function rested(hub, name) {
   });
 }
 
-function restFinished(hub, completed) {
+function restFinished(hub, completed, event) {
   for (const who of new Set([completed.owner, completed.verifier].filter(Boolean))) {
     const s = hub.tables.session.get(who);
     if (!s || s.ended || s.after || s.state !== "idle" || !hub.mine("session/" + who)) continue;
     if (hub.modules.post.chiefRoleOf(hub, s.role)) continue;
+    if (event?.seq != null && hub.store.value("SELECT 1 FROM event WHERE kind='session.free' AND ref=? AND seq>?", "session/" + who, event.seq)) continue;
     if (!hub.tables.task.count("(owner = ? OR verifier = ?) AND state IN ('doing', 'verify', 'landing')", who, who)) rested(hub, who);
   }
 }
@@ -924,8 +925,8 @@ export const session = {
       const verifier = hub.tables.task.get(ref.slice(5))?.verifier;
       if (verifier) hub.after(() => hub.tx(() => syncKit(hub, verifier)));
     },
-    "task.done": { at: () => "each", run(hub, { ref }) {
-      const task = ref.slice(5), completed = hub.tables.task.get(task);
+    "task.done": { at: () => "each", run(hub, event) {
+      const { ref } = event, task = ref.slice(5), completed = hub.tables.task.get(task);
       if (!completed) return;
       const reviewers = hub.tables.session.all(`WHERE task=? AND origin='hub' AND role='verify' AND era IS NULL
         AND ended IS NULL AND after IS NULL AND state!='visited'`, task);
@@ -936,11 +937,11 @@ export const session = {
           (state='verify' AND verifier=? OR state='doing' AND owner=?)`, s.name, s.name)) continue;
         close(hub, s.name, "verification finished");
       }
-      restFinished(hub, completed);
+      restFinished(hub, completed, event);
     } },
-    "task.dropped": { at: () => "each", run(hub, { ref }) {
-      const dropped = hub.tables.task.get(ref.slice(5));
-      if (dropped) restFinished(hub, dropped);
+    "task.dropped": { at: () => "each", run(hub, event) {
+      const dropped = hub.tables.task.get(event.ref.slice(5));
+      if (dropped) restFinished(hub, dropped, event);
     } },
     "task.held": { at: () => "each", run(hub, { ref, data: { pause } }) {
       if (!pause || !hub.mine("session/" + pause)) return;

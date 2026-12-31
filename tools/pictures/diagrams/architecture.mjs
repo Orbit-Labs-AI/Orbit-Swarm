@@ -1,116 +1,442 @@
 import { MODULES } from "../../../core/modules.mjs";
 import acp from "../../../harness/acp.json" with { type: "json" };
-import { moduleMap } from "../../docs.mjs";
-import { agent, area, box, dot, line, path, sign, stop, text, way, wide } from "../pen.mjs";
+import { box, line, text, way, wide } from "../pen.mjs";
+import { mix } from "../style.mjs";
 
-/** The names of what is installed, and how much of it there is, in whole hundreds, so that one more command doesn't make the picture old. */
-const names = MODULES.map((one) => one.name), hundreds = (sum) => Math.floor(sum / 100) * 100;
-const tables = hundreds([...moduleMap(MODULES).matchAll(/^.\w+. \| (\d+) \|/gm)].reduce((sum, [, n]) => sum + Number(n), 0));
-const commands = hundreds(MODULES.reduce((sum, one) => sum + Object.keys(one.verbs ?? {}).length, 0));
-/** Gemini CLI has left the product. */
-const programs = acp.filter((one) => one.id !== "gemini").map((one) => one.name.replace(" CLI", "").replace("GitHub ", ""));
+/**
+ * Every installed module in core/modules.mjs maps cleanly to one architectural subsystem
+ * shown in this diagram. Adding or removing a module triggers a drift error.
+ */
+export const ARCHITECTURE_DOMAINS = Object.freeze({
+  accessGate: ["surface", "board", "guard", "member"],
+  messageBoard: ["message", "human", "translate"],
+  taskBoard: ["task", "session", "learn"],
+  artifactLibrary: ["context", "search", "type", "extension"],
+  dispatchBudgets: ["dispatch", "allowance", "price", "usage", "resource", "share", "machine"],
+  zonesIsolation: ["zone", "post"],
+  checksRepo: ["check", "run", "env", "repo"],
+  watchTelemetry: ["watch", "trouble", "stats", "alert", "telemetry"],
+  storageReplication: ["log", "peer", "lead", "node"],
+});
 
-/** WORDS in lines of at most WIDTH; no line begins with a mark that closes. */
-function broken(words, width, look = "small") {
-  const rows = [""];
-  for (const piece of words.match(/[!-~]+[，。；：、）]*|\s|[^!-~\s][，。；：、）]*/gu)) {
-    if (wide((rows.at(-1) + piece).trimEnd(), look) > width) rows.push("");
-    rows[rows.length - 1] = (rows.at(-1) + piece).trimStart();
+const moduleNames = MODULES.map((one) => one.name);
+const mappedModules = Object.values(ARCHITECTURE_DOMAINS).flat();
+const acpNames = acp.filter((one) => one.id !== "gemini").map((one) => one.name);
+
+function verifyModuleCoverage() {
+  const seen = new Set();
+  for (const name of mappedModules) {
+    if (seen.has(name)) throw Error("Architecture maps module twice: " + name);
+    seen.add(name);
   }
-  return rows.map((one) => one.trimEnd());
+  const missing = moduleNames.filter((name) => !seen.has(name));
+  const extra = mappedModules.filter((name) => !moduleNames.includes(name));
+  if (missing.length) throw Error("Architecture does not map modules: " + missing.join(", "));
+  if (extra.length) throw Error("Architecture maps unknown modules: " + extra.join(", "));
 }
+verifyModuleCoverage();
 
-/** The whole of Orbit Swarm: the hub with its entrances, modules and core, and below it the machine, the disk and the other computers. */
-export default (say) => {
-  const at = (i) => 72 + i * 126, left = 32, right = 848, step = 21, missing = new Set(names);
-  const small = (x, y, words, width, most, look = "small soft") => {
-    const rows = broken(words, width, look);
-    if (rows.length > most) throw Error("No room for: " + words);
-    return rows.map((one, i) => text(x, y + i * 17, one, look));
-  };
-  const cell = (x, y, name, remark, { width = 116, most = 3, code = false } = {}) => [text(x, y, name, code ? "code strong" : "name"), small(x, y + 19, remark, width, most)];
-  const title = (y, name, remark, x = at(0)) => text(x, y, [[name, "large"], [remark, "small soft", 12]]);
-  const known = (name) => { if (!missing.delete(name)) throw Error("No module is called " + name + ", or it stands here twice."); return name; };
-  const station = (i, y, n, look, name, remark, code) => [stop(at(i) + 11, y, n, look), cell(at(i), y + 32, code ? known(name) : name, remark, { most: code ? 2 : 3, code })];
+/** Minimal 20x20 stroke icons matching web/icons.js (1.5px stroke language, round caps/joins). */
+const ICONS = {
+  terminal: ["M4.5 6.5l3.5 3.5-3.5 3.5", "M10.5 13.5h5"],
+  window: ["M3.25 4.5h13.5a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H3.25a1.5 1.5 0 0 1-1.5-1.5V6a1.5 1.5 0 0 1 1.5-1.5Z", "M1.75 8h16.5"],
+  http: ["M4.5 7.5h11m-2.75-2.75L15.5 7.5l-2.75 2.75", "M15.5 12.5h-11m2.75-2.75L4.5 12.5l2.75 2.75"],
+  mcp: ["M7.5 4.5v4M12.5 4.5v4M5.5 8.5h9v2.25a4.5 4.5 0 0 1-9 0V8.5ZM10 15.25v2.25"],
+  bot: ["M6.5 6.5L3 10l3.5 3.5M13.5 6.5L17 10l-3.5 3.5M11.25 4.75l-2.5 10.5"],
+  registry: ["M6 3.5h5.5L15.5 7.5v9a1.5 1.5 0 0 1-1.5 1.5H6a1.5 1.5 0 0 1-1.5-1.5V5A1.5 1.5 0 0 1 6 3.5Z", "M11.5 3.5v4h4M7.5 10.5h5M7.5 13.25h3.5"],
+  lock: ["M6 9h8a1.5 1.5 0 0 1 1.5 1.5v4.5a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 15v-4.5A1.5 1.5 0 0 1 6 9Z", "M7 9V6.5a3 3 0 0 1 6 0V9"],
+  shield: ["M10 3.25l6 2.5v4.5c0 3.5-2.4 5.75-6 7-3.6-1.25-6-3.5-6-7v-4.5l6-2.5Z", "m7.5 10 1.75 1.75 3.25-3.5"],
+  messages: ["M5 4h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9.5L6.25 16.75V14H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z", "M6.75 7.75h6.5M6.75 10.5h4"],
+  tasks: ["M5.5 3.25h9a2.25 2.25 0 0 1 2.25 2.25v9a2.25 2.25 0 0 1-2.25 2.25h-9a2.25 2.25 0 0 1-2.25-2.25v-9A2.25 2.25 0 0 1 5.5 3.25Z", "m6.75 10.25 2.25 2.25 4.25-4.75"],
+  library: ["M10 6v10.5M10 6C8.5 4.7 6 4.25 3 4.25v10.5c3 0 5.5.45 7 1.75 1.5-1.3 4-1.75 7-1.75V4.25c-3 0-5.5.45-7 1.75Z"],
+  clock: ["M10 3.25a6.75 6.75 0 1 0 0 13.5 6.75 6.75 0 0 0 0-13.5Z", "M10 6.25V10l2.75 1.75"],
+  scope: ["m10 3.25 6.75 3.5L10 10.25 3.25 6.75z", "m3.25 10 6.75 3.5L16.75 10M3.25 13.25 10 16.75l6.75-3.5"],
+  checks: ["m3.25 5.75 1.25 1.25 2.25-2.5M3.25 13l1.25 1.25 2.25-2.5M10 6h6.75M10 13.25h6.75"],
+  operations: ["M2.75 10.5h3l2-6 4 11.5 2-5.5h3.5"],
+  db: ["M4.5 6c0-1.4 2.46-2.5 5.5-2.5s5.5 1.1 5.5 2.5-2.46 2.5-5.5 2.5S4.5 7.4 4.5 6Z", "M4.5 6v8c0 1.4 2.46 2.5 5.5 2.5s5.5-1.1 5.5-2.5V6", "M4.5 10c0 1.4 2.46 2.5 5.5 2.5s5.5-1.1 5.5-2.5"],
+  blob: ["M10 3.25l6 3.25v7l-6 3.25-6-3.25v-7l6-3.25Z", "M10 10v6.75M10 10l6-3.5M10 10L4 6.5"],
+  backup: ["M4.5 6.5h11v9a1.5 1.5 0 0 1-1.5 1.5H6a1.5 1.5 0 0 1-1.5-1.5v-9Z", "M3.5 4h13v2.5h-13V4ZM8.25 10.5h3.5"],
+  keeper: ["M16 8.25A6.25 6.25 0 0 0 4.65 7M4 11.75A6.25 6.25 0 0 0 15.35 13", "M4.25 3.75V7h3.25M15.75 16.25V13H12.5"],
+  cluster: ["M10 3.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM5 12.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM15 12.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z", "M8.8 7.1 6.2 12.7M11.2 7.1l2.6 5.6M7 14.5h6"],
+  people: ["M7.75 9.5a2.75 2.75 0 1 0 0-5.5 2.75 2.75 0 0 0 0 5.5ZM2.75 16c.2-2.65 2.2-4 5-4s4.8 1.35 5 4", "M12.75 4.3a2.5 2.5 0 0 1 0 4.9M14.5 12.2c1.7.5 2.65 1.75 2.75 3.8"],
+  cloud: ["M6.5 15h7.75a3 3 0 0 0 .35-5.98A4.5 4.5 0 0 0 6 8.25 3.25 3.25 0 0 0 6.5 15Z"],
+};
 
-  const doors = 116, block = 178, gold = block + 78, rows = gold + 96, floor = rows + 14 * step + 20, core = floor + 62, second = core + 100, hub = second + 54;
-  const group = (column, unit, name) => text(at(column * 2), rows + unit * step, name, "name");
-  const list = (column, unit, all) => all.map(([name, remark], i) => {
-    if (wide(remark, "small") > 162) throw Error("No room for: " + remark);
-    return text(at(column * 2), rows + (unit + i) * step, known(name), "code strong") + text(at(column * 2) + 78, rows + (unit + i) * step, remark, "small soft");
-  });
+const icon = (name, x, y, look = "soft", size = 16) =>
+  `<g transform="translate(${Math.round(x * 10) / 10} ${Math.round(y * 10) / 10}) scale(${(size / 20).toFixed(3)})">` +
+  ICONS[name].map((d) => `<path class="ico ${look}" d="${d}"/>`).join("") +
+  "</g>";
 
-  const here = hub + 18, chain = here + 62, crew = chain + 66, disk = crew + 170, end = disk + 176, copy = at(3) + wide("board.db", "code strong") + 14;
-  const speaks = [["Claude Code", say("stream-json over stdin", "stdin 上的 stream-json")], ["Codex", say("app-server, JSON-RPC", "app-server，JSON-RPC")], ["Pi", say("RPC, one JSON line each", "RPC，每条一行 JSON")]];
-  const outside = [[say("Members", "成员的计算机"), say("own agents and keys, no copy", "自己的 Agent 和密钥，不存副本")], ["GitHub", say("branches, pull requests, issues", "分支、合并请求、议题")], [say("Notices", "通知"), say("Web Push, or the system's own", "Web Push 或系统通知")], [say("Telemetry", "遥测"), say("anonymous, daily, can be off", "每天一次，匿名，可以关闭")], [say("Models", "模型服务商"), say("all that agents read and write", "Agent 读写的内容")]];
+/** A crisp bidirectional vertical connector with arrowheads at both ends. */
+const biWay = (x, y1, y2, look) => {
+  const mid = (y1 + y2) / 2;
+  return way([[x, mid], [x, y1]], { look, from: 0, to: 1 }) + way([[x, mid], [x, y2]], { look, from: 0, to: 1 });
+};
+
+/** Small crisp chevron separator inside the security gate strip. */
+const chevron = (x, cy, look = "blue") =>
+  `<path class="ico ${look}" d="M${Math.round((x - 3) * 10) / 10} ${cy - 5}l5 5-5 5"/>`;
+
+/** Width helper scaled cleanly to 14px (pen.mjs wide uses 15px for base, 13px for small/code). */
+const wide14 = (words, bold = false) => wide(words, bold ? "name" : "") * (14 / 15);
+
+/**
+ * Orbit Swarm core architecture: 4 crisp horizontal layers with a split bottom runtime/cluster tier.
+ * Wide 1200x804 composition tuned for 5-second scannability on GitHub README (light & dark, EN & ZH).
+ */
+export default (say, c) => {
+  const W = 1200, H = 804;
+  const isDark = c.ground === "#0d1119";
+  const layerFill = isDark ? "#121822" : "#f4f5f7";
+  const cardFill = isDark ? "#161e2b" : "#ffffff";
+  const subBandFill = isDark ? "#0f1520" : "#fafbfc";
+  const border = isDark ? "#222a36" : "#dce0e6";
+  const cardBorder = isDark ? "#273244" : "#dce0e6";
+  const blueBorder = mix(c.blue, c.ground, isDark ? 0.42 : 0.34);
+  const goldBorder = mix(c.gold, c.ground, isDark ? 0.44 : 0.38);
+  const blueTint = mix(c.blue, c.ground, isDark ? 0.14 : 0.08);
+  const goldTint = mix(c.gold, c.ground, isDark ? 0.12 : 0.09);
+
+  // Strict 4-step editorial type scale: 21px title, 15px section/card titles, 14px body/sub-copy, 13px technical code tokens
+  const style =
+    `.outer{fill:none;stroke:${border};stroke-width:1}` +
+    `.layer{fill:${layerFill};stroke:${border};stroke-width:1}` +
+    `.layer-gold{fill:${goldTint};stroke:${goldBorder};stroke-width:1}` +
+    `.sub-band{fill:${subBandFill};stroke:${blueBorder};stroke-width:1}` +
+    `.card{fill:${cardFill};stroke:${cardBorder};stroke-width:1}` +
+    `.card-blue{fill:${cardFill};stroke:${blueBorder};stroke-width:1.15}` +
+    `.card-gold{fill:${cardFill};stroke:${goldBorder};stroke-width:1.15}` +
+    `.gate-strip{fill:${blueTint};stroke:${blueBorder};stroke-width:1}` +
+    `.wall-strip{fill:${goldTint};stroke:${goldBorder};stroke-width:1}` +
+    `.arch-title{font-size:21px;font-weight:600;fill:${c.ink}}` +
+    `.sec-title{font-size:15px;font-weight:600;fill:${c.ink}}` +
+    `.sec-title.gold{fill:${c.brown}}` +
+    `.card-title{font-size:14px;font-weight:600;fill:${c.ink}}` +
+    `.body{font-size:14px;font-weight:400;fill:${c.ink}}` +
+    `.body.soft{fill:${c.soft}}.body.blue{fill:${c.blue}}.body.gold{fill:${c.brown}}` +
+    `.body.strong{font-weight:600}` +
+    `.ico{fill:none;stroke:${c.soft};stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round}` +
+    `.ico.blue{stroke:${c.blue}}.ico.gold{stroke:${c.gold}}.ico.ink{stroke:${c.ink}}` +
+    `.div{stroke:${border};stroke-width:1}`;
+
+  // Header legend (right-aligned dynamically from exact measured 14px text widths)
+  const leg2Label = say("Durable ledger & sandbox runtime", "持久化账本与沙箱运行流");
+  const leg1Label = say("Command, write & live SSE", "命令写入与 SSE 实时事件");
+  const leg2TextX = 1172 - wide14(leg2Label);
+  const leg2ArrowStart = leg2TextX - 34;
+  const leg1TextX = leg2ArrowStart - 24 - wide14(leg1Label);
+  const leg1ArrowStart = leg1TextX - 34;
+
+  // Layer 1: 5 aligned entry cards across x=40..1160 (total 1120px)
+  const entryW = 214, entryGap = 12.5, entryY = 98, entryH = 48;
+  const entries = [
+    ["terminal", say("CLI", "命令行"), "swarm", true],
+    ["window", say("Web & Mobile PWA", "网页与移动端 PWA"), ":4724 / :4725 SSE", true],
+    ["http", "HTTP API", "/do  /api  SSE", true],
+    ["mcp", say("MCP", "MCP 工具"), "swarm mcp", true],
+    ["bot", say("Program Bots", "程序身份与脚本"), say("Scoped tokens, SDK", "独立令牌与 SDK"), false],
+  ];
+
+  // Layer 1 Gate strip stages (x=40..1160, y=160..194) — mathematically balanced spacing!
+  const gateY = 160, gateH = 34, gateMid = gateY + gateH / 2, gateTextY = gateY + 21.5;
+  const s1Title = say("Declaration Registry", "模块声明注册表");
+  const s1Sub = say("schema & routes", "路由与参数");
+  const s2Title = say("5-Level Rights (ACL)", "五级权限 (ACL)");
+  const s2Sub = "see / say / work / lead / admin";
+  const s3Title = say("Guard", "guard 防护");
+  const s3Sub = say("secrets & prompt defense", "密钥拦截与提示词防御");
+
+  // Stage 1 aligns its icon at x=52 and text at x=74 — exact same left rail as CLI & swarm above!
+  const s1IcoX = 52;
+  const s1W = 22 + wide14(s1Title, true) + 8 + wide14(s1Sub);
+  const s2W = 22 + wide14(s2Title, true) + 8 + wide(s2Sub, "code");
+  const s3W = 22 + wide14(s3Title, true) + 8 + wide14(s3Sub);
+  const gateSpan = 1148 - s1IcoX;
+  const stageGap = (gateSpan - (s1W + s2W + s3W)) / 2;
+  const chev1X = s1IcoX + s1W + stageGap / 2;
+  const s2IcoX = s1IcoX + s1W + stageGap;
+  const chev2X = s2IcoX + s2W + stageGap / 2;
+  const s3IcoX = s2IcoX + s2W + stageGap;
+
+  // Layer 2A: Three Unified Boards (x=52..1148, total 1096px -> 3 x 356 + 2 x 14)
+  const boardY = 294, boardH = 66, boardW = 356, boardGap = 14;
+  const boards = [
+    [
+      "messages",
+      say("Message Board", "消息看板"),
+      say("Threads, quorum votes & asks", "讨论串、表决与人工问答"),
+      say("Delivery & read receipts", "按成员记录投递与已读回执"),
+    ],
+    [
+      "tasks",
+      say("Task Board", "任务看板"),
+      say("Plan DAG, rounds & briefs", "任务依赖图、轮次与说明"),
+      say("2-family verify & Git landing", "双模型族验证与原子合入主线"),
+    ],
+    [
+      "library",
+      say("Artifact Library", "资料库与产物"),
+      say("Versioned docs, kits & skills", "版本化文档、资料包与技能"),
+      say("Auto-merge & FTS search", "版本自动合并与全站全文检索"),
+    ],
+  ];
+
+  // Layer 2B: 4 Orchestration & Control Plane cards (x=40..1160, total 1120px -> 4 x 271 + 3 x 12)
+  const ctrlY = 398, ctrlH = 66, ctrlW = 271, ctrlGap = 12;
+  const controls = [
+    [
+      "clock",
+      say("Dispatch & Budgets", "调度与额度"),
+      say("Model, account & host routing", "模型、账户与机器择优派发"),
+      say("Quotas, leases & spend caps", "配额管控、租约与消费上限"),
+    ],
+    [
+      "scope",
+      say("Zones & Isolation", "分区与隔离"),
+      say("Hierarchy, posts & handovers", "层级分区、职位与交接"),
+      say("ACL walls & hidden zones", "严格权限墙与隐藏分区"),
+    ],
+    [
+      "checks",
+      say("Checks & Repo", "检查与代码库"),
+      say("Verifiers, rubrics & flake gates", "验收条件、评分与稳态门禁"),
+      say("Worktrees & GitHub PR sync", "独立工作树与 GitHub 同步"),
+    ],
+    [
+      "operations",
+      say("Watch, Troubles & Telemetry", "守护、故障与遥测"),
+      say("Self-healing & backup drills", "故障自愈与定期备份演练"),
+      say("Event metrics & opt-out counts", "事件指标与可关闭匿名计数"),
+    ],
+  ];
+
+  // Layer 3: Durable Storage & Replication Foundation (5 cards across x=40..1160, total 1120px)
+  const storeY = 532, storeH = 54;
+  const storeCards = [
+    {
+      x: 40, w: 352, gold: true, ico: "db",
+      title: say("SQLite WAL Ledger", "SQLite WAL 账本"),
+      badge: "board.db",
+      sub: say("Single-writer atomic commits & events", "单写者原子提交、fullfsync 与事件流"),
+    },
+    {
+      x: 402, w: 182, ico: "blob",
+      title: say("Content Blobs", "内容寻址存储"),
+      sub: say("SHA-256 deduplicated", "SHA-256 去重对象"),
+    },
+    {
+      x: 594, w: 182, ico: "lock",
+      title: say("OS Keychain", "系统钥匙串"),
+      sub: say("Secrets stay off disk", "密钥不落明文与日志"),
+    },
+    {
+      x: 786, w: 182, ico: "backup",
+      title: say("Encrypted Backups", "加密备份"),
+      sub: say("AES-256-GCM, 7d+4w", "AES-256-GCM 7天+4周"),
+    },
+    {
+      x: 978, w: 182, ico: "keeper",
+      title: say("Keeper", "看守进程"),
+      sub: say("<1s auto-restart", "<1s 自动拉起与回滚"),
+    },
+  ];
+
+  // Verify ACP list matches harness/acp.json
+  const hasAllAcp = ["Antigravity", "OpenCode", "DeepSeek Harness", "goose", "Qwen Code", "Kimi", "GitHub Copilot CLI"]
+    .every((name) => acpNames.includes(name));
+  if (!hasAllAcp) throw Error("ACP harness list drifted from harness/acp.json: " + acpNames.join(", "));
+
+  const moduleCount = moduleNames.length;
+  const wallPrefix = say("OS Walls:", "系统隔离墙：");
+  const wallCodeX = 74 + wide14(wallPrefix, true) + 8;
 
   const body = [
-    line(at(0) - 32, 24, at(0) - 8, 24, "way thick blue"), text(at(0), 28.6, say("A write, from command to page", "一次写入：从命令到网页"), "small"),
-    line(at(2) - 8, 24, at(2) + 16, 24, "way thick gold"), text(at(2) + 24, 28.6, say("A request becomes merged code", "一份需求变成合入的代码"), "small"),
-    line(at(4) + 8, 24, at(4) + 32, 24, "way thick ink"), text(at(4) + 40, 28.6, say("The copy on a second computer", "第二台计算机上的副本"), "small"),
+    // Crisp outer hairline frame
+    box(0.5, 0.5, W - 1, H - 1, "outer", 14),
 
-    area(16, 44, 848, hub - 44), area(56, block, 768, floor - block, "deeper"),
-    path("M" + [left, doors].join(" ") + "V" + (core - 16) + "Q" + [left, core, left + 16, core].join(" ") + "H" + (right - 16) + "Q" + [right, core, right, core - 16].join(" ") + "V" + doors, "way thick blue"),
-    path("M" + [66, doors + 32.5].join(" ") + "H56Q" + [44, doors + 32.5, 44, doors + 44.5].join(" ") + "V" + (gold - 12) + "Q" + [44, gold, 56, gold].join(" ") + "H" + 806, "way thick gold"),
+    // Top Header Bar
+    text(28, 39, say("Orbit Swarm — Core Architecture", "Orbit Swarm 核心架构"), "arch-title"),
+    way([[leg1ArrowStart, 34], [leg1ArrowStart + 26, 34]], { look: "blue", from: 0, to: 0 }),
+    text(leg1TextX, 38.5, leg1Label, "body"),
+    way([[leg2ArrowStart, 34], [leg2ArrowStart + 26, 34]], { look: "gold", from: 0, to: 0 }),
+    text(leg2TextX, 38.5, leg2Label, "body"),
+    line(24, 54, W - 24, 54, "div"),
 
-    title(78, say("Entrances", "入口"), say("all call the same functions, with the same rights", "调用同一组函数，受同样的权限约束")),
-    stop(left, doors - 5, 1, "blue"), stop(right, doors - 5, 8, "blue"),
-    text(at(0), doors, say("Command line", "命令行"), "name"), text(at(0), doors + 19, "swarm send", "code blue"), text(at(0), doors + 37, "swarm order", "code gold"),
-    text(at(1), doors, "HTTP", "name"), text(at(1), doors + 19, "/do  /api", "code soft"), small(at(1), doors + 37, say("safe to repeat", "重试不会重复执行"), 116, 1),
-    text(at(2), doors, "MCP", "name"), text(at(2), doors + 19, "swarm mcp", "code soft"), small(at(2), doors + 37, say("tools for agents", "给 Agent 的工具"), 116, 1),
-    text(at(3), doors, say("Programs", "其他程序"), "name"), text(at(3), doors + 19, "program add", "code soft"), small(at(3), doors + 37, say("rights of its own", "单独命名和授权"), 116, 1),
-    text(at(4), doors, say("Phone", "手机"), "name"), text(at(4), doors + 19, ":4725", "code soft"), small(at(4), doors + 37, say("by invitation", "凭邀请进入"), 116, 1),
-    text(at(5), doors, say("Page", "网页"), "name"), text(at(5), doors + 19, "127.0.0.1:4724", "code soft"), small(at(5), doors + 37, say("follows the events", "随事件更新"), 116, 1),
+    // ─── LAYER 1: Unified Access & Security Gate (y=66..206) ───
+    box(24, 66, 1152, 140, "layer", 12),
+    text(40, 88, say("Layer 1 — Unified Access & Security Gate", "接入层 — 统一入口与安全门禁"), "sec-title"),
+    text(1160, 88, say("One authenticated dispatch path for every client", "全部入口经同一鉴权派发链路进入调度服务"), "body soft", "end"),
 
-    title(block + 30, say("Modules", "模块"), say(names.length + " modules, over " + tables + " tables and " + commands + " commands; they ask each other through functions", names.length + " 个模块，" + tables + " 多张数据表，" + commands + " 多个命令；彼此通过函数调用")),
-    text(at(0), block + 58, say("Tasks and plans", "任务与规划"), "name"), text(at(2), block + 58, say("Agents and dispatch", "Agent 与调度"), "name"), text(at(4), block + 58, say("Checks and landing", "检查与合入"), "name"),
-    sign(808, gold, "done", 22),
-    station(0, gold, 1, "gold", "human", say("requests and your answers", "需求、提问和你的答复"), true), station(1, gold, 2, "gold", "task", say("the plan, and what waits for what", "任务、条件和先后关系"), true),
-    station(2, gold, 3, "gold", "dispatch", say("chooses model, account, machine", "选定模型、账户和计算机"), true), station(3, gold, 4, "gold", "session", say("starts an agent, takes it up again", "启动 Agent，中断后接着做"), true),
-    station(4, gold, 5, "gold", "check", say("tests each condition", "逐条测试验收条件"), true), station(5, gold, 6, "gold", "repo", say("merges it, syncs GitHub", "合入主线，同步 GitHub"), true),
+    // 5 Entry Cards + short downward cobalt funnel arrows
+    entries.map(([ico, name, sub, isCode], i) => {
+      const x = 40 + i * (entryW + entryGap);
+      const cx = x + entryW / 2;
+      return [
+        box(x, entryY, entryW, entryH, "card", 8),
+        icon(ico, x + 12, entryY + 8, "blue", 16),
+        text(x + 34, entryY + 21, name, "card-title"),
+        text(x + 34, entryY + 39, sub, isCode ? "code soft" : "body soft"),
+        way([[cx, entryY + entryH], [cx, gateY]], { look: "blue", from: 0, to: 1 }),
+      ];
+    }),
 
-    group(0, 1, say("Messages", "消息")), list(0, 2, [["message", say("what is said, and receipts", "消息、提问与回执")], ["guard", say("keys and smuggled orders", "拦下密钥和夹带指令")], ["translate", say("texts in your language", "把内容译成你的语言")]]),
-    group(0, 6, say("Zones and people", "分区与成员")), list(0, 7, [["zone", say("parts of the project", "项目的各个部分")], ["member", say("people, devices, rights", "成员、设备与授权")], ["post", say("roles and handovers", "职位与交接")]]),
-    group(0, 11, say("Troubles and watch", "故障与守护")), list(0, 12, [["trouble", say("faults, until solved", "故障，直到解决")], ["watch", say("backups, moves, drills", "备份、搬迁与演练")], ["log", say("what happened, in words", "用文字写下发生的事")]]),
-    list(1, 0, [["resource", say("what is free, and leases", "余量与租约")], ["allowance", say("limits of each account", "各账户的额度")], ["share", say("what you lend to others", "借给别人用的部分")], ["learn", say("what earlier tasks teach", "从做过的任务里学")]]),
-    group(1, 6, say("Context and library", "上下文与资料库")), list(1, 7, [["context", say("files, versions, skills", "文件、版本与技能")], ["search", say("one index over everything", "全文索引")]]),
-    group(1, 10, say("Machines", "计算机")), list(1, 11, [["machine", say("load, memory, disk", "负载、内存与磁盘")], ["node", say("computers of members", "成员的计算机")], ["peer", say("your other computers", "你的其他计算机")], ["lead", say("vote of the majority", "按多数选出主机")]]),
-    list(2, 0, [["run", say("test runs and their output", "测试的运行与输出")], ["env", say("walls, caches, services", "隔离、缓存与服务")]]),
-    group(2, 3, say("Figures", "统计")), list(2, 4, [["stats", say("counted from the events", "由事件累计")], ["usage", say("tokens of every task", "每个任务的 token")], ["price", say("prices of the models", "各模型的价格")], ["board", say("what the page shows", "网页显示的内容")], ["alert", say("a figure over its limit", "数值越界时提醒")], ["telemetry", say("anonymous daily counts", "每天的匿名计数")]]),
-    group(2, 11, say("Extensions", "扩展")), list(2, 12, [["type", say("your own types and rules", "自定义类型与规则")], ["extension", say("programs of your own", "自己写的程序")], ["surface", say("commands, page, settings", "命令、网页与设置")]]),
+    // Unified horizontal Security Gate Strip
+    box(40, gateY, 1120, gateH, "gate-strip", 8),
+    icon("registry", s1IcoX, gateMid - 8, "blue", 16),
+    text(s1IcoX + 22, gateTextY, [[s1Title, "body strong blue"], [s1Sub, "body soft", 8]]),
+    chevron(chev1X, gateMid, "blue"),
+    icon("lock", s2IcoX, gateMid - 8, "blue", 16),
+    text(s2IcoX + 22, gateTextY, [[s2Title, "body strong blue"], [s2Sub, "code soft", 8]]),
+    chevron(chev2X, gateMid, "blue"),
+    icon("shield", s3IcoX, gateMid - 8, "blue", 16),
+    text(s3IcoX + 22, gateTextY, [[s3Title, "body strong blue"], [s3Sub, "body soft", 8]]),
 
-    title(core - 24, say("Core", "公共机制"), say("a write is saved whole before anybody hears of it", "一次写入先完整保存，再通知别人")),
-    [[say("Declaration", "模块声明"), say("gives help, HTTP, MCP and rights", "生成帮助、HTTP、MCP 和权限")], [say("Rights", "权限"), say("five levels, from see to admin", "see 到 admin 五级，按分区授予")], ["Guard", say("looks for keys and false orders", "检查密钥和夹带的指令")], [say("Transaction", "事务"), say("one writer, all or nothing", "单一写入者，全部成功或全部撤回")], [say("Ledger", "账本"), say("a line names the sum of the last", "每行带有上一行的摘要")], [say("Events", "事件"), say("kept first, then told to all", "先保存，再发出")]].map(([name, remark], i) => station(i, core, i + 2, "blue", name, remark)),
-    [[say("Clock", "时钟"), say("one deadline each, no polling", "到点执行，不轮询")], [say("Types", "类型"), say("fields of tasks and messages", "任务和消息的字段")], [say("Rule language", "规则语言"), say("true, false or not yet known", "真、假或尚未可知")], [say("Leases", "租约"), say("a place, lent for a time", "名额借出有期限")], [say("Objects", "文件内容"), say("each once, by its SHA-256", "相同内容只存一份")], [say("Jobs", "后台作业"), say("work that outlives a restart", "重启后仍能继续")]].map(([name, remark], i) => cell(at(i), second, name, remark, { most: 2 })),
+    // ─── Bridge 1 -> 2 (y=206..232) ───
+    way([[568, 206], [568, 232]], { look: "blue", from: 0, to: 1 }),
+    text(556, 223.5, say("Authorized commands & writes", "鉴权命令与写操作"), "body blue", "end"),
+    way([[632, 232], [632, 206]], { look: "blue", from: 0, to: 1 }),
+    text(644, 223.5, say("Live SSE event deltas", "SSE 实时增量事件"), "body blue"),
 
-    area(16, here, 528, end - here),
-    title(here + 30, say("This computer", "这台计算机"), say("who starts whom, and what lies on disk", "谁启动谁，磁盘上有什么")),
-    text(at(0), chain, say("Processes", "进程"), "name"),
-    [[say("Keeper", "守护进程"), say("started by launchd or systemd", "由 launchd 或 systemd 启动")], [say("Hub", "调度服务"), say("all of the above in one process", "即上面的全部")], [say("Helpers", "辅助进程"), say("copies, tests, terminal", "备份、测试、终端")]].map(([name, remark], i, all) => [cell(at(i + 1), chain, name, remark, { width: i === 2 ? 88 : 116, most: 2 }), i < 2 ? way([[at(i + 1) + wide(name, "name") + 4, chain - 5], [at(i + 2) - 4, chain - 5]], { look: "soft" }) : ""]), way([[at(2) + 8, chain + 42], [at(2) + 8, crew]], { look: "soft", from: 0 }),
-    agent(at(0) + 78, crew + 17, "blue"), text(at(0), crew + 22, "Agents", "name"), small(at(0), crew + 42, say("a process group each, behind Seatbelt or bubblewrap", "各有进程组，由 Seatbelt 或 bubblewrap 隔离"), 106, 4),
-    box(at(1) - 14, crew, 352, 136, "sheet", 10), box(at(1) - 14, crew, 352, 136, "way soft", 10),
-    speaks.map(([name, how], i) => text(at(1), crew + 24 + i * step, name, "small strong") + text(at(1) + 92, crew + 24 + i * step, how, "small soft")),
-    text(at(1), crew + 24 + 3 * step, "ACP", "small strong"), small(at(1) + 92, crew + 24 + 3 * step, programs.join(", "), 236, 3),
-    text(at(0), disk, say("Disk", "磁盘"), "name"), text(at(0), disk + 19, "~/.orbit-swarm", "code soft"), small(at(0), disk + 37, say("or SWARM_ROOT", "或 SWARM_ROOT"), 116, 1),
-    [["wt", say("a checkout for each task", "每个任务一份检出")], ["objects", say("contents of files", "文件内容")], [say("Keychain", "钥匙串"), say("your keys", "密钥只在这里")]].map(([name, remark], i) => cell(at(i + 1), disk, name, remark, { code: i < 2, width: i === 2 ? 88 : 112, most: 2 })),
-    [["live", say("each step as a line", "每一步一行记录")], ["backups", say("7 days, 4 weeks", "保留 7 天和 4 周")], ["board.db", say("tables, ledger", "数据表、账本")]].map(([name, remark], i) => cell(at(i + 1), disk + 68, name, remark, { code: true, width: i === 2 ? 88 : 112, most: 1 })),
+    // ─── LAYER 2: Durable Hub Core (y=232..476) ───
+    box(24, 232, 1152, 244, "layer", 12),
+    text(40, 254, [
+      [say("Layer 2 — Durable Hub Core", "核心层 — 持久化调度服务内核"), "sec-title"],
+      [say(`Single Hub Process (${moduleCount} Modules, Zero-Polling Event Bus)`, `单一调度进程（${moduleCount} 个模块，事件驱动零轮询）`), "body soft", 12],
+    ]),
+    text(1160, 254, "Node 26, hub.sock", "code soft", "end"),
 
-    text(at(4), here + 30, say("Outside", "外部"), "large"),
-    outside.map(([name, what], i) => [text(at(4), here + 62 + i * 42, name, "name"), text(at(4), here + 81 + i * 42, what, "small soft")]),
-    way([[at(1) + 338, here + 62 + 4 * 42 - 5], [at(4) - 2, here + 62 + 4 * 42 - 5]], { look: "soft" }),
-    text(at(0), disk + 136, say("Sockets", "端口"), "name"),
-    [["hub.sock", say("for commands", "命令行")], [":4724 :4725", say("page, devices", "网页，外部设备")], [":4545", say("computers", "其他计算机")]].map(([name, remark], i) => cell(at(i + 1), disk + 136, name, remark, { code: true, width: i === 2 ? 88 : 112, most: 1 })),
-    area(560, disk - 36, 304, end - disk + 36), text(at(4), disk - 6, say("Your other computers", "你的其他计算机"), "large"), text(at(4), disk + 16, say("each zone is written by one of them", "每个分区只由其中一台写入"), "small soft"),
-    dot(copy, disk + 63, 5), way([[copy, disk + 63], [at(4) + 4, disk + 63]], { from: 5, to: 0 }),
-    box(at(4) + 18, disk + 46, 40, 27, "sheet", 4), line(at(4) + 12, disk + 78, at(4) + 64, disk + 78, "way soft"),
-    box(at(4) + 24, disk + 114, 28, 28, "sheet", 6), dot(at(4) + 38, disk + 128, 4, "ink"),
-    [[say("The second", "第二台"), say("the whole record, over TLS 1.3", "全部记录，经 TLS 1.3 传输")], [say("The third", "第三台"), say("a vote: two of three decide", "只投票：三票中两票决定")]].map(([name, what], i) => [text(at(4) + 82, disk + 60 + i * 64, name, "name"), text(at(4) + 82, disk + 79 + i * 64, what, "small soft")])
+    // Sub-band 2A: Unified Three-Board Abstraction
+    box(40, 266, 1120, 104, "sub-band", 10),
+    text(54, 285, [
+      [say("Unified Three-Board Abstraction", "统一三看板抽象"), "body strong blue"],
+      [say("Shared type & rule engine", "共享类型系统与规则引擎"), "body soft", 10],
+    ]),
+    boards.map(([ico, name, l1, l2], i) => {
+      const x = 52 + i * (boardW + boardGap);
+      return [
+        box(x, boardY, boardW, boardH, "card-blue", 8),
+        icon(ico, x + 13, boardY + 10, "blue", 16),
+        text(x + 35, boardY + 23, name, "card-title"),
+        text(x + 14, boardY + 42, l1, "body soft"),
+        text(x + 14, boardY + 59, l2, "body soft"),
+      ];
+    }),
+
+    // Sub-band 2B: Orchestration & Control Plane
+    text(40, 390, [
+      [say("Orchestration & Control Plane", "编排与控制平面"), "body strong"],
+      [say("Deterministic rules in hub; judgement stays with agents & humans", "确定性规则留在服务端，判断交给 Agent 与人"), "body soft", 10],
+    ]),
+    controls.map(([ico, name, l1, l2], i) => {
+      const x = 40 + i * (ctrlW + ctrlGap);
+      return [
+        box(x, ctrlY, ctrlW, ctrlH, "card", 8),
+        icon(ico, x + 12, ctrlY + 9, "soft", 16),
+        text(x + 33, ctrlY + 22, name, "card-title"),
+        text(x + 12, ctrlY + 42, l1, "body soft"),
+        text(x + 12, ctrlY + 59, l2, "body soft"),
+      ];
+    }),
+
+    // ─── Bridge 2 -> 3 (y=476..502) ───
+    way([[568, 476], [568, 502]], { look: "gold", from: 0, to: 1 }),
+    text(556, 493.5, say("Atomic commit before broadcast", "先原子落盘提交，再广播事件"), "body gold", "end"),
+    way([[632, 502], [632, 476]], { look: "blue", from: 0, to: 1 }),
+    text(644, 493.5, say("Durable cursors & event replay", "持久化游标与断点事件重放"), "body blue"),
+
+    // ─── LAYER 3: Durable Storage & Replication Foundation (y=502..598) ───
+    box(24, 502, 1152, 96, "layer-gold", 12),
+    text(40, 523, say("Layer 3 — Durable Storage & Replication Foundation", "存储层 — 持久化存储与高可用底座"), "sec-title gold"),
+    text(1160, 523, "~/.orbit-swarm/data", "code soft", "end"),
+
+    storeCards.map(({ x, w, gold, ico, title, badge, sub }) => [
+      box(x, storeY, w, storeH, gold ? "card-gold" : "card", 8),
+      icon(ico, x + 12, storeY + 9, "gold", 16),
+      badge
+        ? text(x + 34, storeY + 22, [[title, "card-title"], [badge, "code gold", 8]])
+        : text(x + 34, storeY + 22, title, "card-title"),
+      text(x + 12, storeY + 44, sub, "body soft"),
+    ]),
+
+    // ─── Bridge 3 -> 4 (y=598..626) ───
+    way([[286, 598], [286, 626]], { look: "gold", from: 0, to: 1 }),
+    text(274, 616.5, say("Sandboxed spawn & wt/", "沙箱启动与独立工作树"), "body gold", "end"),
+    way([[330, 626], [330, 598]], { look: "blue", from: 0, to: 1 }),
+    text(342, 616.5, say("Transcript & .door/socket", "轨迹日志与 .door/socket"), "body blue"),
+
+    biWay(870, 598, 626, "gold"),
+    text(858, 616.5, say("PQ-TLS 1.3 (:4545) ledger sync", "PQ-TLS 1.3 (:4545) 账本复制"), "body gold", "end"),
+    biWay(914, 598, 626, "blue"),
+    text(926, 616.5, say("Scoped API & HTTPS (:4725)", "受限视图与 HTTPS (:4725)"), "body blue"),
+
+    // ─── LAYER 4 LEFT: Sandboxed Agent Runtime (y=626..788) ───
+    box(24, 626, 568, 162, "layer", 12),
+    text(40, 648, say("Sandboxed Agent Runtime", "沙箱化 Agent 运行时"), "sec-title"),
+    text(576, 648, say("Isolated Git worktrees (wt/)", "任务级独立 Git 工作树 (wt/)"), "body soft", "end"),
+
+    // OS Sandbox Wall Strip (icon at x=52, text at x=74 — aligned with Layer 1 rail!)
+    box(40, 658, 536, 30, "wall-strip", 8),
+    icon("lock", 52, 665, "gold", 16),
+    text(74, 677.5, wallPrefix, "body strong gold"),
+    text(wallCodeX, 677.5, "macOS Seatbelt  /  Linux bubblewrap + cgroups", "code"),
+
+    // Dedicated Adapters card
+    box(40, 696, 224, 80, "card-blue", 8),
+    text(54, 716, say("Dedicated Adapters", "专用适配器"), "body strong blue"),
+    text(54, 738, "Claude Code, Codex, Pi", "card-title"),
+    text(54, 759, say("JSON-RPC & stream-json", "JSON-RPC 与流式通信"), "body soft"),
+
+    // ACP Harnesses card
+    box(276, 696, 300, 80, "card", 8),
+    text(290, 716, [
+      [say("ACP Harnesses", "ACP 协议接入"), "body strong"],
+      [say("JSON config", "JSON 声明配置"), "body soft", 8],
+    ]),
+    text(290, 738, "Antigravity, Copilot, OpenCode", "card-title"),
+    text(290, 759, "DSH, Qwen Code, Kimi, goose", "body soft"),
+
+    // ─── LAYER 4 RIGHT: Distributed Peers & Remote Members (y=626..788) ───
+    box(608, 626, 568, 162, "layer", 12),
+    text(624, 648, say("Distributed Peers & Remote Members", "分布式对等集群与远程成员"), "sec-title"),
+    text(1160, 648, say("Zero-trust links", "零信任互联"), "body soft", "end"),
+
+    // Peer Hubs card (x=624, w=172)
+    box(624, 658, 172, 118, "card-gold", 8),
+    icon("cluster", 636, 668, "gold", 16),
+    text(657, 681, say("Peer Hubs", "对等调度节点"), "card-title"),
+    text(636, 706, say("PQ-TLS 1.3 (h2)", "PQ-TLS 1.3 全双工"), "body strong gold"),
+    text(636, 728, say("Majority failover", "多数派见证切换"), "body soft"),
+    text(636, 750, say("1 writer per zone", "按分区单写者"), "body soft"),
+
+    // Member Devices card (x=808, w=178)
+    box(808, 658, 178, 118, "card-blue", 8),
+    icon("people", 820, 668, "blue", 16),
+    text(841, 681, say("Member Devices", "成员机器与手机"), "card-title"),
+    text(820, 706, say("Scoped zone views", "按分区裁剪视图"), "body strong blue"),
+    text(820, 728, say("Offline --once queue", "离线 --once 队列"), "body soft"),
+    text(820, 750, say("Local keys & PWA", "本地密钥与手机端"), "body soft"),
+
+    // GitHub & Models card (x=998, w=162)
+    box(998, 658, 162, 118, "card", 8),
+    icon("cloud", 1010, 668, "soft", 16),
+    text(1031, 681, say("GitHub & Models", "GitHub 与模型"), "card-title"),
+    text(1010, 706, say("PRs & issues sync", "分支、PR 与议题"), "body soft"),
+    text(1010, 728, say("Model APIs", "模型 API 服务商"), "body soft"),
+    text(1010, 750, say("Web Push notices", "Web Push 通知"), "body soft"),
   ];
-  if (missing.size) throw Error("The architecture doesn't show the modules " + [...missing].join(", "));
+
   return {
-    height: end + 16,
-    title: say("All of Orbit Swarm: every module in one process, the core that they share, and the computers it runs on", "Orbit Swarm 全貌：所有模块在一个进程里，共用一套机制，下面是它运行的计算机"),
-    about: say("Three parts of one process lie below each other. Entrances: command line, HTTP, MCP, programs, phone and page. Modules, by name: tasks and plans, agents and dispatch, checks and landing, messages, zones and people, troubles and watch, context and library, machines, figures, extensions. Core: declaration, rights, guard, transaction, ledger, events, clock, types, rule language, leases, objects, jobs. Blue: a write runs from the command swarm send through rights, guard, transaction, ledger and events to the page. Gold: swarm order runs through human, task, dispatch, session, check and repo to merged code. Below: the keeper starts the hub, the hub starts helpers and agents, which run behind the wall of the system; checkouts, contents, backups and board.db lie on the disk. Outside: members' computers, GitHub, notices, telemetry and models. Black: a second computer of your own keeps the whole record, a third one votes.", "同一个进程由上到下分三部分。入口：命令行、HTTP、MCP、其他程序、手机和网页。模块逐个列出名称：任务与规划、Agent 与调度、检查与合入、消息、分区与成员、故障与守护、上下文与资料库、计算机、统计、扩展。公共机制：模块声明、权限、guard、事务、账本、事件、时钟、类型、规则语言、租约、文件内容、后台作业。蓝线：一次写入从命令 swarm send 经过权限、guard、事务、账本和事件到达网页。金线：swarm order 经过 human、task、dispatch、session、check 和 repo 变成合入的代码。下方：守护进程启动调度服务，调度服务启动辅助进程和 Agent，Agent 在系统的隔离中运行；检出、文件内容、备份和 board.db 在磁盘上。外部：成员的计算机、GitHub、通知、遥测和模型服务商。黑线：你的第二台计算机保存全部记录，第三台参与投票。"),
-    body
+    width: W,
+    height: H,
+    style,
+    title: say(
+      "Orbit Swarm core architecture: unified access and security gate, single hub with three boards and control plane, SQLite WAL ledger, and sandboxed agents with distributed peers",
+      "Orbit Swarm 核心架构：统一入口与安全门禁、含三看板与控制平面的单一调度进程、SQLite WAL 账本，以及沙箱 Agent 运行时与分布式对等集群"
+    ),
+    about: say(
+      `Four horizontal layers in a wide layout. Layer 1, Unified Access and Security Gate: CLI (swarm), Web and Mobile PWA (:4724 and :4725 SSE), HTTP API, MCP, and Program Bots funnel through one horizontal gate strip of Declaration Registry, 5-Level Rights (ACL), and Guard (secrets and prompt defense). Layer 2, Durable Hub Core: one Node 26 process housing all ${moduleCount} modules on a zero-polling event bus, organized into the Unified Three-Board Abstraction (Message Board, Task Board, Artifact Library sharing a type and rule engine) and four Orchestration and Control Plane pillars (Dispatch and Budgets, Zones and Isolation, Checks and Repo, Watch, Troubles and Telemetry). Layer 3, Durable Storage and Replication Foundation: SQLite WAL Ledger (board.db) with atomic single-writer commits, Content-Addressed Blobs (SHA-256), OS Keychain, AES-256-GCM Encrypted Backups, and Keeper with sub-second auto-restart. Layer 4 splits into Sandboxed Agent Runtime on the left (macOS Seatbelt and Linux bubblewrap plus cgroups walls isolating Git worktrees for Claude Code, Codex, Pi, Antigravity, Copilot, OpenCode, DSH, Qwen Code, Kimi, and goose) and Distributed Peers and Remote Members on the right (Peer Hubs over full-duplex PQ-TLS 1.3 with majority voter failover, Member Devices with scoped views and offline --once queues, plus GitHub and Model APIs). Cobalt paths trace commands, writes, and live SSE events; gold paths trace atomic storage, ledger replication, and sandboxed execution.`,
+      `自上而下分为四层的宽幅核心架构图。第一层统一入口与安全门禁：命令行 swarm、网页与移动端 PWA（:4724 与 :4725 SSE）、HTTP API、MCP 工具和程序身份统一汇入横向门禁条，依次通过模块声明注册表、五级分区权限（ACL）与 guard 防护（密钥拦截与提示词防御）。第二层持久化调度服务内核：单一 Node 26 进程承载全部 ${moduleCount} 个模块与零轮询事件总线，上方为共享类型系统与规则引擎的统一三看板抽象（消息看板、任务看板、资料库与产物），下方为编排与控制平面四支柱（调度与额度、分区与隔离、检查与代码库、守护、故障与遥测）。第三层持久化存储与高可用底座：SQLite WAL 账本（board.db 单写者原子提交与事件流）、SHA-256 内容寻址存储、系统钥匙串、AES-256-GCM 加密备份与小于 1 秒自动拉起的看守进程。第四层左右分栏：左侧为沙箱化 Agent 运行时，通过 macOS Seatbelt 与 Linux bubblewrap 加 cgroups 隔离独立 Git 工作树，运行 Claude Code、Codex、Pi 专用适配器以及 Antigravity、Copilot、OpenCode、DSH、Qwen Code、Kimi、goose 等 ACP 协议 Agent；右侧为分布式对等集群与远程成员，涵盖 PQ-TLS 1.3 全双工与多数派见证故障切换的对等调度节点、带分区裁剪视图与离线 --once 队列的成员设备，以及 GitHub 与模型服务商。蓝色连线表示命令写入与 SSE 实时事件流，金色连线表示持久化账本复制与沙箱执行流。`
+    ),
+    body,
   };
 };

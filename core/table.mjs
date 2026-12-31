@@ -102,6 +102,11 @@ export const canPreview = fn => fn.kind === "verb" && !fn.secret && !fn.issues &
 export function table(hub, { visible, window, schema = false, version = pkg.version, protocol = PROTOCOL } = {}) {
   if (typeof visible !== "function") throw Error("table requires a visible function for this caller");
   const items = functions(hub).filter(fn => visible(fn) === true).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+  const cache = !schema && hub.live ? (hub.live.tableCache ??= new Map()) : null;
+  const cacheKey = cache
+    ? `${hub.verbs.size}:${hub.reads.size}:${hub.handles.size}|${version}|${protocol.min}:${protocol.max}|${items.map(f => f.name).join(",")}`
+    : null;
+  if (cacheKey && cache.has(cacheKey)) return cache.get(cacheKey);
   const names = new Map(items.map(fn => [fn.name, []]));
   for (const [alias, target] of aliases(items)) names.get(target).push(alias);
   const used = new Set(commonNames);
@@ -135,5 +140,10 @@ export function table(hub, { visible, window, schema = false, version = pkg.vers
     shows.push({ kind, form: form.source, show });
   const view = { version, protocol, functions: projected, words: Object.fromEntries([...used].sort().map(k => [k, words[k]])),
     errors, shows: shows.sort((a, b) => a.kind.localeCompare(b.kind)) };
-  return { ...view, digest: sha256(JSON.stringify({ ...view, schema }, stable)) };
+  const result = { ...view, digest: sha256(JSON.stringify({ ...view, schema }, stable)) };
+  if (cacheKey) {
+    if (cache.size >= 32) cache.delete(cache.keys().next().value);
+    cache.set(cacheKey, result);
+  }
+  return result;
 }

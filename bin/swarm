@@ -1,14 +1,7 @@
 #!/usr/bin/env -S node --disable-warning=ExperimentalWarning
 import fs from "node:fs";
 import path from "node:path";
-import { errorBody, fail, exitCode, isDiskFull } from "../core/answer.mjs";
 import { languageOf } from "../core/words.mjs";
-import { checkStop, CODE, DB, PORT, SOCKET, STATE } from "../core/paths.mjs";
-import { some, span, split } from "../core/text.mjs";
-import { attach, watch, native, nativeHelp, detectConversation, startVisit } from "../surface/attach.mjs";
-import { complete, completion, help as renderHelp, overview } from "../surface/help.mjs";
-import { guide } from "../surface/guides.mjs";
-import { zhError } from "../surface/zh.mjs";
 
 const { env } = process;
 const lang = languageOf(env), zh = lang === "zh";
@@ -16,6 +9,34 @@ const input = process.argv.slice(2);
 const end = input.includes("--") ? input.indexOf("--") : input.length;
 const json = input.slice(0, end).includes("--json");
 const argv = input.filter((word, i) => i >= end || word !== "--json");
+
+// Fast path for offline `swarm version` so startup stays well below 80 ms without loading CLI/attach/help graphs.
+if (argv.length === 1 && argv[0] === "version") {
+  const [{ CODE, SWARM_HOME }, { PROTOCOL }] = await Promise.all([import("../core/paths.mjs"), import("../core/release.mjs")]);
+  const readJson = file => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return null; } };
+  const pkg = readJson(path.join(CODE, "package.json")) ?? {};
+  let current = null;
+  try { current = path.basename(path.resolve(SWARM_HOME, fs.readlinkSync(path.join(SWARM_HOME, "current")))); } catch {}
+  const data = {
+    version: current ?? pkg.version, package: pkg.version,
+    protocol: [PROTOCOL.major, PROTOCOL.min, PROTOCOL.max], node: process.version,
+    channel: readJson(path.join(SWARM_HOME, "install.json"))?.channel ?? "stable"
+  };
+  const [major, min, max] = data.protocol;
+  console.log(json ? JSON.stringify(data) : (zh
+    ? `orbit-swarm ${data.version}（Node ${data.node}，协议 ${major}/${min}-${max}，通道 ${data.channel}）`
+    : `orbit-swarm ${data.version} (node ${data.node}, protocol ${major}/${min}-${max}, channel ${data.channel})`));
+  process.exit(0);
+}
+
+const [{ errorBody, fail, exitCode, isDiskFull }, { checkStop, CODE, DB, PORT, SOCKET, STATE }, { some, span, split }] = await Promise.all([
+  import("../core/answer.mjs"), import("../core/paths.mjs"), import("../core/text.mjs")
+]);
+const acpScreens = (() => {
+  try { return JSON.parse(fs.readFileSync(path.join(CODE, "harness/acp.json"), "utf8")).filter(h => h.screen).map(h => h.id); }
+  catch { return []; }
+})();
+const NATIVE_CLI = new Set(["claude", "codex", "pi", "play", ...acpScreens]);
 const assigned = "SWARM_DOOR" in env;
 const entering = argv[0] === "enter" && !assigned && !env.SWARM_SESSION && !env.ORBIT_SESSION && !env.SWARM_SHIFT &&
   !env.SWARM_ZONE && !env.ORBIT_ZONE && !(Number(env.REX_AGENT_DEPTH) > 0);
@@ -223,6 +244,7 @@ async function client(options) {
 
 async function suggestions(words) {
   const signal = AbortSignal.timeout(280);
+  const { complete } = await import("../surface/help.mjs");
   try {
     using active = await client({ signal, timeout: 250, completing: true });
     return complete(active.table, words).join("\n");
@@ -237,8 +259,8 @@ async function suggestions(words) {
 
 async function main([first, ...rest], { signal = abort.signal, key } = {}) {
   if (first === "--complete") return suggestions(input.slice(1));
-  if (first === "guide" && !assigned) return guide(rest[0]);
-  if (first === "completion") return completion(rest[0]);
+  if (first === "guide" && !assigned) return (await import("../surface/guides.mjs")).guide(rest[0]);
+  if (first === "completion") return (await import("../surface/help.mjs")).completion(rest[0]);
   const help = ["help", "--help", "-h"].includes(first) || input.slice(0, end).some(v => v === "--help" || v === "-h");
   if (session && (["keep", "up", "down", "restart", "server", "service", "uninstall", "update"].includes(first) ||
       first === "link" && rest[0] === "serve") && !help) fail("auth", "only the local owner controls this installation");
@@ -309,13 +331,16 @@ async function main([first, ...rest], { signal = abort.signal, key } = {}) {
       await (await import("../core/link.mjs")).serve();
       return;
     }
-    if (native.has(first) && (first !== "pi" || !rest.length || rest[0].startsWith("--"))) {
-      if (session) fail("person", "start the conversation from the local terminal");
-      if (json) fail("usage", "the native interface needs an interactive terminal");
-      using active = await client({});
-      const code = await startVisit(active, first, rest, signal);
-      process.exitCode ??= code;
-      return;
+    if (NATIVE_CLI.has(first) && (first !== "pi" || !rest.length || rest[0].startsWith("--"))) {
+      const { native, startVisit } = await import("../surface/attach.mjs");
+      if (native.has(first)) {
+        if (session) fail("person", "start the conversation from the local terminal");
+        if (json) fail("usage", "the native interface needs an interactive terminal");
+        using active = await client({});
+        const code = await startVisit(active, first, rest, signal);
+        process.exitCode ??= code;
+        return;
+      }
     }
     const { OFFLINE_COMMANDS, dispatchProgram } = await import("../surface/program.mjs");
     if (Object.hasOwn(OFFLINE_COMMANDS, first) && !(first === "demo" && rest[0] === "clock")) {
@@ -328,17 +353,23 @@ async function main([first, ...rest], { signal = abort.signal, key } = {}) {
     }
   }
   if (first === "settle" && !help && !process.stdin.isTTY && !session) fail("person", "answer at the local terminal or on the board");
-  if (help && input.length === 1 && !assigned && (session || !fs.existsSync(SOCKET)))
+  if (help && input.length === 1 && !assigned && (session || !fs.existsSync(SOCKET))) {
+    const { help: renderHelp, overview } = await import("../surface/help.mjs");
     return zh ? renderHelp(await installed(), [], { lang }) : overview(fs.readFileSync(path.join(CODE, "docs/commands.md"), "utf8"));
+  }
   const { command, mcpClient } = await import("../surface/command.mjs");
   const words = argv.length ? [...input] : ["state", ...input];
   if (help) {
     const i = first === "help" ? 1 : 0;
-    if (native.has(argv[i]) && argv[i] !== "pi") return nativeHelp(argv[i], lang);
+    if (NATIVE_CLI.has(argv[i]) && argv[i] !== "pi") {
+      const { native, nativeHelp } = await import("../surface/attach.mjs");
+      if (native.has(argv[i])) return nativeHelp(argv[i], lang);
+    }
   }
   if (first === "enter" && !help && !assigned) {
     const hasOpt = name => words.some(w => w === name || w.startsWith(name + "="));
     if (!hasOpt("--harness") && !hasOpt("--talk") && !hasOpt("--pid")) {
+      const { detectConversation } = await import("../surface/attach.mjs");
       const detected = detectConversation(env, process.ppid);
       if (detected) {
         words.push("--harness", detected.harness);
@@ -374,7 +405,7 @@ async function main([first, ...rest], { signal = abort.signal, key } = {}) {
   }
   if ((first === "attach" || first === "watch") && !help) {
     if (session && first === "attach") fail("person", "only the local owner can take over an agent");
-    const { parse } = await import("../surface/line.mjs");
+    const [{ parse }, { attach, watch }] = await Promise.all([import("../surface/line.mjs"), import("../surface/attach.mjs")]);
     const { args } = parse(active.table, words);
     if (first === "watch") return await watch(active, args.name, { signal: abort.signal, json, write: console.log });
     const code = await attach(active, args, signal);
@@ -419,7 +450,7 @@ try {
   if (!abort.signal.aborted) {
     const details = isDiskFull(error) ? errorBody(error, lang) : typeof error?.toJSON === "function" ? error.toJSON()
       : error?.error ? { ...error, say: error.say ?? error.message } : { error: "broken", status: 500, say: error.message };
-    console.error(json ? JSON.stringify(details) : (zh ? zhError(details) : details.say));
+    console.error(json ? JSON.stringify(details) : (zh ? (await import("../surface/zh.mjs")).zhError(details) : details.say));
     process.exitCode = error.exitCode ?? exitCode(details);
   }
 }

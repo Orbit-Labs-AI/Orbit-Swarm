@@ -68,26 +68,36 @@ function open(hub, reach) {
     using insert = db.prepare("INSERT INTO reach VALUES(?,?)");
     for (const [zone, level] of reach) insert.run(zone, level);
     const auth = views(hub, db), cache = new Map();
-    let last;
+    const delMe = db.prepare("DELETE FROM me");
+    const delMeta = db.prepare("DELETE FROM meta");
+    const delCommon = db.prepare("DELETE FROM common_people");
+    const addMe = db.prepare("INSERT INTO me VALUES(?)");
+    const setMeta = db.prepare("INSERT INTO meta VALUES(?,?,?,?,?,?,?,?,?)");
+    const fillCommon = hub.tables.granted ? db.prepare(`INSERT INTO common_people
+      WITH RECURSIVE above(id) AS (
+        SELECT zone FROM reach UNION SELECT coalesce(z.parent,'*') FROM main.zone z JOIN above a ON z.id=a.id WHERE NOT z.isolated
+      ) SELECT DISTINCT g.person FROM main.granted g JOIN above a ON a.id=g.zone
+        WHERE g.until IS NULL OR g.until>?`) : null;
+    const fixed = [delMe, delMeta, delCommon, addMe, setMeta, ...(fillCommon ? [fillCommon] : [])];
+    let last, commonRev = -1, commonExpires = 0;
     return {
       identify(a) {
-        if (last === a) return;
+        const rev = revision(hub), now = hub.now();
+        const needCommon = fillCommon && (commonRev !== rev.n || now >= commonExpires);
+        if (last === a && !needCommon) return;
         last = null;
-        db.exec("DELETE FROM me; DELETE FROM meta; DELETE FROM common_people");
-        if (hub.tables.granted) {
-          using common = db.prepare(`INSERT INTO common_people
-            WITH RECURSIVE above(id) AS (
-              SELECT zone FROM reach UNION SELECT coalesce(z.parent,'*') FROM main.zone z JOIN above a ON z.id=a.id WHERE NOT z.isolated
-            ) SELECT DISTINCT g.person FROM main.granted g JOIN above a ON a.id=g.zone
-              WHERE g.until IS NULL OR g.until>?`);
-          common.run(hub.now());
+        if (needCommon) {
+          delCommon.run();
+          fillCommon.run(now);
+          commonRev = rev.n;
+          commonExpires = rev.expires;
         }
-        using add = db.prepare("INSERT INTO me VALUES(?)");
-        for (const name of a.names) add.run(name);
+        delMe.run();
+        delMeta.run();
+        for (const name of a.names) addMe.run(name);
         const isProgram = a.caller.role === "program" || Boolean(a.caller.name && a.caller.name !== a.caller.person && hub.tables.session?.get(a.caller.name)?.origin === "program");
         const actorPerson = !a.caller.as && a.caller.trust !== "outside" && a.caller.person !== "guest" && !isProgram ? a.caller.person ?? null : null;
-        using meta = db.prepare("INSERT INTO meta VALUES(?,?,?,?,?,?,?,?,?)");
-        meta.run(Number(a.global === 5), a.caller.name, Number(a.global >= 3), Number(a.global > 0 || !!a.shelf),
+        setMeta.run(Number(a.global === 5), a.caller.name, Number(a.global >= 3), Number(a.global > 0 || !!a.shelf),
           Number(a.global >= 1), Number(a.caller.person === "guest" || a.caller.as === "guest"), a.rootPlan?.task ?? null,
           actorPerson, a.human && a.caller.as == null ? a.caller.person : null);
         last = a;
@@ -109,6 +119,7 @@ function open(hub, reach) {
         } finally { db.setAuthorizer(null); }
       },
       close() {
+        for (const statement of fixed) statement.close();
         for (const statement of cache.values()) statement.close();
         db.close();
       }

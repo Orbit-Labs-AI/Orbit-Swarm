@@ -7,8 +7,9 @@ import { effectiveTrustedKeys, readJsonSafe, verifyManifestTree } from "../../co
 import { claudeOAuthEnv, keyEnvFor, listKeys } from "../../host/key.mjs";
 import { mask } from "../../core/scrub.mjs";
 import { read as readSource } from "../../core/origin.mjs";
-import { adapter, check as checkHarness, offers, unrecognized } from "../../harness/index.mjs";
+import { adapter, check as checkHarness, effectiveGood, offers, unrecognized } from "../../harness/index.mjs";
 import { enforce, lacks, prepare as kitFor } from "../../harness/kit.mjs";
+import { recoverFailed } from "./rescue.mjs";
 import { Shifts, wake } from "./shift.mjs";
 import { charge, measure, pressure, retry, finish } from "./care.mjs";
 import { localZone } from "../zone.mjs";
@@ -264,13 +265,16 @@ async function prepare(hub, s, row, signal) {
         installed = hub.tables.harness.get(a.id);
       }
       if (installed && installed.state !== "good") {
-        if (installed.good?.path && installed.good.path !== installed.path && fs.existsSync(installed.good.path)) {
-          fallbackProgram = installed.good.path;
-        } else {
-          throw Error("harness version changed and failed trial");
-        }
+        const eff = effectiveGood(installed);
+        if (eff?.fallback) fallbackProgram = eff.path;
+        else throw Error("harness version changed and failed trial");
       }
     }
+  }
+  if (!fallbackProgram && !test && !row.request.trial && installed && installed.state !== "good") {
+    const eff = effectiveGood(installed);
+    if (eff?.fallback) fallbackProgram = eff.path;
+    else if (installed.state === "bad" && !row.request.native) throw Error("harness version changed and failed trial");
   }
   const limits = { walled: !isolatedTrial, isolated: !!s.boundary, home: owner && !s.boundary && installed?.home !== 0 };
   enforce(a, kit, s.trust, limits);
@@ -670,9 +674,16 @@ function retryLost(hub, s) {
   if (retryAfterHalt(hub, s)) return;
   const n = s.noted?.failures ?? 0, delay = retry(n);
   if (delay == null) {
-    hub.emit("session.failed", { ref: "session/" + s.name, zone: s.zone, data: { who: s.name, tries: n, why: s.why } });
+    if (s.before && !s.opened) {
+      hub.emit("session.failed", { ref: "session/" + s.name, zone: s.zone, data: { who: s.name, tries: n, why: s.why } });
+      hub.count("agent.failed", 1, { zone: s.zone });
+      hub.modules.session.close(hub, s.name, "launch failed");
+      return;
+    }
+    if (s.ended || s.after || s.noted?.target || s.noted?.rescuing) return;
+    hub.tables.session.set(s.name, { noted: { ...s.noted, rescuing: true } });
     hub.count("agent.failed", 1, { zone: s.zone });
-    if (s.before && !s.opened) hub.modules.session.close(hub, s.name, "launch failed");
+    hub.order("session.rescue", { key: s.name + "/" + s.shift, data: { session: s.name, n: s.shift, tries: n, why: s.why } });
     return;
   }
   hub.tables.session.set(s.name, { noted: { ...s.noted, failures: n + 1 } });
@@ -927,5 +938,7 @@ export const jobs = {
     run: (hub, { data }) => runtime(hub).flush(data),
     look: (hub, { data }) => runtime(hub).resume(data) },
   "session.close": { died: "repeat", limit: "20s", tries: [1, 10],
-    run: (hub, { data }) => runtime(hub).close(data) }
+    run: (hub, { data }) => runtime(hub).close(data) },
+  "session.rescue": { died: "repeat", limit: "60s", tries: [2, 10], most: 2,
+    run: (hub, { data }) => recoverFailed(hub, data) }
 };

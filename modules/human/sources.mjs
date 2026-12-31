@@ -15,9 +15,13 @@ function ask(hub, event) {
   const { id, zone } = task, zh = hub.setting("userLanguage") === "zh";
   const request = task.request && hub.tables.task.get(task.request);
   const orderer = task.spec?.orderer ?? request?.spec?.orderer ?? task.person;
-  const common = { zone, orderer, about: [ref] };
+  const common = { zone, orderer, about: [ref], eventSeq: event.seq };
   if (kind === "plan.loaded") {
     const source = "plan/" + id;
+    if (event.seq != null && hub.tables.notice.first(
+      "WHERE hub=? AND source=? AND era IS NULL AND state IN ('below','open','back') AND json_extract(body,'$.eventSeq')=?",
+      localHubId(hub), source, event.seq
+    )) return;
     expireNotices(hub, source, "The plan changed.");
     const pinnedPoints = pointsOf(hub, id).filter(p => p.mark && p.agreed == null);
     if (!task.spec?.look && !pinnedPoints.length) return;
@@ -72,7 +76,7 @@ function memberChanged(hub, { data }) {
   }
 }
 
-function device(hub, { kind, data, by, zone }) {
+function device(hub, { kind, data, by, zone, seq }) {
   const { end } = data;
   if (kind === "member.cut" && !end && !data.invitation) {
     endStanding(hub, data.who, by);
@@ -91,7 +95,7 @@ function device(hub, { kind, data, by, zone }) {
     if (hub.ledger && hub.live.helm.lead() !== localHubId(hub)) return;
     const row = hub.tables.device.get(end);
     if (row?.state !== "waits" || row.until <= hub.now()) return;
-    raiseNotice(hub, { type: "device", source, data: { end, name: data.who }, owner: by, zone, due: row.until });
+    raiseNotice(hub, { type: "device", source, data: { end, name: data.who }, owner: by, zone, due: row.until, eventSeq: seq });
     return;
   }
   const n = hub.tables.notice.first("WHERE hub=? AND source=? AND state='open'", localHubId(hub), source);
@@ -108,16 +112,20 @@ export function pendingPart(hub, n) {
   return hub.modules.context.of(hub, session).waits.find(w => w.name === n.data.name && w.digest === n.data.digest);
 }
 
-function kitChanged(hub, { data }) {
+function kitChanged(hub, { data, seq }) {
   const session = hub.tables.session.get(data.session);
   if (!session || session.ended || session.kit !== data.digest) return;
   const source = "kit/" + session.name;
+  if (seq != null && hub.tables.notice.first(
+    "WHERE hub=? AND source=? AND era IS NULL AND state IN ('below','open','back') AND json_extract(body,'$.eventSeq')=?",
+    localHubId(hub), source, seq
+  )) return;
   expireNotices(hub, source, "The kit changed.");
   if (!data.waits.length) return;
   for (const { name, digest, from, secrets } of hub.modules.context.of(hub, session).waits) {
     if (secrets.length) continue;
     raiseNotice(hub, { type: "load", source, zone: session.zone, owner: session.person ?? "user",
-      data: { name, digest, from }, detail: name + " · " + digest });
+      data: { name, digest, from }, detail: name + " · " + digest, eventSeq: seq });
   }
 }
 

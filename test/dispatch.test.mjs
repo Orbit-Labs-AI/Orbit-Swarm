@@ -584,3 +584,68 @@ test("S57 (#36908) dropping or clearing the last hold alert schedules dispatch v
   dispatch(h);
   assert.equal(h.tables.task.get(tGlobal.id).state, "doing");
 });
+
+test("dispatch caps queue(hub) and shared block notice about lists at scale and avoids redundant queue touches", async t => {
+  const hub = kernel(t);
+  openZone(hub, "core", {}, "user");
+  await report(hub, { cores: 4, memory: 8, free: 4, disk: 20, has: ["git"] });
+  hub.setTo("dispatch", true);
+  const now = hub.now();
+  hub.store.tx(() => {
+    hub.store.run(`WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<=150)
+      INSERT INTO task(id, number, kind, zone, title, state, priority, size, by, created, changed)
+      SELECT 'cap-'||n, n, 'build', 'core', 'Task '||n, 'ready', 2, 'M', 'user', ?+n, ?+n FROM ids`, now, now);
+  });
+  dispatch(hub);
+  const ownerQueue = hub.modules.dispatch.queue(hub);
+  assert.equal(ownerQueue.length, 100, "owner queue(hub) must be capped at 100");
+  const notices = hub.tables.notice.all("WHERE state='open' AND source LIKE 'dispatch:%'");
+  assert.ok(notices.length >= 1, "must raise shared dispatch block notice");
+  assert.ok((notices[0].about?.length ?? 0) <= 100, "shared dispatch notice about must be capped at 100");
+
+  // Re-running dispatch with unchanged state must not touch queue/now or rewrite the notice.
+  let queueTouches = 0;
+  const off = hub.listen(({ refs }) => { if (refs.has("queue/now")) queueTouches++; });
+  const revBefore = hub.tables.notice.get(notices[0].id).rev;
+  dispatch(hub);
+  off();
+  assert.equal(queueTouches, 0, "unchanged dispatch pass must not re-touch queue/now");
+  assert.equal(hub.tables.notice.get(notices[0].id).rev, revBefore, "unchanged dispatch pass must not rewrite notice");
+});
+
+test("H3 model degradation alarms are exposed from history(), deduplicated, emitted, and sent to lead", async t => {
+  const { history } = await import("../modules/dispatch/plan.mjs");
+  const h = kernel(t);
+  h.now = () => 1_800_000_000_000;
+  person(h, "chief", { role: "lead" });
+  const baseAt = h.now() - 1_000_000;
+  // 14 historical first-pass successes followed by 8 consecutive failures (retries > 0) for opus
+  for (let i = 0; i < 22; i++) {
+    const author = person(h, "opus-worker-" + i, { model: "opus", account: "anthropic-1", ended: baseAt + i * 10000 });
+    const finished = baseAt + i * 10000;
+    addTask(h, {
+      title: "Task " + i, zone: "core", state: "done", class: "hard",
+      owner: author.name, tries: i < 14 ? 0 : 1,
+      spec: { verdict: { passed: true } },
+      started: finished - 5000, finished
+    }, "user");
+  }
+  const hist = history(h);
+  assert.ok(hist.alarms.length >= 1, "history() must expose model degradation alarms");
+  assert.equal(hist.alarms[0].model, "opus");
+  assert.equal(hist.alarms[0].n, 8);
+
+  h.modules.learn.modelAlarms(h, hist.alarms);
+  // Second call must deduplicate by (model, at)
+  h.modules.learn.modelAlarms(h, hist.alarms);
+
+  const adviceEvents = h.events.all("WHERE kind='advice.model'");
+  const degradedEvents = h.events.all("WHERE kind='model.degraded'");
+  assert.equal(adviceEvents.length, 1);
+  assert.equal(degradedEvents.length, 1);
+  assert.match(adviceEvents[0].text, /opus passed first time in only \d+ of the last 8 tasks, down from \d+%/);
+
+  const leadMessages = h.tables.message.all("WHERE sender='hub' AND text LIKE '%passed first time in only%'");
+  assert.equal(leadMessages.length, 1);
+  assert.ok(leadMessages[0].text.includes("opus passed first time in only"));
+});

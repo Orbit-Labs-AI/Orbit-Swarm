@@ -244,3 +244,61 @@ test("S4-04 resource list/show projects live booked leases without double-counti
   assert.equal(zeroSay, "the machine has no room");
   assert.doesNotMatch(zeroSay, /all 0 places/);
 });
+
+test("H4 custom resource probe executes with local-owner consent, upserts NDJSON supply, and shuts stale rows on failure", async t => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const { root } = await import("./kernel.mjs");
+  const { local } = await import("../core/rights.mjs");
+  const { probeCustomResources } = await import("../modules/resource.mjs");
+  const hub = kernel(t);
+  await hub.start();
+
+  const dir = fs.mkdtempSync(path.join(root, "probe-"));
+  const modeFile = path.join(dir, "mode.txt");
+  const scriptFile = path.join(dir, "phone.mjs");
+  fs.writeFileSync(modeFile, "ok");
+  fs.writeFileSync(scriptFile, [
+    'import fs from "node:fs";',
+    'const mode = fs.readFileSync(process.argv[2], "utf8").trim();',
+    'if (mode === "fail") process.exit(1);',
+    'if (mode === "bad") { console.log("not-json"); process.exit(0); }',
+    'console.log(JSON.stringify({ id: "pixel-1", have: { jobs: 2 }, has: ["android", "usb"], state: "ready" }));'
+  ].join("\n"));
+
+  const cmd = JSON.stringify(process.execPath) + " " + JSON.stringify(scriptFile) + " " + JSON.stringify(modeFile);
+  const typeDef = {
+    board: "resource", id: "phone", base: "thing", title: "Phone", about: "Test phones", differs: "Probed over USB",
+    rules: { probe: cmd }
+  };
+
+  // Remote member (alice) adds a resource type with probe: must NOT run until local owner consents via type.allow
+  hub.tables.person.add({ id: "alice", at: 1, salt: "a" });
+  hub.store.run("INSERT INTO granted(person,zone,level,by,at) VALUES('alice','*',4,'user',1)");
+  const alice = { name: "alice", person: "alice", trust: "member", proof: "device" };
+  await hub.do("type.add", { args: { file: { name: "phone.json", text: JSON.stringify(typeDef) } } }, alice);
+
+  await probeCustomResources(hub);
+  assert.equal(hub.tables.resource.get("here/pixel-1"), undefined, "unconsented remote probe must never execute");
+
+  // Local owner previews and grants consent via type.allow
+  const preview = await hub.do("type.allow", { args: { type: "resource/phone" } }, local);
+  assert.ok(preview.ticket && preview.confirmed);
+  await hub.do("type.allow", { args: { type: "resource/phone", ticket: preview.ticket, confirmed: preview.confirmed } }, local);
+
+  await probeCustomResources(hub);
+  const row = hub.tables.resource.get("here/pixel-1");
+  assert.ok(row, "consented probe must upsert here/pixel-1");
+  assert.equal(row.kind, "phone");
+  assert.deepEqual(row.have, { jobs: 2 });
+  assert.deepEqual(row.has, ["android", "usb"]);
+  assert.equal(row.state, "ready");
+
+  // When probe fails, previously probed rows are shut instead of reusing stale supply
+  fs.writeFileSync(modeFile, "fail");
+  await probeCustomResources(hub);
+  const shutRow = hub.tables.resource.get("here/pixel-1");
+  assert.equal(shutRow.state, "shut");
+  assert.deepEqual(shutRow.free, { jobs: 0 });
+  assert.match(shutRow.why, /probe failed/);
+});

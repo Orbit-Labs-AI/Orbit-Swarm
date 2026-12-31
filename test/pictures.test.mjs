@@ -30,10 +30,16 @@ for (const file of readdirSync(diagrams)) test("the diagram " + file.slice(0, -4
   }
 });
 
-test("the architecture shows every installed module by its name, once", () => {
+test("the architecture maps every installed module once and renders a wide layered diagram", async () => {
+  const { ARCHITECTURE_DOMAINS } = await import("../tools/pictures/diagrams/architecture.mjs");
+  const mapped = Object.values(ARCHITECTURE_DOMAINS).flat();
+  assert.equal(new Set(mapped).size, mapped.length, "duplicate module in ARCHITECTURE_DOMAINS");
+  assert.deepEqual([...mapped].sort(), MODULES.map((one) => one.name).sort(), "ARCHITECTURE_DOMAINS drifted from core/modules.mjs");
   for (const form of ["en-light", "en-dark", "zh-light", "zh-dark"]) {
     const drawn = readFileSync(new URL("diagrams/architecture-" + form + ".svg", assets), "utf8");
-    for (const { name } of MODULES) assert.equal(drawn.split(">" + name + "</text>").length, 2, form + ": " + name + "; its words belong in tools/pictures/diagrams/architecture.mjs");
+    const [, w, h] = drawn.match(/viewBox="0 0 (\d+) (\d+)"/) ?? [];
+    assert.ok(Number(w) >= 1160 && Number(w) > Number(h), form + ": architecture diagram must stay wide and balanced");
+    assert.ok(drawn.includes(String(MODULES.length)), form + ": architecture diagram must display live module count");
   }
 });
 

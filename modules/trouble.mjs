@@ -126,7 +126,7 @@ export const trouble = {
     "peer.filled": { at: () => "each", run: resolveCopy },
     "*"(hub, e) {
       if (!hub.owner || e.kind.startsWith("trouble.")) return;
-      if (e.trouble != null) return;
+      if (e.trouble != null || (e.seq != null && hub.store.value("SELECT trouble FROM event WHERE seq=?", e.seq) != null)) return;
       advanceEffort(hub, e);
       if (e.kind === "repo.landed") queueLanding(hub, e);
       if (e.level >= 2) return hub.tx(() => observe(hub, e));

@@ -272,8 +272,8 @@ Use GET or HEAD on /file/REF for a file, and HEAD, PUT or PATCH on /object/DIGES
 
 ## `POST /do/drill.skill`
 
-    Try five paired tasks with and without a bundled skill in an isolated play swarm
-    <name> --model
+    Try five paired tasks with and without a bundled skill in an isolated swarm
+    <name> --model --harness --spend? --budget:num
 
 ## `POST /do/enter`
 

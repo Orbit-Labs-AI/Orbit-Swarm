@@ -78,6 +78,7 @@ Already connected to {remote}. |  | 已连接到 {remote}。
 Missing board history for this copy. |  | 此副本缺少看板历史记录。
 The other machine sent an invalid protocol version. |  | 对方机器发来的协议版本无效。
 {old} runs {version}, too old for this line. Run swarm update there, then link again. |  | {old} 使用的 {version} 版本过旧。请先在该机器上运行 swarm update，再重新连接。
+this operation depends on newer {table} fields ({fields}); upgrade Swarm before continuing |  | 此操作依赖新版 {table} 字段（{fields}），请先升级 Swarm 再继续。
 Different board or generation. Recover the history before linking. |  | 看板或代次不同，请先恢复历史记录再连接。
 use tls://HOST:PORT or wss://HOST/line |  | 请使用 tls://HOST:PORT 或 wss://HOST/line。
 use --at HOST:PORT and the peer's certificate code |  | 请使用 --at HOST:PORT 并提供对方机器的证书配对码。

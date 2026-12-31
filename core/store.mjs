@@ -200,7 +200,7 @@ export class Store {
       this.#queued = null;
       const cover = this.#cover = this.#generation;
       try { await this.sync(); }
-      catch (error) { this.failure = error; throw error; }
+      catch (error) { this.failure = error; try { this.onFailure?.(error); } catch {} throw error; }
       this.#durable = cover;
     });
     return this.#queued;
@@ -343,9 +343,11 @@ export class Store {
 export class Table {
   #columns;
   #keys;
+  #jsonList;
 
   constructor(store, name, { key = "id", json = [], ref, sees, hides, writer, home, privateColumns } = {}) {
     Object.assign(this, { store, name, source: name, key, json: new Set(json), sees, hides, writer, home, privateColumns });
+    this.#jsonList = [...this.json];
     this.ref = ref ?? (row => name + "/" + this.identity(row));
   }
 
@@ -392,8 +394,11 @@ export class Table {
 
   read(row) {
     if (!row) return undefined;
-    const out = { ...row };
-    for (const name of this.json) if (typeof out[name] === "string") out[name] = JSON.parse(out[name]);
+    const out = { ...row }, list = this.#jsonList;
+    for (let i = 0; i < list.length; i++) {
+      const name = list[i];
+      if (typeof out[name] === "string") out[name] = JSON.parse(out[name]);
+    }
     return out;
   }
 

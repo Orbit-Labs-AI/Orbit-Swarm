@@ -1,5 +1,6 @@
 import { revision } from "./revision.mjs";
 import { problemOf } from "./answer.mjs";
+import { blockedZonesFor, criticalAside, oldFieldProblem } from "./aside-guard.mjs";
 export { changed, onRevoke } from "./revision.mjs";
 export { through, closeWindows } from "./window.mjs";
 
@@ -15,7 +16,7 @@ export function selfPerson(who) {
   return person;
 }
 export const local = Object.freeze({ name: "user", person: "user", role: "user", trust: "own", proof: "terminal" });
-const codes = { 400: "usage", 401: "auth", 403: "right", 404: "missing", 409: "state", 413: "large", 422: "content", 429: "much", 503: "away" };
+const codes = { 400: "usage", 401: "auth", 403: "right", 404: "missing", 409: "state", 413: "large", 422: "content", 426: "old", 429: "much", 503: "away" };
 export const fail = (status, message) => problemOf(codes[status], message);
 const denied = () => fail(403, "this entrance is closed");
 const live = (row, now) => row?.state === "open" && (row.until == null || row.until > now);
@@ -45,7 +46,14 @@ function identity(hub, who, now) {
     }
     if (agent && device.kind !== "program" && (device.kind !== "node" || session.end !== end)) throw denied();
   } else if (agent && session.end) throw denied();
-  return { caller: { ...who, name, person, trust, proof: human ? who.proof : null }, human, outside, guest, session };
+  const blocks = criticalAside(hub);
+  if (blocks) {
+    if (blocks.persons.has(person)) throw oldFieldProblem(blocks.persons.get(person));
+    if (end && blocks.devices.has(end)) throw oldFieldProblem(blocks.devices.get(end));
+    if (session?.origin === "program" && blocks.programs.has(session.name)) throw oldFieldProblem(blocks.programs.get(session.name));
+    if (session && blocks.posts.has(session.name)) throw oldFieldProblem(blocks.posts.get(session.name));
+  }
+  return { caller: { ...who, name, person, trust, proof: human ? who.proof : null }, human, outside, guest, session, blocks };
 }
 
 export function personCaller(hub, person, end, name = person) {
@@ -192,13 +200,14 @@ export function bindBoundedScope(caller, scope, actor = {}) {
 }
 
 function buildScope(hub, info, { now, sources = new Map(), heldOwner = info.session?.name, allowEnded = false, extraNames = [] } = {}) {
-  const { caller, session, guest, outside, human } = info;
+  const { caller, session, guest, outside, human, blocks = criticalAside(hub) } = info;
   const owner = caller.person === "user", reach = new Map(), names = new Set([caller.name, ...extraNames]);
   const all = owner && human && !outside;
-  if (all) return { caller, all, human, reach, names, global: 5 };
+  const tree = blocks || !all ? new Map(hub.tables.zone ? hub.store.all("SELECT * FROM zone").map(z => [z.id, z]) : []) : null;
+  const blockedZones = blockedZonesFor(blocks, tree, caller.person);
+  if (all) return { caller, all, human, reach, names, global: 5, ...(blockedZones && { blockedZones }), ...(blocks && { criticalBlocks: blocks }) };
   const grants = new Map(owner ? [] : hub.store.all("SELECT zone,level FROM granted WHERE person=? AND (until IS NULL OR until>?)",
     caller.person, now).map(g => [g.zone, g.level]));
-  const tree = new Map(hub.store.all("SELECT * FROM zone").map(z => [z.id, z]));
   const paths = new Map(["*", ...tree.keys()].map(id => [id, ancestors(tree, id === "*" ? null : id)]));
   const held = session && session.origin !== "program" && hub.modules.post?.postReach(hub, heldOwner, { now, tree, allowEnded });
   const cap = session && roleCap(hub, session, held, now, tree);
@@ -207,7 +216,7 @@ function buildScope(hub, info, { now, sources = new Map(), heldOwner = info.sess
   // An agent has no right over the whole swarm; it only opens what goes along with a message or a request there, where its person may.
   const shelf = !!cap && Math.min(own, cap("*", paths.get("*"))) > 0;
   for (const [zone, path] of paths) {
-    if (zone === "*" || !path || outside && path.boundary) continue;
+    if (zone === "*" || !path || outside && path.boundary || blockedZones?.has(zone)) continue;
     let level = owner ? 5 : 0;
     for (const id of path.chain) {
       if ((grants.get(id) ?? 0) <= level) continue;
@@ -249,7 +258,7 @@ function buildScope(hub, info, { now, sources = new Map(), heldOwner = info.sess
       return Boolean(path && !path.boundary && [...path.chain].some(z => (grants.get(z) ?? 0) >= 4));
     }
   } : null;
-  return { caller, all, reach, names, global, shelf, human, sources, canFinish, rootPlan, rootLead: !!(held?.hasRootLead && !held.invalid && !outside) };
+  return { caller, all, reach, names, global, shelf, human, sources, canFinish, rootPlan, rootLead: !!(held?.hasRootLead && !held.invalid && !outside), ...(blockedZones && { blockedZones }), ...(blocks && { criticalBlocks: blocks }) };
 }
 
 /** Internal read-only scope for rendering the initial task brief of an unconfirmed handover successor. */
@@ -291,9 +300,11 @@ const ATTACHED = "*/attached";
 /** Where the right to an entry of the library is asked for. On the shelf of the whole swarm, what a person attached is a place of its own: the owner's agents may read it, and nothing beside it. */
 export const placeOf = entry => entry.zone ?? (entry.fold?.startsWith("/attached/") ? ATTACHED : "*");
 
-export function allows({ all, reach, caller, global, shelf, human }, right, where) {
+export function allows({ all, reach, caller, global, shelf, human, blockedZones, criticalBlocks }, right, where) {
+  if (criticalBlocks?.global) return false;
   if (right === "own") return human && caller.as == null && caller.trust !== "outside" && (where?.person ?? "user") === caller.person;
   const min = levels.indexOf(right), zone = zoneOf(where);
+  if (zone && zone !== "*" && blockedZones?.has(zone)) return false;
   const level = zone === "*" ? global : zone === ATTACHED ? Math.max(global, Number(!!shelf)) : reach.get(zone) ?? 0;
   return min > 0 && (all || level >= min);
 }
@@ -318,6 +329,8 @@ export function heldRight(a, zone) {
 
 export function need(hub, who, right, where) {
   const a = access(hub, who), zone = zoneOf(where);
+  if (a.criticalBlocks?.global) throw oldFieldProblem(a.criticalBlocks.global);
+  if (zone && zone !== "*" && a.blockedZones?.has(zone)) throw oldFieldProblem(a.blockedZones.get(zone));
   if (allows(a, right, where)) return;
   if (!a.human && ["admin", "own"].includes(right)) throw fail(403, "only a person does this");
   if (right === "own") {

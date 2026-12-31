@@ -33,7 +33,7 @@ export const zoneProjection = projection(MODULES.find(m => m.name === "zone"));
 export const postProjection = projection(MODULES.find(m => m.name === "post"));
 
 export function kernel(t, file = ":memory:", modules = MODULES) {
-  const errors = [], hub = new Hub(new Store(file), { log: (...args) => errors.push(args.join(" ")) }).use(...modules);
+  const errors = [], hub = new Hub(new Store(file), { log: (...args) => errors.push(args.join(" ")), verifyIdempotent: true }).use(...modules);
   hub.hand = async () => true;
   hub.setTo("dispatch", false);
   hub.setTo("sampling", false);

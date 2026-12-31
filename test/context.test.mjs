@@ -169,3 +169,55 @@ test("S84 sweep defers while the database copy fence is active and finishes once
   assert.equal(finished, true);
   assert.equal(store.value("SELECT count(*) FROM object WHERE digest=?", digest), 0);
 });
+
+test("context.open() remarks lookup uses message_file PK and due queries use their partial indexes", async t => {
+  const { kernel, person } = await import("./kernel.mjs");
+  const { local, through } = await import("../core/rights.mjs");
+  const { openZone } = await import("../modules/zone.mjs");
+  const { write, open } = await import("../modules/context.mjs");
+  const { send } = await import("../modules/message.mjs");
+  const hub = kernel(t);
+  openZone(hub, "core", {}, "user");
+  hub.store.run("INSERT INTO person(id, at, salt) VALUES ('alice', ?, 's')", hub.now());
+  hub.store.run("INSERT INTO granted(person, zone, level, by, at) VALUES ('alice', 'core', 2, 'user', ?)", hub.now());
+  const alice = { name: "alice", person: "alice", trust: "member" };
+
+  const written = await write(hub, { path: "core:/spec.md", text: "hello world" }, local);
+  const entryId = written.entry?.id ?? written.id;
+  const verNum = written.version?.n ?? written.version ?? 1;
+  const ref = `A${entryId}@${verNum}`;
+  const msg = hub.tx(() => send(hub, { type: "note", from: local, to: ["@alice"], zone: "core", text: "See " + ref, files: [ref] }));
+
+  // EXPLAIN QUERY PLAN for remarksFor must drive from message_file PK, never scanning message.
+  const plan = hub.store.all(`EXPLAIN QUERY PLAN SELECT DISTINCT m.id FROM message_file mf
+    CROSS JOIN message m ON m.id=mf.message
+    WHERE mf.entry=? AND m.era IS NULL AND coalesce(m.state,'done') IN ('open','done')
+    ORDER BY m.id DESC LIMIT 50`, entryId).map(r => r.detail).join(" | ");
+  assert.match(plan, /SEARCH mf USING (COVERING )?PRIMARY KEY \(entry=\?\)/, "remarksFor must search message_file PK: " + plan);
+  assert.doesNotMatch(plan, /SCAN (main\.)?message/, "remarksFor must never scan message table: " + plan);
+
+  const ownerOpen = await open(hub, "core:/spec.md", local);
+  assert.equal(ownerOpen.remarks.length, 1);
+  assert.equal(ownerOpen.remarks[0].id, msg.id);
+
+  const memberView = through(hub, alice);
+  const memberOpen = await open(memberView, "core:/spec.md", alice);
+  assert.equal(memberOpen.remarks.length, 1);
+  assert.equal(memberOpen.remarks[0].id, msg.id);
+
+  // Updating files removes old message_file entry via trigger.
+  hub.store.run("UPDATE message SET files = NULL WHERE id = ?", msg.id);
+  const afterClear = await open(hub, "core:/spec.md", local);
+  assert.equal((afterClear.remarks ?? []).length, 0);
+
+  // Verify due context.due and due notice.wake use their dedicated due partial indexes.
+  for (const [modName, dueName] of [["context", "context.due"], ["human", "notice.wake"]]) {
+    const def = hub.modules[modName].due[dueName];
+    const step = "due " + dueName;
+    const duePlan = hub.store.all(
+      `EXPLAIN QUERY PLAN SELECT * FROM ${def.table} INDEXED BY "${step}" WHERE (${def.open}) AND NOT EXISTS (SELECT 1 FROM stuck WHERE step = ? AND what = id) ORDER BY ${def.at} LIMIT 1`,
+      step
+    ).map(r => r.detail).join(" | ");
+    assert.match(duePlan, new RegExp(`USING INDEX ${step.replace(".", "\\.")}`), step + " must use its partial index: " + duePlan);
+  }
+});

@@ -534,3 +534,26 @@ test("S80 relative say and ask --at --once retries stay idempotent after wall ti
   assert.equal(ask2.id, ask1.id);
   assert.equal(ask2.again, true);
 });
+
+test("inbox batchMeta replaced lookup uses mail_replaces index on restricted member window", async t => {
+  const { local, through } = await import("../core/rights.mjs");
+  const hub = kernel(t);
+  openZone(hub, "core", {}, "user");
+  hub.store.run("INSERT INTO person(id, at, salt) VALUES ('alice', ?, 's')", hub.now());
+  hub.store.run("INSERT INTO granted(person, zone, level, by, at) VALUES ('alice', 'core', 2, 'user', ?)", hub.now());
+  const alice = { name: "alice", person: "alice", trust: "member" };
+  const m1 = hub.tx(() => post(hub, { type: "note", from: local, to: ["@alice"], zone: "core", text: "v1" }));
+  const m2 = hub.tx(() => post(hub, { type: "note", from: local, to: ["@alice"], zone: "core", text: "v2", replaces: m1.id }));
+
+  const view = through(hub, alice);
+  const plan = view.store.all(
+    "EXPLAIN QUERY PLAN WITH ids(id) AS (VALUES (?),(?)) SELECT m.replaces, m.id FROM ids CROSS JOIN message m ON m.replaces = ids.id AND m.replaces IS NOT NULL AND m.state IN ('done','open')",
+    m1.id, m2.id
+  ).map(r => r.detail).join(" | ");
+  assert.match(plan, /USING INDEX mail_replaces/, "restricted replaced lookup must use mail_replaces: " + plan);
+  assert.doesNotMatch(plan, /USING INDEX message_zone/, "restricted replaced lookup must not scan message_zone: " + plan);
+
+  const inbox = await hub.read("inbox", {}, alice);
+  const list = Array.isArray(inbox) ? inbox : inbox.rows ?? [];
+  assert.ok(list.some(r => r.id === m2.id), "replacement message must appear in inbox");
+});

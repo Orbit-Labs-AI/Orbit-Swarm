@@ -42,12 +42,43 @@ const pending = `SELECT e.task,e.needs,e.request,a.zone AS waiting,b.zone AS pre
   LEFT JOIN edge_ok o ON o.task=e.task AND o.needs=e.needs
   WHERE e.state='asked' AND e.request IS NOT NULL`;
 
-export async function reconcile(hub) {
+const splitValid = `SELECT e.task,e.needs,e.request,a.zone AS waiting,b.zone AS prerequisite,
+  m.request AS marked,m.zone AS markZone,o.decided,o.request AS inspected FROM edge e
+  JOIN task a ON a.id=e.task JOIN task b ON b.id=e.needs
+  LEFT JOIN edge_need m ON m.task=e.task AND m.needs=e.needs
+  LEFT JOIN edge_ok o ON o.task=e.task AND o.needs=e.needs
+  WHERE e.state='valid' AND a.era IS NULL AND b.era IS NULL`;
+
+const inSubtree = (zone, moved) => Boolean(zone && moved && (zone === moved || zone.startsWith(moved + ".")));
+
+export function reapplySplitEdges(hub, { movedZone } = {}) {
+  const site = hub.live.helm;
+  if (!site || hub.closing) return 0;
+  const owns = zone => site.homeOf("zone/" + zone) === site.id;
+  let reapplied = 0;
+  for (const row of hub.store.all(splitValid)) {
+    const waitHome = site.homeOf("zone/" + row.waiting), needHome = site.homeOf("zone/" + row.prerequisite);
+    if (!waitHome || !needHome || waitHome === needHome) continue;
+    const touched = movedZone && (inSubtree(row.waiting, movedZone) || inSubtree(row.prerequisite, movedZone));
+    const confirmed = Boolean(row.request && row.marked === row.request && row.markZone === row.prerequisite
+      && row.inspected === row.request && row.decided === "yes");
+    if (confirmed && !touched) continue;
+    if (!owns(row.waiting)) continue;
+    const request = randomUUID();
+    hub.store.run("UPDATE edge SET state='asked', request=? WHERE task=? AND needs=?", request, row.task, row.needs);
+    emit(hub, "asked", { task: row.task, request }, row.waiting);
+    reapplied++;
+  }
+  return reapplied;
+}
+
+export async function reconcile(hub, options = {}) {
   const site = hub.live.helm;
   if (!site || hub.closing) return;
   const owns = zone => site.homeOf("zone/" + zone) === site.id;
   const inspect = [];
   hub.tx(() => {
+    reapplySplitEdges(hub, options);
     for (const mark of hub.store.all(`SELECT m.* FROM edge_need m WHERE NOT EXISTS
       (SELECT 1 FROM edge e WHERE e.needs=m.needs AND e.task=m.task AND e.request=m.request)`))
       if (owns(mark.zone)) hub.store.run("DELETE FROM edge_need WHERE task=? AND needs=?", mark.task, mark.needs);

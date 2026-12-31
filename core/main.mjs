@@ -178,15 +178,22 @@ export async function begin({
   }
   applyMode(hub, { mode, skip });
   const bumpHighWater = createHighWaterFlusher(hub);
+  let metaSeq = -1, cachedBoard = meta.boardId, cachedLife = meta.life;
   hub.boardMeta = () => {
     const seq = Math.max(hub.seq, meta.durableSeq);
-    if (seq > meta.durableSeq && !hub.live.copied) {
+    const advanced = seq > meta.durableSeq;
+    if (advanced && !hub.live.copied) {
       meta.durableSeq = seq;
       bumpHighWater(seq);
     }
-    const current = hub.tables.board.first("ORDER BY life DESC");
-    const gen = hub.peer?.own?.generation;
-    return { board: current?.id ?? gen?.board ?? meta.boardId, life: current?.life ?? gen?.life ?? meta.life, seq: meta.durableSeq };
+    if (advanced || metaSeq !== meta.durableSeq) {
+      metaSeq = meta.durableSeq;
+      const current = hub.tables.board.first("ORDER BY life DESC");
+      const gen = hub.peer?.own?.generation;
+      cachedBoard = current?.id ?? gen?.board ?? meta.boardId;
+      cachedLife = current?.life ?? gen?.life ?? meta.life;
+    }
+    return { board: cachedBoard, life: cachedLife, seq: meta.durableSeq };
   };
 
   if (!readOnly && mode !== "trial" && !hub.live.copied) {
@@ -230,10 +237,18 @@ export async function begin({
     hub.live.port = page.server.address()?.port ?? null;
   }
 
-  const saveAlive = () => {
-    if (readOnly || mode === "trial" || hub.live.copied) return;
+  let lastAliveSavedSeq = -1, lastAliveSavedOffset = 0, lastAliveSavedAt = 0;
+  const saveAlive = (force = false) => {
+    if (readOnly || mode === "trial" || hub.live.copied || hub.store.failure) return;
+    const seq = hub.seq, offset = hub.clock?.offset ?? 0, now = hub.now();
+    // Skip idle 10s heartbeat writes; keeper tracks real-time lastAliveAt via IPC and passes SWARM_LAST_ALIVE on crash.
+    if (!force && seq === lastAliveSavedSeq && offset === lastAliveSavedOffset &&
+        (!offset || now - lastAliveSavedAt < 60_000)) return;
     try {
-      hub.store.run("INSERT INTO setting(name,value) VALUES('hub.lastAlive',?) ON CONFLICT(name) DO UPDATE SET value=excluded.value", JSON.stringify(hub.now()));
+      hub.store.run("INSERT INTO setting(name,value) VALUES('hub.lastAlive',?) ON CONFLICT(name) DO UPDATE SET value=excluded.value", JSON.stringify(now));
+      lastAliveSavedSeq = seq;
+      lastAliveSavedOffset = offset;
+      lastAliveSavedAt = now;
     } catch {}
   };
   hub.live.saveAlive = saveAlive;
@@ -244,7 +259,7 @@ export async function begin({
     const lastEventAt = hub.store.value("SELECT max(at) FROM event") ?? 0;
     return { priorStarted, savedAlive, lastEventAt };
   })() : null;
-  opening.defer(() => { saveAlive(); return hub.close(); });
+  opening.defer(() => { saveAlive(true); return hub.close(); });
   if (mode === "normal") {
     await hub.start();
     if (hub.rest) {
@@ -282,20 +297,43 @@ export async function begin({
       const lastAlive = Math.max(savedAlive || 0, lastEventAt || 0, nearReal ? envAlive : 0);
       const awayMs = priorStarted != null && lastAlive > 0 && now > lastAlive ? now - lastAlive : 0;
       reportCrashes(hub, { stateDir, after: hw.status === "different_life" ? "restore" : "start", awayMs, skipped: [...hub.skipped] });
-      saveAlive();
+      saveAlive(true);
     }
   }
 
+  const shut = () => {
+    hub.clock.close();
+    hub.reactions.close();
+    try { commands.close(); commands.closeAllConnections(); } catch {}
+    try { page?.server?.close(); page?.server?.closeAllConnections?.(); } catch {}
+  };
   const running = opening.move();
-  return { hub, page, end: () => running.disposeAsync() };
+  return { hub, page, end: () => running.disposeAsync(), shut };
+}
+
+export function watchFlushFailure(hub, { shut, exit = code => process.exit(code), write = text => fs.writeSync(2, text) } = {}) {
+  let triggered = false;
+  const failFast = () => {
+    if (triggered || !hub.store.failure) return;
+    triggered = true;
+    const error = hub.store.failure;
+    try { shut?.(); } catch {}
+    try { write("flush failed; exiting immediately: " + (error?.message || String(error)) + "\n"); } catch {}
+    exit(1);
+  };
+  if (hub.store.failure) failFast();
+  else hub.signal.addEventListener("abort", failFast, { once: true });
+  return () => hub.signal.removeEventListener("abort", failFast);
 }
 
 if (import.meta.main) {
   const mode = classifyMode(process.env.SWARM_MODE ?? (process.argv.includes("--rest") ? "rest" : "normal"));
-  const { hub, end } = await begin({ mode });
+  const { hub, end, shut } = await begin({ mode });
+  let leaving = false;
+  watchFlushFailure(hub, { shut: () => { leaving = true; shut(); } });
   if (process.send) {
     hub.beat = () => {
-      if (!process.connected) return;
+      if (!process.connected || hub.store.failure || hub.closing) return;
       hub.live.saveAlive?.();
       const mem = process.memoryUsage();
       const { board, life, seq } = hub.boardMeta();
@@ -312,7 +350,7 @@ if (import.meta.main) {
     const customBeat = Number(process.env.SWARM_BEAT_MS);
     if (Number.isFinite(customBeat) && customBeat >= 50 && customBeat < 10_000) {
       const pulseBeat = () => {
-        if (hub.closing || !process.connected) return;
+        if (hub.closing || hub.store.failure || !process.connected) return;
         hub.beat?.();
         hub.clock.later("keep.beat", customBeat, pulseBeat, false);
       };
@@ -321,7 +359,6 @@ if (import.meta.main) {
   }
   process.send?.("ready");
 
-  let leaving = false;
   const leave = async signal => {
     if (leaving) return;
     leaving = true;

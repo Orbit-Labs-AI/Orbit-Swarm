@@ -336,3 +336,40 @@ test("late heartbeat never writes after response.end() before close fires", asyn
   assert.equal(writesAfterEnd, 0);
   out.emit("close");
 });
+
+test("client.follow({ rows: true, after }) replays >400 missed events across chunked batches without 0-event reset", async t => {
+  const { createServer } = await import("node:http");
+  const { once } = await import("node:events");
+  const { join } = await import("node:path");
+  const { unlinkSync } = await import("node:fs");
+  const { root } = await import("./kernel.mjs");
+  const { handler } = await import("../core/http.mjs");
+  const { connect } = await import("../surface/client.mjs");
+  const hub = kernel(t);
+  openZone(hub, "core", {}, "user");
+  const afterSeq = hub.seq;
+  hub.tx(() => {
+    for (let i = 1; i <= 500; i++) {
+      hub.emit("note", { zone: "core", ref: "task/ghost-" + i, by: "user", data: { i } });
+    }
+  });
+  const door = join(root, "stream-follow-" + process.pid + "-" + Date.now() + ".sock");
+  const server = createServer((req, res) => handler(hub)(req, res, local));
+  t.after(() => { server.closeAllConnections(); server.close(); try { unlinkSync(door); } catch {} });
+  server.listen(door);
+  await once(server, "listening");
+  using client = await connect({ door });
+  const ac = new AbortController();
+  const received = [];
+  let sawReset = false;
+  for await (const batch of client.follow({ rows: true, after: String(afterSeq), signal: ac.signal })) {
+    if (batch.reset) { sawReset = true; break; }
+    for (const ev of batch.events ?? []) received.push(ev.seq);
+    if (received.length >= 500) break;
+  }
+  ac.abort();
+  assert.equal(sawReset, false, "must replay 500 missed events without emitting reset");
+  assert.equal(received.length, 500, "must receive all 500 missed events");
+  assert.equal(received[0], afterSeq + 1);
+  assert.equal(received.at(-1), afterSeq + 500);
+});

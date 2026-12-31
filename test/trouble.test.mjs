@@ -834,6 +834,32 @@ test("non-exhausted limit.low warning with until does not shut the account gate"
   assert.ok(!gate || gate.mode !== "shut", "limit.low warning must not shut account gate");
 });
 
+test("trouble.start() stays fast on hundreds of open troubles without signed-in agents and caps repairs when signed in", async t => {
+  const hub = kernel(t);
+  hub.tables.zone.add({ id: "core", title: "Core", opened: hub.now() });
+  await hub.modules.resource.report(hub, { cores: 4, cpu: 0, memory: 16, free: 12, disk: 80, totalDisk: 100, has: ["git"] });
+  const now = hub.now();
+  hub.store.tx(() => {
+    hub.store.run(`WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<=500)
+      INSERT INTO trouble(id, class, code, thing, hub, zone, title, what, state, first, last, fixes)
+      SELECT n, 'test', 'check.failed', 'check/'||n, 'here', 'core', 'Check '||n, 'Failed '||n, 'open', ?+n, ?+n, 0 FROM ids`, now, now);
+  });
+  const t0 = performance.now();
+  hub.modules.trouble.start(hub);
+  const elapsedMs = performance.now() - t0;
+  assert.ok(elapsedMs < 500, "trouble.start() without agents must stay fast, got " + elapsedMs.toFixed(1) + "ms");
+  assert.equal(hub.tables.notice.count("state='open'"), 0, "must not flood human notices on boot without signed-in agents");
+  assert.equal(hub.tables.task.count("state='ready'"), 0);
+
+  // With a signed-in agent, repairs are capped at repairsAtOnce (zoneMax=2, totalMax=4) and stay bounded.
+  await testOffers(hub);
+  const t1 = performance.now();
+  hub.modules.trouble.start(hub);
+  const elapsedWithAgent = performance.now() - t1;
+  assert.ok(elapsedWithAgent < 1000, "trouble.start() with signed-in agent must stay fast, got " + elapsedWithAgent.toFixed(1) + "ms");
+  assert.equal(hub.tables.task.count("json_extract(spec,'$.trouble') IS NOT NULL"), 2, "must cap repair tasks to zoneMax=2");
+});
+
 test("#36951 repair notices normalize steps to objects, keep bilingual metadata, and translate row.what in ZH", async t => {
   const { showNotice } = await import("../modules/human/notice.mjs");
   const { validateQuestion } = await import("../modules/human/words.mjs");

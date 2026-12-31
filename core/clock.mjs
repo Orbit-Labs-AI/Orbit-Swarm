@@ -97,7 +97,7 @@ export class Clock {
       db.run("INSERT OR IGNORE INTO reader(name,seq,at) VALUES ('thin night',0,?)", this.#last.wall);
       this.#night = db.value("SELECT at FROM reader WHERE name='thin night'") + 86400000;
     }
-    this.#beat = setInterval(() => this.call("beat", () => this.pulse()), BEAT);
+    this.#beat = setInterval(() => this.pulse(), BEAT);
   }
 
   sync() {
@@ -105,27 +105,34 @@ export class Clock {
   }
 
   pulse(settle = false) {
-    const h = this.hub, wall = h.now(), steady = this.steady();
+    const h = this.hub;
+    if (h.closing || h.store.failure) return;
+    const wall = h.now(), steady = this.steady();
     const spent = steady - this.#last.steady, jump = wall - this.#last.wall - spent;
     this.#last = { wall, steady };
     if (!h.rest) {
       const away = spent > BEAT + 5000;
       if (away || Math.abs(jump) >= 2000) {
-        this.rearm(away);
-        const machine = h.ledger?.id ?? "here";
-        h.emit(away ? "hub.away" : "hub.clock", away
-          ? { by: "hub", level: 1, ref: "machine/" + machine, data: { by: Math.round(spent - BEAT) } }
-          : { by: "hub", level: 2, class: "machine", code: "clock.jump", thing: "clock/" + machine,
-              ref: "machine/" + machine, data: { by: Math.round(jump), code: "clock.jump", thing: "clock/" + machine } });
-        settle = true;
+        this.call("beat", () => {
+          this.rearm(away);
+          const machine = h.ledger?.id ?? "here";
+          h.emit(away ? "hub.away" : "hub.clock", away
+            ? { by: "hub", level: 1, ref: "machine/" + machine, data: { by: Math.round(spent - BEAT) } }
+            : { by: "hub", level: 2, class: "machine", code: "clock.jump", thing: "clock/" + machine,
+                ref: "machine/" + machine, data: { by: Math.round(jump), code: "clock.jump", thing: "clock/" + machine } });
+          h.reactions.settle();
+        });
+        settle = false;
+      } else if (settle) {
+        this.call("beat", () => h.reactions.settle());
       }
-      if (settle) h.reactions.settle();
       h.objects.flushUsed();
       if (wall >= this.#night) {
         this.#night = wall + 86400000;
         this.call("nightly retention", () => h.maintain());
       }
     }
+    if (h.closing || h.store.failure) return;
     return h.beat?.();
   }
 

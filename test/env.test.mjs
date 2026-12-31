@@ -19,10 +19,11 @@ import { add, git } from "./repo-fixture.mjs";
 import { openZone } from "../modules/zone.mjs";
 import { build, get, registry } from "../modules/type/registry.mjs";
 
+let nextRun = 19;
 function attempt(t, options = {}) {
   const hub = kernel(t);
   const spec = { person: "user", zone: "core", needs: { cores: 1, memory: 1, disk: 1, minutes: 1 },
-    run: 19, lease: "here:17", epoch: [1, 3], ports: [42111], seed: 17, env: "folder" };
+    run: nextRun++, lease: "here:17", epoch: [1, 3], ports: [42111], seed: 17, env: "folder" };
   const launch = startAttempt(hub, spec, options);
   t.after(() => launch.drop());
   return { hub, spec: { ...spec, launch } };

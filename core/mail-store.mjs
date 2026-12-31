@@ -38,6 +38,7 @@ export const sql = `CREATE TABLE IF NOT EXISTS message (
   CREATE INDEX IF NOT EXISTS mail_state ON message(state) WHERE state IN ('held','planned','open');
   CREATE INDEX IF NOT EXISTS mail_re ON message(re);
   CREATE INDEX IF NOT EXISTS mail_replaces ON message(replaces) WHERE replaces IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS message_has_files ON message(id) WHERE files IS NOT NULL;
   CREATE INDEX IF NOT EXISTS message_open ON message(id) WHERE ${openMail};
   CREATE INDEX IF NOT EXISTS message_pending_questions ON message(at, zone) WHERE era IS NULL AND ${openMail};
   CREATE TABLE IF NOT EXISTS receipt (
@@ -54,7 +55,11 @@ export const sql = `CREATE TABLE IF NOT EXISTS message (
   CREATE TABLE IF NOT EXISTS unread (
     reader TEXT NOT NULL, message INTEGER NOT NULL, [by] INTEGER, PRIMARY KEY (reader,message)
   ) WITHOUT ROWID;
-  CREATE INDEX IF NOT EXISTS unread_mail ON unread(message);`;
+  CREATE INDEX IF NOT EXISTS unread_mail ON unread(message);
+  CREATE TABLE IF NOT EXISTS message_file (
+    entry INTEGER NOT NULL, message INTEGER NOT NULL, PRIMARY KEY (entry, message)
+  ) WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS message_file_msg ON message_file(message);`;
 
 const triggers = `CREATE TRIGGER IF NOT EXISTS mail_received AFTER INSERT ON receipt BEGIN
     DELETE FROM unread WHERE message=NEW.message AND reader=NEW.instead;
@@ -76,7 +81,31 @@ const triggers = `CREATE TRIGGER IF NOT EXISTS mail_received AFTER INSERT ON rec
     UPDATE unread SET [by]=NULL WHERE message=NEW.message AND reader=NEW.reader AND NEW.handed IS NOT NULL;
   END;`).join("\n")}`;
 
-export const derived = { unread: { made: 2, triggers, fill: "INSERT INTO unread " + queue } };
+const fileLinksSql = `SELECT CAST(substr(j.value, 2, instr(j.value, '@') - 2) AS INTEGER), m.id
+  FROM message m, json_each(m.files) j
+  WHERE m.files IS NOT NULL AND json_valid(m.files) AND j.value GLOB 'A[0-9]*@*'`;
+
+const fileTriggers = `CREATE TRIGGER IF NOT EXISTS mail_file_new AFTER INSERT ON message
+    WHEN NEW.files IS NOT NULL AND json_valid(NEW.files) BEGIN
+    INSERT OR IGNORE INTO message_file(entry, message)
+      SELECT CAST(substr(j.value, 2, instr(j.value, '@') - 2) AS INTEGER), NEW.id
+      FROM json_each(NEW.files) j WHERE j.value GLOB 'A[0-9]*@*';
+  END;
+  CREATE TRIGGER IF NOT EXISTS mail_file_changed AFTER UPDATE OF files ON message
+    WHEN OLD.files IS NOT NEW.files BEGIN
+    DELETE FROM message_file WHERE message=OLD.id;
+    INSERT OR IGNORE INTO message_file(entry, message)
+      SELECT CAST(substr(j.value, 2, instr(j.value, '@') - 2) AS INTEGER), NEW.id
+      FROM json_each(NEW.files) j WHERE NEW.files IS NOT NULL AND json_valid(NEW.files) AND j.value GLOB 'A[0-9]*@*';
+  END;
+  CREATE TRIGGER IF NOT EXISTS mail_file_removed AFTER DELETE ON message BEGIN
+    DELETE FROM message_file WHERE message=OLD.id;
+  END;`;
+
+export const derived = {
+  unread: { made: 2, triggers, fill: "INSERT INTO unread " + queue },
+  message_file: { made: 1, triggers: fileTriggers, fill: "INSERT OR IGNORE INTO message_file(entry, message) " + fileLinksSql }
+};
 
 // Correlate by id: materializing the visible mail set for every receipt makes inbox time grow with history.
 const visibleMail = table => `EXISTS (SELECT 1 FROM message WHERE id=${table}.message)`;
@@ -100,5 +129,6 @@ export const tables = {
   seen: { key: "message", writer: "end", sees: visibleMail("seen"),
     hides: { end: "reader IN (SELECT name FROM me) OR reader IN (SELECT name FROM session)" } },
   unread: { key: "message", ref: row => "message/" + row.message,
-    sees: "reader IN (SELECT name FROM me) AND " + visibleMail("unread") }
+    sees: "reader IN (SELECT name FROM me) AND " + visibleMail("unread") },
+  message_file: { key: "message", sees: visibleMail("message_file") }
 };

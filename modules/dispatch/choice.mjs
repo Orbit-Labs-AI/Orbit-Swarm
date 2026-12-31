@@ -237,7 +237,48 @@ export function hasWaiters(hub, target) {
     .some(l => Object.keys(l.takes).some(id => accounts.has(id)));
 }
 
-export function width(hub, zone, work) {
+export function createDispatchContext(hub) {
+  const here = hub.modules.resource.here(hub);
+  const owner = hub.modules.resource.owner(hub);
+  const hereRow = hub.tables.resource.get(here);
+  const tz = hub.setting("tz");
+  const modelTrialEvery = hub.setting("modelTrialEvery");
+  const hasRemote = Boolean(hub.live.remoteHarnesses?.size) ||
+    hub.tables.resource.count("kind='machine' AND node != ?", here) > 0;
+  const hasLocalOffers = isPlay(hub) || hub.tables.harness?.count("state='good' AND use=1") > 0;
+  const hasAnyOffers = hasLocalOffers || Boolean(hub.live.remoteHarnesses?.size);
+  const hasActiveHalts = Boolean(hub.tables.halt && hub.store.value("SELECT 1 FROM halt_live WHERE until > ? LIMIT 1", hub.now()));
+  const hasActivePrefers = Boolean(hub.tables.prefer?.first("WHERE until IS NULL OR until>?", hub.now()));
+  const zoneRunning = new Map();
+  for (const r of hub.store.all(
+    `SELECT zone, count(*) AS n FROM session WHERE ${RUNNING} AND role NOT IN ('coord','verify')${hub.live.helm ? " AND machine = ?" : ""} GROUP BY zone`,
+    ...(hub.live.helm ? [hub.ledger.id] : [])
+  )) zoneRunning.set(r.zone ?? "", r.n);
+  const zones = new Map(), roles = new Map(), zoneHeld = new Map(), choicesCache = new Map();
+  return {
+    here, owner, hereRow, tz, modelTrialEvery, hasRemote, hasAnyOffers, hasActiveHalts, hasActivePrefers,
+    zoneRunning, zones, roles, zoneHeld, choicesCache,
+    zone(id) {
+      if (id == null) return undefined;
+      if (!zones.has(id)) zones.set(id, hub.tables.zone.get(id));
+      return zones.get(id);
+    },
+    role(task) {
+      const key = task.kind + "\0" + (task.spec?.v ?? "") + "\0" + (task.zone ?? "");
+      let r = roles.get(key);
+      if (r === undefined) { r = roleOf(hub, task); roles.set(key, r); }
+      return r;
+    },
+    heldZone(zone) {
+      const key = zone ?? "";
+      if (!zoneHeld.has(key)) zoneHeld.set(key, Boolean(hub.modules.stats?.held?.(hub, zone)));
+      return zoneHeld.get(key);
+    },
+    runningInZone(zone) { return zoneRunning.get(zone ?? "") ?? 0; }
+  };
+}
+
+export function width(hub, zone, work, ctx) {
   if (/^(account|provider)\//.test(zone)) {
     const ids = affected(hub, zone);
     return Math.max(0, ...[...ids].map(id => {
@@ -245,21 +286,33 @@ export function width(hub, zone, work) {
       return Math.min(account.width?.places ?? account.have.jobs, account.most?.jobs ?? Infinity);
     }));
   }
-  work ??= startable(hub);
-  const active = running(hub, "zone = ? AND role NOT IN ('coord','verify')", zone);
-  const cap = hub.tables.zone.get(zone)?.most ?? Infinity;
+  const active = ctx ? ctx.runningInZone(zone) : running(hub, "zone = ? AND role NOT IN ('coord','verify')", zone);
+  const cap = (ctx ? ctx.zone(zone) : hub.tables.zone.get(zone))?.most ?? Infinity;
+  if (active >= cap) return cap;
   const free = room(hub) ? 0 : Math.max(0, places(hub) - running(hub, "role != 'lead'"));
-  const here = hub.modules.resource.here(hub);
-  const chosen = [], reserved = new Map();
+  const here = ctx ? ctx.here : hub.modules.resource.here(hub);
+  const hasRemote = ctx ? ctx.hasRemote : (Boolean(hub.live.remoteHarnesses?.size) ||
+    hub.tables.resource.count("kind='machine' AND node != ?", here) > 0);
+  const hasAnyOffers = ctx ? ctx.hasAnyOffers : (isPlay(hub) || hub.tables.harness?.count("state='good' AND use=1") > 0 || Boolean(hub.live.remoteHarnesses?.size));
+  if (!hasAnyOffers || (!hasRemote && free <= 0)) return Math.min(cap, active);
+  work ??= startable(hub);
+  const chosen = [], reserved = new Map(), rankCache = new Map();
   let size = active, localAdded = 0;
   for (const first of work) {
-    if (size >= cap) break;
+    if (size >= cap || (!hasRemote && localAdded >= free)) break;
     if (first.zone !== zone) continue;
     const pack = packOf(hub, first);
     if (pack.some(t => chosen.some(c => meets(t, c)))) continue;
     const model = pack.find(t => t.model)?.model;
-    const order = !model ? rank(hub, { ...first, kind: roleOf(hub, first) }).order : undefined;
-    const chosenOffer = select(hub, model, { role: roleOf(hub, first), priority: first.priority, order, reserved, zone, person: first.person });
+    const role = ctx ? ctx.role(first) : roleOf(hub, first);
+    let order;
+    if (!model) {
+      const rKey = role + "\0" + (first.class ?? "") + "\0" + (first.zone ?? "") + "\0" +
+        (ctx && ctx.modelTrialEvery > 0 && first.number % ctx.modelTrialEvery === 0 ? first.number : "");
+      order = rankCache.get(rKey);
+      if (!order) { order = rank(hub, { ...first, kind: role }).order; rankCache.set(rKey, order); }
+    }
+    const chosenOffer = select(hub, model, { role, priority: first.priority, order, reserved, zone, person: first.person });
     if (!chosenOffer) continue;
     const remote = Boolean(chosenOffer.machine && chosenOffer.machine !== here);
     if (!remote && localAdded >= free) continue;
@@ -282,11 +335,43 @@ export const branchOf = (hub, task) => task.branch ?? ((hub.modules.repo.configu
   hub.tables.zone.get(task.zone)?.project) && typeOf(hub, task).take("branch") === "yes"
   ? `${task.zone}/${task.pack ?? task.id}` : undefined);
 
+function fastHold(hub, request, ctx) {
+  if (!ctx) return hold(hub, request);
+  if (ctx.hasActiveHalts && hub.modules.human?.halted?.(hub, request)?.length)
+    return { for: "person", say: "this work is on hold", lasting: false };
+  if (ctx.heldZone(request.zone))
+    return { for: "person", say: "this zone is on hold", lasting: false };
+}
+
+function claimCacheKey(task, request, role, ctx) {
+  if (ctx.hasActivePrefers) return null;
+  if (ctx.hasAnyOffers && !request.agent.model && ctx.modelTrialEvery > 0 && task.number % ctx.modelTrialEvery === 0) return null;
+  const a = request.agent;
+  return JSON.stringify([
+    request.what, request.person, request.priority, request.private, request.zone,
+    request.on, request.has, request.walls, request.disk,
+    a.model, a.family, a.effort, a.harness, a.can, a.window, a.apart,
+    role, task.kind, task.class ?? null
+  ]);
+}
+
 /** Single place deciding why a task cannot begin: hold, offer eligibility, and budget limits. */
-export function assessTask(hub, task, { estimates } = {}) {
-  const request = workClaim(hub, task), options = choices(hub, task, request);
-  let failure = hold(hub, request) ?? reason(request, options, hub.setting("tz"));
-  let available = options.filter(o => !ask(request, o));
+export function assessTask(hub, task, { estimates, ctx } = {}) {
+  const request = workClaim(hub, task, ctx);
+  const role = ctx ? ctx.role(task) : roleOf(hub, task);
+  const tz = ctx ? ctx.tz : hub.setting("tz");
+  const cKey = ctx ? claimCacheKey(task, request, role, ctx) : null;
+  let cached = cKey ? ctx.choicesCache.get(cKey) : undefined;
+  if (!cached) {
+    const options = choices(hub, task, request, undefined, ctx);
+    const baseFailure = reason(request, options, tz);
+    const available = options.filter(o => !ask(request, o));
+    cached = { options, baseFailure, available };
+    if (cKey) ctx.choicesCache.set(cKey, cached);
+  }
+  const { options } = cached;
+  let failure = fastHold(hub, request, ctx) ?? cached.baseFailure;
+  let available = cached.available;
   const feasible = available;
   let levels = [], needs = [];
   if (!failure) {
@@ -349,10 +434,11 @@ export function choiceWords(task, lang) {
   return lines.join("\n");
 }
 
-export function workClaim(hub, task) {
-  const limits = task.spec?.limits ?? {}, model = packOf(hub, task).find(t => t.model)?.model;
-  const node = hub.modules.resource.here(hub), row = hub.tables.resource.get(node);
-  return { what: task.spec?.trouble ? "repair" : roleOf(hub, task) === "plan" ? "plan" : "work", task: task.id, person: personOf(hub, task),
+export function workClaim(hub, task, ctx) {
+  const limits = task.spec?.limits ?? {}, model = (task.pack ? packOf(hub, task).find(t => t.model)?.model : task.model);
+  const row = ctx ? ctx.hereRow : hub.tables.resource.get(hub.modules.resource.here(hub));
+  const role = ctx ? ctx.role(task) : roleOf(hub, task);
+  return { what: task.spec?.trouble ? "repair" : role === "plan" ? "plan" : "work", task: task.id, person: personOf(hub, task),
     priority: task.priority, private: !!(task.private || task.spec?.private), zone: task.zone, trace: task.trace, on: limits.on,
     has: limits.has, walls: limits.walls, memory: row?.load?.each.memory[0],
     cores: row?.load?.each.cores[0], disk: limits.disk,
@@ -371,16 +457,16 @@ export function blockedBy(hub, id, caller) {
   return blocked;
 }
 
-export function choices(hub, task, request, ignore) {
-  const node = hub.modules.resource.here(hub), role = roleOf(hub, task);
+export function choices(hub, task, request, ignore, ctx) {
+  const node = ctx ? ctx.here : hub.modules.resource.here(hub), role = ctx ? ctx.role(task) : roleOf(hub, task);
   const supplies = hub.modules.resource.usable(hub, request);
   const machines = supplies.filter(x => x.resource.kind === "machine");
-  const fallback = !machines.length && request.person === hub.modules.resource.owner(hub);
+  const fallback = !machines.length && request.person === (ctx ? ctx.owner : hub.modules.resource.owner(hub));
   if (!machines.length && !fallback) return [];
   const places = fallback ? [{ resource: { id: node, node, person: request.person, state: "ready" } }] : machines;
   const machineIds = new Set(places.map(x => x.resource.node));
   const models = candidates(hub, role, null, request.person, request.zone, undefined, machineIds);
-  const ranking = request.agent.model ? undefined : rank(hub, { ...task, kind: role });
+  const ranking = models.length && !request.agent.model ? rank(hub, { ...task, kind: role }) : undefined;
   return places.flatMap(m => {
     const r = m.resource, host = r.node;
     const sandboxes = supplies.filter(x => x.resource.kind === "sandbox" && x.resource.node === host).flatMap(x => x.resource.has ?? []);

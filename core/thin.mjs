@@ -10,6 +10,7 @@ const retention = {
 export const limits = {
   keepEvents: { value: 400, say: "days to keep annual events" },
   keepDetails: { value: 30, say: "days to keep diagnostics and monthly events" },
+  keepProgramEvents: { value: 7, say: "extra days to keep events for lagging external programs" },
   logMost: { value: 8, say: "gigabytes for the event log" },
 };
 
@@ -70,13 +71,43 @@ export function cut(hub, chapter, zones, numbers) {
   });
 }
 
+function activeProgramReader(h, id, now) {
+  const hasDevice = Boolean(h.tables?.device), hasProgram = Boolean(h.tables?.program);
+  if (!hasDevice && !hasProgram) return true;
+  if (hasDevice) {
+    const dev = h.tables.device.get(id);
+    if (dev) return dev.kind === "program" && dev.state === "open" && dev.cut == null && (dev.until == null || dev.until > now);
+  }
+  if (hasProgram) {
+    const prog = h.tables.program.get(id);
+    if (prog) return prog.dropped == null && (prog.until == null || prog.until > now);
+  }
+  return false;
+}
+
+function programSafeSeq(h, now, { ignorePrograms = false } = {}) {
+  if (ignorePrograms) return null;
+  const graceDays = h.settings?.has("keepProgramEvents") ? h.setting("keepProgramEvents") : limits.keepProgramEvents.value;
+  if (!(graceDays > 0)) return null;
+  const graceMs = graceDays * DAY;
+  let min = null;
+  for (const row of h.store.all("SELECT name, seq, at FROM reader WHERE name GLOB 'program *'")) {
+    const id = row.name.slice("program ".length);
+    if (!activeProgramReader(h, id, now)) continue;
+    if (now - row.at > graceMs) continue;
+    if (min == null || row.seq < min) min = row.seq;
+  }
+  return min;
+}
+
 // Each boundary comes from a consumer, never the head allocator or the thinning cursor.
-function safeThrough(h) {
+function safeThrough(h, now = h.now(), options = {}) {
   const db = h.store;
   const positions = db.value("SELECT min(seq) FROM reader WHERE name='on' OR name GLOB 'follow *' OR name GLOB 'replay *'");
   const stuck = db.value("SELECT min(CAST(what AS INTEGER))-1 FROM stuck WHERE step LIKE '% on %'");
   const rest = db.value("SELECT min(since)-1 FROM rest");
-  return Math.min(...[h.seq, positions, stuck, rest].filter(n => n != null));
+  const programs = programSafeSeq(h, now, options);
+  return Math.min(...[h.seq, positions, stuck, rest, programs].filter(n => n != null));
 }
 
 const permanent = /^(access|member|grant|vote|decision)\.|\.(decided|erased)$/;
@@ -85,39 +116,54 @@ const evidence = new Set(["guard.held", "guard.set", "guard.recalled", "hub.key"
 
 const isOpenTrouble = row => Boolean(row && row.solved == null && row.state !== "solved" && row.state !== "left");
 
-function pinned(h, row) {
+function pinned(h, row, flags) {
   if (row.held || row.kind === "notice.settled") return true;
   const { trouble } = h.tables;
-  if (trouble) {
-    const open = trouble.columns.includes("state") ? "solved IS NULL AND (state IS NULL OR state NOT IN ('solved','left'))" : "solved IS NULL";
+  if (trouble && flags.hasOpenTrouble) {
+    const open = flags.troubleOpen;
     if (row.trouble != null && isOpenTrouble(trouble.get(row.trouble))) return true;
-    if (trouble.columns.includes("log")) {
-      const seq = h.ledger && trouble.columns.includes("hub") ? (row.sourceSeq ?? row.seq) : row.seq;
-      const hubFilter = h.ledger && trouble.columns.includes("hub") ? "hub=? AND " : "";
-      const hubArgs = h.ledger && trouble.columns.includes("hub") ? [row.origin ?? h.ledger.id] : [];
-      const logMatch = trouble.columns.includes("opened") ? "(log=? OR opened=?)" : "log=?";
-      const logArgs = trouble.columns.includes("opened") ? [seq, seq] : [seq];
+    if (flags.hasLog) {
+      const seq = h.ledger && flags.hasHub ? (row.sourceSeq ?? row.seq) : row.seq;
+      const hubFilter = h.ledger && flags.hasHub ? "hub=? AND " : "";
+      const hubArgs = h.ledger && flags.hasHub ? [row.origin ?? h.ledger.id] : [];
+      const logMatch = flags.hasOpened ? "(log=? OR opened=?)" : "log=?";
+      const logArgs = flags.hasOpened ? [seq, seq] : [seq];
       if (trouble.first(`WHERE ${open} AND ${hubFilter}${logMatch}`, ...hubArgs, ...logArgs)) return true;
     }
   }
   if (!row.ref || !h.modules.watch) return false;
-  if (h.store.value(`SELECT 1 FROM job j JOIN answer a ON a.body=CAST(j.id AS TEXT)
+  if (flags.hasBegunJob && h.store.value(`SELECT 1 FROM job j JOIN answer a ON a.body=CAST(j.id AS TEXT)
     WHERE j.ref=? AND a.state='begun' LIMIT 1`, row.ref)) return true;
-  if (!trouble) return false;
-  const open = trouble.columns.includes("state") ? "solved IS NULL AND (state IS NULL OR state NOT IN ('solved','left'))" : "solved IS NULL";
-  if (trouble.columns.includes("thing") && trouble.first(`WHERE ${open} AND thing=?`, row.ref)) return true;
+  if (!trouble || !flags.hasOpenTrouble) return false;
+  const open = flags.troubleOpen;
+  if (flags.hasThing && trouble.first(`WHERE ${open} AND thing=?`, row.ref)) return true;
   const [type, id] = row.ref.split("/");
-  return (type === "task" || type === "session") && trouble.columns.includes(type) && trouble.first(`WHERE ${open} AND ${type}=?`, id);
+  return (type === "task" || type === "session") && (type === "task" ? flags.hasTask : flags.hasSession) && trouble.first(`WHERE ${open} AND ${type}=?`, id);
 }
 
 // One ordered packet covers all four horizons. A permanent row may still shed unpinned diagnostics.
-function packet(h, now, end, days) {
+function packet(h, now, end, days, options = {}) {
   const db = h.store, zones = new Map(), drop = [], clear = [];
   const pos = db.value("SELECT seq FROM reader WHERE name='thin events'") ?? 0;
-  const safe = Math.min(end, safeThrough(h));
+  const safe = Math.min(end, safeThrough(h, now, options));
   if (pos >= safe) return false;
+  const { trouble } = h.tables;
+  const cols = trouble ? new Set(trouble.columns) : null;
+  const troubleOpen = cols?.has("state") ? "solved IS NULL AND (state IS NULL OR state NOT IN ('solved','left'))" : "solved IS NULL";
+  const flags = {
+    troubleOpen,
+    hasOpenTrouble: Boolean(trouble && db.value(`SELECT 1 FROM ${trouble.source} WHERE ${troubleOpen} LIMIT 1`)),
+    hasLog: Boolean(cols?.has("log")),
+    hasHub: Boolean(cols?.has("hub")),
+    hasOpened: Boolean(cols?.has("opened")),
+    hasThing: Boolean(cols?.has("thing")),
+    hasTask: Boolean(cols?.has("task")),
+    hasSession: Boolean(cols?.has("session")),
+    hasBegunJob: Boolean(h.modules.watch && db.value("SELECT 1 FROM answer WHERE state='begun' LIMIT 1")),
+  };
+  const PACKET_LIMIT = 500;
   const rows = db.each(`SELECT seq,at,kind,zone,ref,held,trouble,origin,sourceSeq,detail IS NOT NULL AS evidence FROM event
-    WHERE seq>? AND seq<=? ORDER BY seq LIMIT 3000`, pos, safe);
+    WHERE seq>? AND seq<=? ORDER BY seq LIMIT ${PACKET_LIMIT}`, pos, safe);
   let seq = pos, seen = 0;
   for (const e of rows) {
     seq = e.seq;
@@ -139,11 +185,11 @@ function packet(h, now, end, days) {
     const expired = Object.hasOwn(span, keep) && e.at < now - span[keep] * DAY &&
       !permanent.test(kind) && !evidence.has(kind);
     if (!expired && !(e.evidence && e.at < now - span.detail * DAY)) continue;
-    if (pinned(h, e)) continue;
+    if (pinned(h, e, flags)) continue;
     (expired ? drop : clear).push(seq);
     if (drop.length + clear.length === 200) break;
   }
-  const done = seq >= safe || seen < 3000 && drop.length + clear.length < 200;
+  const done = seq >= safe || seen < PACKET_LIMIT && drop.length + clear.length < 200;
   h.commit(() => {
     if (clear.length) db.run("UPDATE event SET detail=NULL WHERE seq IN (SELECT value FROM json_each(?))", JSON.stringify(clear));
     if (drop.length) {
@@ -158,6 +204,9 @@ function packet(h, now, end, days) {
 
 export async function thin(h) {
   const db = h.store, now = h.now(), end = h.seq;
+  for (const row of db.all("SELECT name FROM reader WHERE name GLOB 'program *'")) {
+    if (!activeProgramReader(h, row.name.slice("program ".length), now)) db.run("DELETE FROM reader WHERE name=?", row.name);
+  }
   const month = h.setting("keepDetails"), configured = h.setting("keepEvents");
   const year = Math.min(configured, db.value("SELECT made FROM reader WHERE name='thin budget'") ?? configured);
   while (!h.closing && !h.rest && packet(h, now, end, { month, year })) await scheduler.yield();
@@ -186,6 +235,11 @@ export async function thin(h) {
     if (h.closing || h.rest) return;
   }
   if (bytes <= budget) return;
+  const pinnedByProgram = programSafeSeq(h, now) != null && programSafeSeq(h, now) < safeThrough(h, now, { ignorePrograms: true });
+  if (pinnedByProgram) {
+    while (!h.closing && !h.rest && packet(h, now, end, { month, year }, { ignorePrograms: true })) await scheduler.yield();
+    if (h.closing || h.rest) return;
+  }
   const days = Math.max(90, Math.floor(year * .9));
   if (days >= year) return h.emit("hub.disk", { level: 2, data: { bytes, budget } });
   h.commit(() => {

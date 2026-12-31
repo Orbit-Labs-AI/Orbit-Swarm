@@ -211,8 +211,12 @@ function raise(hub, input, caller, batch) {
   if (decision.action === "refuse") throw fail(decision.code ?? "usage", decision.say);
   if (decision.action === "join") {
     const target = exactOpen ?? inhibitedBy;
+    if (input.eventSeq != null && target.body?.eventSeq === input.eventSeq) {
+      return { id: target.id, state: target.state, joined: false, count: target.count };
+    }
     const count = target.count + 1;
-    save(hub, target, { count, about: [...new Set([...target.about, ...about])] });
+    const nextBody = input.eventSeq != null ? { ...target.body, eventSeq: input.eventSeq } : target.body;
+    save(hub, target, { count, about: [...new Set([...target.about, ...about])], ...(input.eventSeq != null && { body: nextBody }) });
     waitFor(hub, tasks, target.id, caller.name);
     hub.count("human.joined");
     return { id: target.id, state: target.state, joined: true, inhibited: Boolean(decision.inhibited), count };
@@ -228,7 +232,8 @@ function raise(hub, input, caller, batch) {
     files: q.files ?? [], link: q.link, steps: normalizeSteps(q.steps), ask: data.ask, decidedWithout: input.decidedWithout,
     ...(input.repair && { repair: input.repair }),
     vote: input.vote || undefined, prior: priorSettled ? { ...priorSettled, again: input.again } : undefined,
-    pendingReason: pendingReason ?? undefined, delegatedFrom: delegatedFrom.size ? Object.fromEntries(delegatedFrom) : undefined
+    pendingReason: pendingReason ?? undefined, delegatedFrom: delegatedFrom.size ? Object.fromEntries(delegatedFrom) : undefined,
+    ...(input.eventSeq != null && { eventSeq: input.eventSeq })
   };
   if (type.rootType === "plan") body.pinnedPoints = input.pinnedPoints ?? pointsOf(hub, data.request).filter(p => p.mark && p.agreed == null);
   if (type.rootType === "finished") body.pinnedPoints = input.pinnedPoints ?? pointsOf(hub, data.request);

@@ -159,7 +159,7 @@ Web 工作台、星空拓扑与历史回放、统一 CLI/HTTP/MCP 接口、PWA �
 | [`surface`](../modules.md#surface) | 3 | 25 | 7 | 1 | `KRN-02`, `KRN-03`, `LIB-04`, `WEB-01`, `WEB-03`, `API-01`, `API-03`, `API-04`, `UPD-01` |
 | [`env`](../modules.md#env) | 0 | 0 | 0 | 0 | `WAL-01`, `WAL-02` |
 | [`task`](../modules.md#task) | 5 | 13 | 6 | 24 | `TSK-01`, `TSK-02`, `TSK-03` |
-| [`message`](../modules.md#message) | 4 | 8 | 5 | 10 | `MSG-01`, `MSG-02` |
+| [`message`](../modules.md#message) | 5 | 8 | 5 | 10 | `MSG-01`, `MSG-02` |
 | [`context`](../modules.md#context) | 20 | 12 | 9 | 15 | `LIB-01`, `LIB-02`, `LIB-04` |
 | [`price`](../modules.md#price) | 3 | 1 | 1 | 1 | `OPS-02` |
 | [`usage`](../modules.md#usage) | 4 | 0 | 0 | 0 | `OPS-02` |
@@ -179,7 +179,7 @@ Web 工作台、星空拓扑与历史回放、统一 CLI/HTTP/MCP 接口、PWA �
 | [`human`](../modules.md#human) | 21 | 27 | 9 | 28 | `STR-04`, `IAM-01`, `TSK-03`, `TEM-02`, `TEM-03`, `TEM-04`, `TEM-05` |
 | [`trouble`](../modules.md#trouble) | 13 | 9 | 2 | 11 | `OPS-01` |
 | [`watch`](../modules.md#watch) | 7 | 12 | 2 | 15 | `STR-01`, `STR-02`, `STR-03`, `WEB-03`, `SEC-02` |
-| [`learn`](../modules.md#learn) | 0 | 0 | 0 | 0 | `HRN-05` |
+| [`learn`](../modules.md#learn) | 0 | 0 | 0 | 2 | `HRN-05` |
 | [`translate`](../modules.md#translate) | 1 | 1 | 0 | 1 | `EXT-03` |
 
 ## 核心数据表

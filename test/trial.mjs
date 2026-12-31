@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-const [scene = "lively", port = "4890", given] = process.argv.slice(2), root = given ?? fs.mkdtempSync(path.join(os.tmpdir(), "swarm-trial-")), CODE = path.resolve(import.meta.dirname, "..");
+const [scene = "lively", port = process.env.SWARM_PORT ?? "4890", given] = process.argv.slice(2), root = given ?? fs.mkdtempSync(path.join(os.tmpdir(), "swarm-trial-")), CODE = path.resolve(import.meta.dirname, "..");
 const mark = path.join(root, "trial"), isBack = fs.existsSync(mark); // a trial that was stopped goes on where it was
 if (given && fs.existsSync(given) && !isBack) throw new Error("ROOT is a new folder of its own: " + given + " is there already");
 fs.mkdirSync(path.join(root, "state"), { recursive: true });

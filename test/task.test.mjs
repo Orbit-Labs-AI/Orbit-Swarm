@@ -166,3 +166,18 @@ test("S2-10 & S1-09(2) Round-1 return includes run ID, counts and output; task.c
   assert.match(zhText, /原因：check failed/);
   assert.doesNotMatch(zhText, /Why:/);
 });
+
+test("S5-07(5b) task.graph prints Can begin now: none and lists ready tasks waiting on overlap instead of a dangling header", async t => {
+  const { move } = await import("../modules/task.mjs");
+  const hub = kernel(t);
+  hub.tables.zone.put({ id: "ledger", title: "Ledger", opened: hub.now(), state: "open" });
+  const active = addTask(hub, { id: "active-1", zone: "ledger", title: "Edit ledger core", spec: { areas: ["src/ledger.mjs"] } }, "user");
+  const blocked = addTask(hub, { id: "ready-2", zone: "ledger", title: "Add badge helper", spec: { areas: ["src/ledger.mjs"] } }, "user");
+  move(hub, active.id, "doing", "user");
+  assert.equal(hub.tables.task.get(blocked.id).state, "ready");
+  const g = hub.read("graph", { zone: "ledger" });
+  assert.deepEqual(g.ready, []);
+  assert.match(g.say, /Can begin now: none/);
+  assert.match(g.say, /Ready, waiting on active work, pack, or zone:/);
+  assert.match(g.say, new RegExp(`T${blocked.number} \\[ready\\] ready-2`));
+});

@@ -30,12 +30,12 @@ swarm harness list
 Codex · 0.180.0 · good · 7/7 steps passed
 ```
 
-试用时，Agent 要启动、收一条消息、执行一条命令，在一轮中间被叫停，结束后再打开，还要记得先前说过的话。这会用到你的账户，所以要写明用哪个模型，并加上 `--spend`；有哪些模型，用 `swarm model list` 查看。2026 年 12 月 31 日试用一次，Codex 用了 21 秒、0.7 美分，Pi 用了 8 秒、0.06 美分。通过试用的程序才会得到任务。网页上在**运行**里可以看到：
+试用共七步：Agent 要启动，收到消息，使用工具，在一轮中间被叫停，结束，之后接着做，还要记得先前说过的话。这会用到你的账户，所以要写明用哪个模型，并加上 `--spend`；有哪些模型，用 `swarm model list` 查看。2026 年 12 月 31 日试用一次，Codex 用了 21 秒、0.7 美分，Pi 用了 8 秒、0.06 美分。通过试用的程序才会得到任务。网页上在**运行**里可以看到：
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/steps/tried-zh-dark.webp">
-    <img src="../assets/steps/tried-zh-light.webp" alt="三个 Agent 程序：Codex、Claude Code 和 Pi，写明版本、账户和模型，试用的每一步都打了勾：启动、收消息、使用工具、可以叫停、之后继续、记得先前的内容。" width="1064">
+    <img src="../assets/steps/tried-zh-light.webp" alt="三个 Agent 程序：Codex、Claude Code 和 Pi，写明版本、账户和模型，试用的每一步都打了勾：启动、收到消息、使用工具、中途停下、结束、接着做、记得之前。" width="1064">
   </picture>
 </p>
 
@@ -80,11 +80,12 @@ swarm harness set codex --most 2
 ## 6. 自己和它一起做
 
 ```sh
-swarm agent start "核对两个码头的名称" --zone harbour
-swarm attach ada
+swarm zone open piers "码头的名称"
+swarm agent start "核对两个码头的名称" --zone piers --name scout
+swarm attach scout
 ```
 
-第一行让一个 Agent 去做需求以外的一件事。第二行在你的终端里打开这个 Agent 自己的界面，整段对话都在；你离开以后它接着做。你自己已经开着的对话，在已登记的代码仓库目录里输入 `swarm enter`（在其他目录可加上 `--zone`），也能参加进来。每个 Agent 都有自己的一页，写明它在做什么、花了多少、开始时得到了什么：
+第一行开一个分区，也就是项目里有自己的 Agent 的一部分。第二行让一个 Agent 在那里做一件需求以外的事；不写 `--name` 时，服务器会取一个名字并显示出来。第三行在你的终端里打开这个 Agent 自己的界面，整段对话都在；你离开以后它接着做。你自己已经开着的对话，在已登记的代码仓库目录里输入 `swarm enter`（在其他目录可加上 `--zone`），也能参加进来。每个 Agent 都有自己的一页，写明它在做什么、花了多少、开始时得到了什么；下面这一页来自一个更大的项目：
 
 <p align="center">
   <picture>

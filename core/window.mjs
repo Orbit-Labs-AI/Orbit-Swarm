@@ -84,7 +84,8 @@ function open(hub, reach) {
         }
         using add = db.prepare("INSERT INTO me VALUES(?)");
         for (const name of a.names) add.run(name);
-        const actorPerson = !a.caller.as && a.caller.trust !== "outside" && a.caller.person !== "guest" ? a.caller.person ?? null : null;
+        const isProgram = a.caller.role === "program" || Boolean(a.caller.name && a.caller.name !== a.caller.person && hub.tables.session?.get(a.caller.name)?.origin === "program");
+        const actorPerson = !a.caller.as && a.caller.trust !== "outside" && a.caller.person !== "guest" && !isProgram ? a.caller.person ?? null : null;
         using meta = db.prepare("INSERT INTO meta VALUES(?,?,?,?,?,?,?,?,?)");
         meta.run(Number(a.global === 5), a.caller.name, Number(a.global >= 3), Number(a.global > 0 || !!a.shelf),
           Number(a.global >= 1), Number(a.caller.person === "guest" || a.caller.as === "guest"), a.rootPlan?.task ?? null,

@@ -1,11 +1,11 @@
 /* A table whose first column is the thing and whose others say what holds for it. */
 .wide-table { overflow-x: auto; scrollbar-width: none; }
 .wide-table table { width: 100%; border-spacing: 0; }
-.wide-table :is(th, td) { height: 48px; padding: var(--s4) var(--s24) var(--s4) 0; border-bottom: 1px solid var(--line); text-align: start; white-space: nowrap; }
+.wide-table :is(th, td) { height: 48px; padding: var(--s4) var(--s16) var(--s4) 0; border-bottom: 1px solid var(--line); text-align: start; white-space: nowrap; }
 .wide-table thead th { height: 36px; color: var(--soft); font-size: var(--small); font-weight: var(--regular); }
 .wide-table :is(th, td):last-child { width: 1%; padding-inline-end: 0; }
 .wide-table tbody th { font-weight: var(--bold); }
-.wide-table th small { display: block; font-weight: var(--regular); }
+.wide-table th small { display: block; min-width: 20ch; font-weight: var(--regular); white-space: normal; }
 .wide-table .soft { color: var(--soft); font-weight: var(--regular); }
 .wide-table .warn { color: var(--warn); }
 .wide-table .bad { color: var(--bad); }
@@ -53,7 +53,6 @@
 .care .bad { color: var(--bad); }
 .server section > * + * { margin-top: var(--s8); }
 @container pane (max-width: 759px) {
-  .wide-table :is(th, td) { padding-inline-end: var(--s16); }
   /* on a phone a row is a small block with everything in it, and what a cell says has its name beside it */
   :is(.limits, .trials) :is(table, tbody) { display: block; }
   :is(.limits, .trials) thead, .limits td:empty { display: none; }

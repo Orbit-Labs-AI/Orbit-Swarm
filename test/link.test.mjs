@@ -224,6 +224,33 @@ test("I6 a late sole copy pins the last history and pauses bulk writes, never th
   assert.doesNotThrow(() => hub.checkWrite({ name: "write" }, {}, local));
 });
 
+test("I6 CopyProgress preserves lag, delayed state and pinnedBytes backpressure across hub restart", async t => {
+  const file = join(root, "copy-lag-restart.sqlite");
+  const samples = { name: "samples", shared: ["payload"], sql: "CREATE TABLE payload (id INTEGER PRIMARY KEY, body TEXT)", tables: { payload: {} } };
+  let now = Date.UTC(2026, 11, 31, 10, 0, 0);
+  const first = kernel(t, file);
+  first.use(samples);
+  first.now = () => now;
+  await first.start();
+  first.setTo("ledgerMost", [1, 14]);
+  await first.do("link.init", { words: ["main"] });
+  first.peer.remember("spare", "1".repeat(64));
+  first.tables.payload.add({ body: "x".repeat(1024 * 1024) });
+  await stop(first);
+
+  // Two hours later, restart the hub with spare still offline
+  now += 2 * 3600 * 1000;
+  const second = kernel(t, file);
+  second.use(samples);
+  second.now = () => now;
+  await second.start();
+  const behind = second.peer.progress.behind("spare");
+  assert.equal(behind.seconds, 7200);
+  assert.equal(second.peer.progress.delayed, true);
+  assert.ok(second.ledger.pinnedBytes() > 1024 * 1024);
+  assert.throws(() => second.checkWrite({ name: "write" }, {}, local), { code: "full" });
+});
+
 test("M7 a copy five minutes behind is named once, opens trouble at an hour and reports catching up", { timeout: 5000 }, async t => {
   const a = kernel(t), b = kernel(t);
   let now = Date.now();

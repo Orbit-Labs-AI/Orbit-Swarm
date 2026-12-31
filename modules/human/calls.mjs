@@ -46,6 +46,12 @@ export function reconsider(hub, event) {
   for (const person of row.to) planBell(hub, person);
 }
 
+export function replanOnSetting(hub, event) {
+  if (!hub.live.bells || !["tz", "habits", "callAfter", "callsMost"].includes(event.data?.name)) return;
+  for (const { person } of hub.store.all(`SELECT DISTINCT j.value AS person FROM notice n,json_each(n.[to]) j
+    WHERE n.era IS NULL AND n.state='open'`)) planBell(hub, person);
+}
+
 function channels(hub, person, urgent) {
   const rows = hub.store.all("SELECT end,calls,push IS NOT NULL AS push FROM bell WHERE person=?", person);
   return rows.filter(d => (d.calls === "all" || urgent && d.calls === "urgent") &&

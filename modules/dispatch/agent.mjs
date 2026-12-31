@@ -206,13 +206,17 @@ export function joinAgent(hub) {
         fail("right", "this entrance is closed");
       if (who.trust === "outside" || who.person === "guest" || who.as === "guest")
         fail("right", "this entrance is closed");
+      if (who.end != null && (typeof who.end !== "string" || !who.end))
+        fail("right", "this entrance is closed");
       const human = who.name === "user" || hub.tables.person.get(who.name)?.state === "open";
       const session = !human && hub.tables.session.get(who.name);
       if (!human && (!session || session.ended || (session.machine !== from && session.hub !== from)))
         fail("right", "this entrance is closed");
+      if (session && who.end && session.end && who.end !== session.end)
+        fail("right", "this entrance is closed");
       caller = session
-        ? { name: session.name, person: session.person ?? "user", trust: "swarm", end: session.end }
-        : { name: who.name, person: who.name, trust: who.name === "user" ? "swarm" : "member", ...(who.as && { as: who.as }) };
+        ? { name: session.name, person: session.person ?? "user", trust: session.person && session.person !== "user" ? "member" : "swarm", end: session.end ?? who.end }
+        : { name: who.name, person: who.name, trust: who.name === "user" ? "swarm" : "member", ...(who.end && { end: who.end }), ...(who.as && { as: who.as }) };
     }
     const page = await agentWords(hub, name, query ?? {}, caller, { localOnly: true });
     if (!page) fail("away", "its machine is away");

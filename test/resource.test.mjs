@@ -140,6 +140,30 @@ test("Obs4 agents see their person's resources without private load/windows/shar
   assert.deepEqual(accessRead(hub, "resources", {}, guest).rows, []);
   const preview = { ...local, as: "alice" };
   assert.deepEqual(accessRead(hub, "resources", {}, preview).rows, []);
+
+  // Isolated-zone owner resources must never leak to a zone-confined program door or an outside-zone agent
+  await hub.do("zone.open", { args: { id: "docs", title: "Docs" } }, local);
+  await hub.do("zone.open", { args: { id: "secret", title: "Secret", isolated: true } }, local);
+  hub.tables.resource.put({
+    id: "owner-secret-gpu", kind: "thing", person: "user", node: "here", zone: "secret",
+    have: { jobs: 1 }, free: { jobs: 1 }, state: "ready", why: "private-reason", n: 1, seen: 1
+  });
+  hub.tables.resource.put({
+    id: "owner-docs-box", kind: "thing", person: "user", node: "here", zone: "docs",
+    have: { jobs: 1 }, free: { jobs: 1 }, state: "ready", why: "docs-only", n: 1, seen: 1
+  });
+  const prog = await hub.do("program.add", { args: { name: "docbot", right: "see", zone: ["docs"], token: true } }, local);
+  const devRow = hub.tables.device.first("WHERE kind='program' AND session=?", prog.name ?? "docbot");
+  const progCaller = { person: "user", name: devRow.session, session: devRow.session, role: "program", zone: "docs", end: devRow.id, trust: "swarm", proof: null };
+  const progList = accessRead(hub, "resources", {}, progCaller).rows;
+  assert.deepEqual(progList.map(r => r.id), ["owner-docs-box"], "docs-only program door must not see isolated secret or global owner resources");
+  assert.throws(() => accessRead(hub, "resource", { id: "owner-secret-gpu" }, progCaller), { status: 404 });
+
+  // Owner's agent in core still sees unzoned owner resources, but NOT owner's isolated secret zone resource
+  const kaIds = accessRead(hub, "resources", {}, ka).rows.map(r => r.id).sort();
+  assert.ok(kaIds.includes("here"), "agent still sees unzoned person resource");
+  assert.equal(kaIds.includes("owner-secret-gpu"), false, "agent outside secret zone must not see isolated-zone resource");
+  assert.throws(() => accessRead(hub, "resource", { id: "owner-secret-gpu" }, ka), { status: 404 });
 });
 
 test("S5-07(3) harness set --most lowers account width even when old width lacked base and preserves backoff", async t => {

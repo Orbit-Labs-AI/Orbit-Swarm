@@ -2,7 +2,7 @@
 
 [English](invite.md) | 简体中文 | [全部教程](../README.zh-CN.md#教程)
 
-写给已经有看板、想让别人参与其中一部分的人。照做以后，同事在自己的电脑上，用自己的 Agent 和账户工作，只看得到你给他的分区，而你随时可以结束。这项功能在同一台机器上的几个服务器之间试过，还没有在不同的电脑之间试过。
+写给已经有看板、想让别人参与其中一部分的人。照做以后，同事在自己的电脑上，用自己的 Agent 和账户工作，只看得到你给他的分区，而你随时可以结束。我们用两台 Mac 在私有网络里走过这些步骤。
 
 ## 1. 开一个入口
 
@@ -100,7 +100,7 @@ mara  open  mara
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/steps/rights-zh-dark.webp">
-    <img src="../assets/steps/rights-zh-light.webp" alt="项目的各个分区，写明协调员和未完成的任务数，以及林曼和罗西在每个分区能做什么：工作、发言，或者什么也看不到。" width="788">
+    <img src="../assets/steps/rights-zh-light.webp" alt="项目的各个分区，写明协调员和未完成的任务数，以及林曼和西奥在每个分区能做什么：工作、发言，或者什么也看不到。" width="788">
   </picture>
 </p>
 

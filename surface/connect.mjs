@@ -13,10 +13,13 @@ const harnesses = [
     probe: ["login", "status"], trial: ["exec", "--skip-git-repo-check"] },
   { id: "pi", name: "Pi", hint: "Configure a provider key with 'swarm key add'.",
     probe: ["--list-models", "--no-mcp"], trial: ["-p", "--no-mcp"] },
-  { id: "gemini", name: "Gemini CLI", model: "gemini-2.5", hint: "Run 'gemini auth' to sign in." },
-  { id: "opencode", name: "OpenCode", hint: "Run 'opencode auth' to sign in." },
   { id: "agy", name: "Antigravity", hint: "Sign in to Antigravity.", acp: ["acp"] },
-  { id: "dsh", name: "DeepSeek Harness", model: "deepseek", hint: "Set your DeepSeek credentials in dsh." }
+  { id: "dsh", name: "DeepSeek Harness", model: "deepseek-v4-flash", hint: "Set your DeepSeek credentials in dsh.", acp: ["acp"] },
+  { id: "opencode", name: "OpenCode", hint: "Run 'opencode auth login' to sign in.", acp: ["acp"] },
+  { id: "copilot", name: "GitHub Copilot CLI", model: "gpt-4.1", hint: "Run 'copilot login' to sign in.", acp: ["--acp"] },
+  { id: "qwen", name: "Qwen Code", hint: "Configure a model or run 'qwen' to sign in.", acp: ["--acp"] },
+  { id: "kimi", name: "Kimi", hint: "Run 'kimi login' to sign in.", acp: ["acp"] },
+  { id: "goose", name: "goose", hint: "Run 'goose configure' to set up a provider.", acp: ["acp"] }
 ];
 
 function signedIn(id, output) {
@@ -28,21 +31,21 @@ function signedIn(id, output) {
   return /\b(?:logged\s*in|authenticated)\b/i.test(output) && !/\b(?:not\s+(?:logged\s*in|authenticated|signed\s*in)|logged\s*out|unauthenticated)\b/i.test(output);
 }
 
-function probeAcp(executable, args, timeout = 5000) {
+function probeAcp(executable, args, timeout = 8000, env = process.env) {
   return new Promise(resolve => {
-    const child = spawn(executable, args, { stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(executable, args, { stdio: ["pipe", "pipe", "pipe"], env });
     let out = "", settled = false;
-    const finish = ok => { if (settled) return; settled = true; clearTimeout(timer); try { child.stdin.end(); child.kill("SIGTERM"); } catch {} resolve(ok); };
-    const timer = setTimeout(() => { try { child.kill("SIGKILL"); } catch {} finish(false); }, timeout);
-    child.on("error", () => finish(false));
-    child.on("close", () => finish(false));
+    const finish = res => { if (settled) return; settled = true; clearTimeout(timer); try { child.stdin.end(); child.kill("SIGTERM"); } catch {} resolve(res); };
+    const timer = setTimeout(() => { try { child.kill("SIGKILL"); } catch {} finish(null); }, timeout);
+    child.on("error", () => finish(null));
+    child.on("close", () => finish(null));
     child.stdout.setEncoding("utf8").on("data", chunk => {
       out += chunk;
       for (const line of out.split("\n")) {
         if (!line.trim()) continue;
         try {
           const m = JSON.parse(line);
-          if (m.id === 2) finish(Boolean(m.result?.sessionId));
+          if (m.id === 2) finish(m.result ?? null);
         } catch {}
       }
     });
@@ -54,13 +57,61 @@ function probeAcp(executable, args, timeout = 5000) {
   });
 }
 
-async function probe(harness, executable) {
-  const options = { timeout: 5000, maxBuffer: 1024 * 1024 };
+function acpModels(result) {
+  const opt = result?.configOptions?.find(o => o.category === "model" || o.id === "model");
+  const flat = (opt?.options ?? []).flatMap(o => Array.isArray(o?.options) ? o.options : [o]).filter(Boolean);
+  return flat.length ? flat : (result?.models?.availableModels ?? []).map(m => ({ value: m.modelId, name: m.name }));
+}
+
+function isConfiguredOpencodeModel(value) {
+  const id = String(value ?? "").trim();
+  if (!id) return false;
+  return !id.startsWith("opencode/") || (!/-free$/.test(id) && id !== "opencode/big-pickle");
+}
+
+async function probeOpencodeStandalone(executable, options) {
+  try {
+    const listed = await run(executable, ["models", "--standalone"], options);
+    const models = (listed.stdout ?? "").split("\n").map(l => l.trim()).filter(l => /^\S+\/\S+$/.test(l));
+    if (models.some(isConfiguredOpencodeModel)) return true;
+    const auth = await run(executable, ["auth", "list", "--standalone"], options);
+    const text = (auth.stdout ?? "").trim();
+    return Boolean(text) && !/no authenticated integrations/i.test(text);
+  } catch {
+    return null;
+  }
+}
+
+async function probe(harness, executable, { env = process.env } = {}) {
+  const options = { timeout: 8000, maxBuffer: 1024 * 1024, env };
   let version = "unknown";
   try {
     const info = await run(executable, ["--version"], options);
     version = info.stdout.trim().split("\n")[0] || version;
-    if (harness.acp) return { version, signedIn: await probeAcp(executable, harness.acp, 5000) };
+    if (harness.acp) {
+      if (harness.id === "opencode") {
+        const standalone = await probeOpencodeStandalone(executable, options);
+        if (standalone !== null) return { version, signedIn: standalone };
+      }
+      const result = await probeAcp(executable, harness.acp, 8000, env);
+      let ok = Boolean(result?.sessionId);
+      if (ok && harness.id === "dsh") {
+        const opts = acpModels(result);
+        if (opts.length === 1 && opts[0].value === '["deepseek-official","deepseek-v4-flash"]' && !opts[0].description) ok = false;
+      }
+      if (ok && harness.id === "opencode") {
+        const opts = acpModels(result);
+        const hasConfigured = opts.some(m => isConfiguredOpencodeModel(m.value));
+        if (!hasConfigured) {
+          try {
+            const auth = await run(executable, ["auth", "list", "--standalone"], options)
+              .catch(() => run(executable, ["auth", "list"], options));
+            if (/no authenticated integrations/i.test(auth.stdout ?? "")) ok = false;
+          } catch {}
+        }
+      }
+      return { version, signedIn: ok };
+    }
     if (!harness.probe) return { version, signedIn: false };
     const result = await run(executable, harness.probe, options);
     const output = harness.id === "codex" ? result.stdout + "\n" + result.stderr : result.stdout;

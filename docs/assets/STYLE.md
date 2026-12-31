@@ -50,7 +50,7 @@ All plates tell the same Tuesday, 15 December 2026, ten past three: a swarm make
 ## Take them again
 
 ```sh
-node tools/pictures/take.mjs             # every plate
+node tools/pictures/take.mjs             # every plate and step
 node tools/pictures/take.mjs zh dark way # one of them
 node tools/pictures/take.mjs social      # the picture for links, social-en.jpg and social-zh.jpg
 node tools/pictures/draw.mjs             # every diagram

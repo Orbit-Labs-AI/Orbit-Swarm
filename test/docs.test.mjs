@@ -13,14 +13,17 @@ import { declare, split, take } from "../core/text.mjs";
 import { OFFLINE_COMMANDS } from "../surface/program.mjs";
 import { packCore } from "../tools/pack.mjs";
 import { signRelease } from "../tools/sign.mjs";
+import { MODULES } from "../core/modules.mjs";
 import { local } from "../core/rights.mjs";
 import { kernel } from "./kernel.mjs";
 
 /** The pages for people, by their English path; each has a Chinese one beside it. */
-const PAGES = ["README.md", ...["docs", "docs/guide", "docs/wiki"].flatMap(dir => fs.readdirSync(path.join(CODE, dir))
+const PAGES = ["README.md", "CONTRIBUTING.md", "SECURITY.md", ...["docs", "docs/guide", "docs/wiki", "docs/release"].flatMap(dir => fs.readdirSync(path.join(CODE, dir))
   .filter(name => name.endsWith(".md") && !name.endsWith(".zh-CN.md") && (dir !== "docs" || name === "README.md")).map(name => dir + "/" + name))];
 const chinese = file => file.replace(/\.md$/, ".zh-CN.md");
-const DOC_FILES = [...PAGES.flatMap(file => [file, chinese(file)]), "CONTRIBUTING.md", "SECURITY.md"];
+const DOC_FILES = PAGES.flatMap(file => [file, chinese(file)]);
+/** The module that the README shows, as whoever saves it has it. */
+const shown = async file => (await import("data:text/javascript;base64," + Buffer.from(/\x60{3}js\n([\s\S]*?)\n\x60{3}/.exec(page(file))[1]).toString("base64"))).finished;
 const page = file => fs.readFileSync(path.join(CODE, file), "utf8");
 const prose = file => page(file).replace(/\x60{3}[\s\S]*?\x60{3}/g, "");
 /** The name by which GitHub lets one jump to a heading. */
@@ -261,12 +264,12 @@ function lookUp(hub, [first, second, ...rest]) {
 }
 const PLAIN = new Set(["up", "down", "restart"]);
 
-test("L2 every swarm command and client snippet in the documents is one that the program has, with the arguments it takes", t => {
-  const hub = kernel(t), errors = [];
+test("L2 every swarm command and client snippet in the documents is one that the program has, with the arguments it takes", async t => {
+  const hub = kernel(t, ":memory:", [...MODULES, await shown("README.md")]), errors = [];
   let checked = 0;
   for (const rel of DOC_FILES) {
     for (const { raw, args, named } of extractSwarmCommands(page(rel))) {
-      if (args[0] === "finished" || !args.length) continue; // the module that the README shows how to add
+      if (!args.length) continue;
       checked++;
       const words = args.filter(word => !["--json", "--dry", "--help"].includes(word)).map(word => word.replace(/^--no-/, "--"));
       try {
@@ -292,6 +295,17 @@ test("L2 every swarm command and client snippet in the documents is one that the
   assert.ok(checked >= 200, "only " + checked + " commands were found");
 });
 
+test("the module in the README is whole: registered as the guide says, it has its help, its right and its answer", async t => {
+  const hub = kernel(t, ":memory:", [...MODULES, await shown("README.md")]), ask = caller => hub.do("finished", { words: ["core"] }, caller);
+  assert.equal(...(await Promise.all(["README.md", "README.zh-CN.md"].map(shown))).map(one => String(one.verbs.finished.run)));
+  assert.match(page("guide/module.md"), /load\("finished"\),[^\n]*core\/modules\.mjs/);
+  await hub.start();
+  await hub.do("zone.open", { words: ["core", "Map"] }, local);
+  assert.match(JSON.stringify(await ask(local)), /nothing yet/);
+  hub.tx(() => hub.emit("task.done", { ref: "task/core-1", zone: "core", by: "user", data: { title: "Draw the pier" } }));
+  assert.match(JSON.stringify(await ask(local)), /Draw the pier/);
+});
+
 /** These ask a person, another machine, the keeper or an agent's own files; the stranger's walk below and the tests of their parts go through them. */
 const ELSEWHERE = /^(?:run|wait|next|follow|key\.add|harness\.try|talk\.|link\.|public\.on|server\.)/;
 
@@ -302,7 +316,7 @@ test("L2 a running board understands every printed command: it may lack the numb
   for (const rel of PAGES) {
     const body = page(rel), json = /\x60{3}json\n([\s\S]*?)\n\x60{3}/.exec(body)?.[1];
     for (const { raw, args, named } of extractSwarmCommands(body)) {
-      const found = !named && args[0] !== "finished" && lookUp(hub, args.filter(word => word !== "--json" && word !== "--dry").map(word => word.replace(/^~/, tmp)));
+      const found = !named && lookUp(hub, args.filter(word => word !== "--json" && word !== "--dry").map(word => word.replace(/^~/, tmp)));
       if (!found?.name || ELSEWHERE.test(found.name)) continue;
       const file = found.words.find(word => /\.(?:json|md)$/.test(word) && !word.includes(":")), given = split(found.words), from = file && path.join(CODE, file);
       const text = file && { name: path.basename(from), text: fs.existsSync(from) ? fs.readFileSync(from, "utf8") : json ?? "# Nothing" };

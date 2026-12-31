@@ -14,7 +14,7 @@ import { compressTarGz, extractArchiveSafe, inspectTar, packTar } from "../core/
 import { packCore, packPi } from "../tools/pack.mjs";
 import {
   decodeKeychainSecret, DEFAULT_KEYCHAIN_SERVICE, generateKeyPairInKeychain,
-  readPrivateKeyFromKeychain, readPublicKeyFromKeychain, signRelease
+  readPrivateKeyFromKeychain, readPublicKeyFromKeychain, signRelease, signReleaseAsync
 } from "../tools/sign.mjs";
 
 function makeTemp(t) {
@@ -472,4 +472,44 @@ test("release workflow builds all four targets twice, keeps signing keys out of 
   for (const ref of uses) {
     assert.match(ref, /@[0-9a-f]{40}$/, "action must be pinned by 40-char commit SHA: " + ref);
   }
+});
+
+test("signReleaseAsync produces byte-identical archives, signatures, SHA256SUMS, and index across targets and pack --no-archives skips archives", async t => {
+  const tmp = makeTemp(t);
+  const { repo, fakeNode } = makeFakeRepo(tmp, "0.1.1-rc.1");
+  const key = generateKeyPair();
+  const built = "2026-12-31T16:00:00Z";
+  const stageSync = path.join(tmp, "stage-sync");
+  const stageAsync = path.join(tmp, "stage-async");
+  const outSync = path.join(tmp, "out-sync");
+  const outAsync = path.join(tmp, "out-async");
+
+  const targets = ["darwin-arm64", "linux-arm64"];
+  const syncTrees = targets.map(target => packCore({ repoDir: repo, outDir: stageSync, version: "0.1.1-rc.1", target, built, nodeBin: fakeNode, archives: false }).treeDir);
+  const asyncTrees = targets.map(target => {
+    execFileSync(process.execPath, [
+      path.resolve(import.meta.dirname, "../tools/pack.mjs"),
+      "--repo", repo, "--out", stageAsync, "--version", "0.1.1-rc.1",
+      "--target", target, "--built", built, "--node", fakeNode, "--no-archives"
+    ], { stdio: "pipe" });
+    return path.join(stageAsync, `orbit-swarm-0.1.1-rc.1-${target}`);
+  });
+  assert.equal(fs.readdirSync(stageAsync).some(f => f.endsWith(".tar.gz") || f.endsWith(".tar.xz")), false, "--no-archives must not create tarballs");
+
+  const syncRes = signRelease({
+    coreTrees: syncTrees, outDir: outSync, privateKeyPem: key.private_pem,
+    keyEpoch: 1, version: "0.1.1-rc.1", minVersion: "0.1.0", channel: "beta",
+    publishedAt: built, xz: true
+  });
+  const asyncRes = await signReleaseAsync({
+    coreTrees: asyncTrees, outDir: outAsync, privateKeyPem: key.private_pem,
+    keyEpoch: 1, version: "0.1.1-rc.1", minVersion: "0.1.0", channel: "beta",
+    publishedAt: built, xz: true, jobs: 2
+  });
+
+  assert.deepEqual(fs.readdirSync(outAsync).sort(), fs.readdirSync(outSync).sort());
+  for (const name of fs.readdirSync(outSync)) {
+    assert.deepEqual(fs.readFileSync(path.join(outAsync, name)), fs.readFileSync(path.join(outSync, name)), `mismatch for ${name}`);
+  }
+  assert.equal(asyncRes.shaSumsText, syncRes.shaSumsText);
 });

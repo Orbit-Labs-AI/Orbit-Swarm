@@ -132,10 +132,10 @@ export const signOf = (session) => sign(session.state === "waiting" ? "model" : 
 /** Each model has a shape and a color of its own, the same in lists, charts and the picture of the swarm: solid, around the middle of 10 px, all of one weight. */
 export const MODELS = {
   opus: { name: "Opus 5.6", maker: "Anthropic", id: "claude-opus-5-6", shape: "M5 .4a4.600 4.600 0 1 0 0 9.200A4.600 4.600 0 0 0 5 .4Z" },
-  astra: { name: "Astra 6.3", maker: "OpenAI", id: "gpt-6.3-astra", shape: "M.9.9h8.200v8.200H.9z" },
-  neon: { name: "Neon 4", maker: "Google", id: "gemini-4-neon", shape: "M5-.5l5.500 9.600H-.5z" },
+  astra: { name: "GPT-6.3 Astra", maker: "OpenAI", id: "gpt-6.3-astra", shape: "M.9.9h8.200v8.200H.9z" },
+  neon: { name: "Gemini 4 Neon", maker: "Google", id: "gemini-4-neon", shape: "M5-.5l5.500 9.600H-.5z" },
   opus55: { name: "Opus 5.5", maker: "Anthropic", id: "claude-opus-5-5", shape: "M2.450.6h5.100L10.100 5 7.550 9.400h-5.100L-.1 5z" },
-  helium: { name: "Helium", maker: "Google", id: "gemini-helium", shape: "M5-.6 10.600 5 5 10.600-.6 5z" },
+  helium: { name: "Gemini Helium", maker: "Google", id: "gemini-helium", shape: "M5-.6 10.600 5 5 10.600-.6 5z" },
   minimax: { name: "MiniMax M4", maker: "MiniMax", id: "MiniMax-M4", shape: "M3.050-.1h3.900v3.150h3.150v3.900H6.950v3.150h-3.900V6.950H-.1v-3.900h3.150z" },
   deepseek: { name: "DeepSeek Flash", maker: "DeepSeek", id: "deepseek-flash", shape: "M5 10.500-.5.9h11z" },
   kimi: { name: "Kimi K3.2", maker: "Moonshot", id: "k3.2-flash", shape: "M6.600.2A5 5 0 1 0 9.800 6.400 4 4 0 0 1 6.600.2Z" },

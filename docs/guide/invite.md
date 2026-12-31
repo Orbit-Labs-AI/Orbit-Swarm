@@ -2,7 +2,7 @@
 
 English | [简体中文](invite.zh-CN.md) | [All tutorials](../README.md#tutorials)
 
-For whoever runs a board and wants somebody else to work on a part of it. Afterwards your colleague works on his own computer, with his own agents and his own account, sees the zone you gave him and nothing else, and you can end it at any time. This has been tried between servers on one machine, not yet between separate computers.
+For whoever runs a board and wants somebody else to work on a part of it. Afterwards your colleague works on his own computer, with his own agents and his own account, sees the zone you gave him and nothing else, and you can end it at any time. We have gone through these steps with two Macs on a private network.
 
 ## 1. Open a way in
 

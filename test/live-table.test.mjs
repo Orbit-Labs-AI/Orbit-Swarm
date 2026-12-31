@@ -42,7 +42,7 @@ test("H11 formatReportTable reports pass, experimental, not signed in, limit rea
       usage: null, notes: "handshake only"
     },
     {
-      harness: "gemini", version: "0.74.1", model: null, status: "not signed in",
+      harness: "qwen", version: "0.35.1", model: null, status: "not signed in",
       ready: false, heard1: false, sandboxSwarm: false, taskHanded: false,
       helper: null, resumeChecked: false, resumeOk: false, asksCount: 0, askedCount: 0,
       usage: null, notes: "API key missing"
@@ -52,9 +52,9 @@ test("H11 formatReportTable reports pass, experimental, not signed in, limit rea
   assert.match(table, /\| codex \| 0\.180\.0 \| gpt-5\.6-luna \| pass \|/);
   assert.match(table, /\| claude \| 2\.1\.358 \| claude-haiku-5-5 \| limit reached \|/);
   assert.match(table, /\| dsh \| 0\.0\.1 \| deepseek-v4-flash \| experimental \|/);
-  assert.match(table, /\| gemini \| 0\.74\.1 \| - \| not signed in \|/);
+  assert.match(table, /\| qwen \| 0\.35\.1 \| - \| not signed in \|/);
   assert.match(table, /incomplete — unknown price on: codex/);
-  assert.match(table, /No account \/ not signed in here: gemini/);
+  assert.match(table, /No account \/ not signed in here: qwen/);
   assert.match(table, /Account allowance reached here: claude/);
   assert.match(table, /Experimental \/ unverified conversation: dsh/);
 });

@@ -34,7 +34,7 @@ export const plates = {
     layout: above(
       beside(
         above(window("order", 472, 490, () => "", { css: plain + few, act: paste }), window("checks", 472, 306, task("ends"), { css: plain + bare, act: (page) => page.reach("Done when") })),
-        window("plan", 448, 812, (names) => "#/tasks?of=" + names.ashore, { css: plain + few })),
+        window("plan", 448, 812, (names) => "#/tasks?of=" + names.ashore, { css: plain + few + ".node .why { display: none !important; }" })),
       window("task", INNER, 456, task("ends"), { css: plain + quiet })
     )
   },
@@ -66,7 +66,7 @@ export const plates = {
   },
   figures: {
     grounds: ["light", "dark"],
-    layout: above(window("flow", INNER, 460, () => "#/stats"), beside(window("target", 460, 640, task("module fast"), { css: plain + quiet }), window("models", 460, 640, () => "#/stats", { css: plain, act: view("Models") })))
+    layout: above(window("flow", INNER, 460, () => "#/stats"), beside(window("target", 460, 640, task("module fast"), { css: plain + quiet }), window("models", 460, 640, () => "#/stats", { css: plain + few, act: view("Models") })))
   },
   terminal: {
     grounds: ["light", "dark"],
@@ -169,7 +169,7 @@ async function paste(page, words) {
 export const social = {
   width: 1280, height: 640,
   css: "nav, .stage > :not(.picture, .seat), main > :not(.stage), .zone { display: none !important; } #app { grid-template-columns: minmax(0, 1fr) !important; } .pane, main { margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; max-width: none !important; } .stage, .picture { position: absolute !important; inset: 0 !important; width: 1280px !important; height: 640px !important; margin: 0 !important; }",
-  words: { en: "Coding agents of any harness plan, talk, build and test as one swarm.", zh: "让不同工具里的编程 Agent 一起规划、沟通、开发和测试。" }
+  words: { en: "Claude Code, Codex, Pi and other coding agents plan, build and check one project together.", zh: "让 Claude Code、Codex、Pi 等编程 Agent 一起规划、开发和检查同一个项目。" }
 };
 
 export const windowsOf = (part) => part.name ? [part] : (part.beside ?? part.above).flatMap(windowsOf);

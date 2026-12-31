@@ -382,6 +382,8 @@ see its report | 见它的报告
 handed over | 已交接
 handover cancelled | 交接已取消
 handed in | 已提交
+This account is signed out. Sign in to use it, or choose Skip. | 该账户当前未登录。请登录以启用，或选择跳过。
+1 task waits for this account. | 有 1 个任务在等这个账户。
 verification finished | 测试已完成
 another round is needed | 需要再做一轮
 submission replaced | 已有新的提交

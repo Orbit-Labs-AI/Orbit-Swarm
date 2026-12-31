@@ -30,12 +30,15 @@ test("M7.1 up cannot report a working board while it is resting; the owner can r
   t.after(() => board.stop());
   const { swarm } = board;
   await swarm("server", "rest", "--on");
-  await assert.rejects(swarm("up"), { code: 5, stderr: /swarm server rest --off/ });
+  for (const command of ["up", "restart"]) {
+    await assert.rejects(swarm(command), { code: 5, stderr: /swarm server rest --off/ });
+  }
   assert.match(await swarm("state"), /swarm server rest --off/);
   assert.match(await swarm("server", "show"), /swarm server rest --off/);
   await swarm("server", "rest", "--off");
   assert.doesNotMatch(await swarm("state"), /swarm server rest --off/);
   assert.match(await swarm("up"), /http:\/\/127\.0\.0\.1/);
+  assert.match(await swarm("restart"), /hub runs again/);
 });
 
 // Real keepers and an offline snapshot exercise the guide's whole-disk recovery path.
@@ -57,6 +60,7 @@ test("S46 a solo disk image refuses work, then returns through a verified offlin
     });
     assert.equal(up.code, 5);
     assert.match(up.stderr, /swarm server backup/);
+    await assert.rejects(swarm("restart"), { code: 5, stderr: /swarm server restore/ });
     assert.match(await swarm("server", "show"), /swarm server restore/);
     await assert.rejects(swarm("agent", "list"), { code: 5, stderr: /swarm server restore/ });
   } finally {

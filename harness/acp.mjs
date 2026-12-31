@@ -17,14 +17,40 @@ export function acp(d) {
       const input = [rpc({ id: 1, method: "initialize", params: { protocolVersion: 1, clientCapabilities: {} } }),
         rpc({ id: 2, method: "session/new", params: { cwd: run.cwd ?? process.cwd(), mcpServers: [] } })].join("\n") + "\n";
       const { code, out } = await run(argv(d.start ?? [], {}), { input, ms: 15000, until: m => m.id === 2 });
-      const messages = responses(out), result = messages.find(m => m.id === 2)?.result;
-      const version = messages.find(m => m.id === 1)?.result?.agentInfo?.version;
+      const messages = responses(out), r2 = messages.find(m => m.id === 2), result = r2?.result;
+      let version = messages.find(m => m.id === 1)?.result?.agentInfo?.version;
+      if (!version || version === "0.0.1") {
+        try {
+          const v = await run([d.program, "--version"], { ms: 5000 });
+          const parsed = v.out?.trim().split("\n")[0]?.match(/\d+\.\d+\.\d+(?:-[\w.]+)?/)?.[0];
+          if (parsed) version = parsed;
+        } catch {}
+      }
       const option = result?.configOptions?.find(o => o.category === "model" || o.id === "model");
       const models = option?.options?.flatMap(o => o.options ?? [o]).map(o => ({ id: o.value, name: o.name })) ??
         result?.models?.availableModels?.map(o => ({ id: o.modelId, name: o.name })) ?? d.models ?? [];
-      const ok = !code && !!result?.sessionId;
-      return { version, signed: ok ? "unknown" : "no", accounts: ok ? [d.id] : [], models,
-        why: ok ? null : "could not open a conversation" };
+      let ok = !code && !!result?.sessionId;
+      const rawOptions = flatOptions(option);
+      let signed = ok ? "unknown" : "no";
+      if (ok && d.id === "dsh") {
+        const placeholderOnly = rawOptions.length === 1
+          && rawOptions[0].value === '["deepseek-official","deepseek-v4-flash"]'
+          && !rawOptions[0].description;
+        if (placeholderOnly) { ok = false; signed = "no"; }
+      }
+      if (ok && d.id === "opencode") {
+        const hasConfigured = models.some(m => !m.id.startsWith("opencode/") || (!/-free$/.test(m.id) && m.id !== "opencode/big-pickle"));
+        if (!hasConfigured) {
+          try {
+            let auth = await run([d.program, "auth", "list", "--standalone"], { ms: 5000 });
+            if (auth.code) auth = await run([d.program, "auth", "list"], { ms: 5000 });
+            if (/no authenticated integrations/i.test(auth.out ?? "")) { ok = false; signed = "no"; }
+          } catch {}
+        }
+      }
+      const errMsg = r2?.error?.message;
+      const why = ok ? null : (signed === "no" || (errMsg && /auth|sign|login|credential|provider/i.test(errMsg)) ? "not signed in" : "could not open a conversation");
+      return { version, signed, accounts: ok ? [d.id] : [], models, why };
     },
     ...(d.screen && { screen: s => ({ argv: argv(s.talk ? d.screen : [], s), env: {} }) }),
     start(s, kit = {}) {
@@ -88,14 +114,15 @@ function read(line, wire) {
         Array.isArray(params?.options) && params.toolCall) {
       finishReply(w, add);
       const choices = {};
-      for (const opt of params.options) if (Object.hasOwn(choice, opt?.kind)) choices[choice[opt.kind]] = opt.optionId;
+      for (const opt of params.options) if (Object.hasOwn(choice, opt?.kind)) choices[choice[opt.kind]] ??= opt.optionId;
       w.asks = [...w.asks.filter(a => a.id !== id), { id, choices }];
-      const { title, name, rawInput } = params.toolCall;
-      add("asks", { id, what: title, tool: name, detail: JSON.stringify(rawInput), choices: Object.keys(choices) });
+      const { title, name, kind, rawInput } = params.toolCall;
+      add("asks", { id, what: title, tool: name ?? kind ?? title ?? "tool", detail: JSON.stringify(rawInput), choices: Object.keys(choices) });
     } else if (method === "session/update") {
       // Loading replays old words, receipts and usage. Only the outstanding prompt can have new ones.
       if (same && w.phase === "prompt" && !update(params?.update, w, add)) return odd();
     } else {
+      if (id == null && /^(?:_|(?:qwen|craft|opencode|kimi|goose|copilot|dsh|agy)\/)/.test(method)) return answer;
       if (id != null) lines.push(rpc({ id, error: { code: -32601, message: "Method not found" } }));
       return odd();
     }
@@ -159,17 +186,49 @@ function read(line, wire) {
   return answer;
 }
 
+function flatOptions(option) {
+  return (option?.options ?? []).flatMap(o => Array.isArray(o?.options) ? o.options : [o]).filter(Boolean);
+}
+
+function matchModelOption(option, wanted) {
+  const items = flatOptions(option);
+  if (!items.length) return wanted;
+  const hit = items.find(o => o.value === wanted)
+    ?? items.find(o => o.name === wanted)
+    ?? items.find(o => typeof o.value === "string" && (o.value.endsWith("/" + wanted) || o.value.includes('"' + wanted + '"')));
+  return hit ? hit.value : wanted;
+}
+
+function matchModeOption(option, names) {
+  const items = flatOptions(option);
+  for (const name of names) {
+    const hit = items.find(o => o.value === name
+      || (typeof o.value === "string" && o.value.endsWith("#" + name))
+      || (typeof o.name === "string" && o.name.toLowerCase() === name));
+    if (hit) return hit.value;
+  }
+  return undefined;
+}
+
 function settings(w, options) {
   const list = [];
   const model = options.find(o => o.category === "model" || o.id === "model");
-  if (model && w.model && model.currentValue !== w.model) list.push({ configId: model.id, value: w.model });
+  if (model && w.model) {
+    const resolved = matchModelOption(model, w.model);
+    if (resolved && model.currentValue !== resolved) list.push({ configId: model.id, value: resolved });
+  }
   const effort = options.find(o => o.category === "thought_level" || o.id === "reasoning_effort");
   if (effort && w.effort && effort.currentValue !== w.effort) list.push({ configId: effort.id, value: w.effort });
   const mode = options.find(o => o.category === "mode" || o.id === "mode");
-  const names = w.trust === "look" ? ["plan"] : ["auto", "accept-edits"];
-  const value = names.find(v => mode?.options?.some(o => o.value === v));
+  const names = w.trust === "look" ? ["plan"] : ["auto", "accept-edits", "auto-edit", "yolo"];
+  const value = matchModeOption(mode, names);
   if (w.trust === "look" && !value) throw new Error("this harness has no read-only mode");
   if (value && mode.currentValue !== value) list.push({ configId: mode.id, value });
+  const perms = options.find(o => o.category === "permissions" || o.id === "allow_all");
+  if (perms && w.trust !== "look") {
+    const permValue = matchModeOption(perms, ["on", "auto"]);
+    if (permValue && perms.currentValue !== permValue) list.push({ configId: perms.id, value: permValue });
+  }
   return list;
 }
 
@@ -199,14 +258,14 @@ function update(u, w, add) {
   }
   switch (u.sessionUpdate) {
     case "user_message_chunk": case "agent_thought_chunk": break;
-    case "available_commands_update": case "config_option_update": case "current_mode_update": case "session_info_update": break;
+    case "available_commands_update": case "config_option_update": case "current_mode_update": case "session_info_update": case "plan": case "mode_update": case "session_title_update": break;
     case "agent_message_chunk":
       if (text) w.reply = (w.reply ?? "") + text;
       if (w.reply?.length >= 65536) finishReply(w, add);
       break;
     case "tool_call":
       finishReply(w, add);
-      add("step", { id, tool: u.name ?? u.kind, text: u.title });
+      add("step", { id, tool: u.name ?? u.kind ?? u.title ?? "tool", text: u.title });
       break;
     case "tool_call_update":
       if (["failed", "completed"].includes(u.status)) {

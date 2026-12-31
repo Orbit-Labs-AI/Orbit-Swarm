@@ -7,7 +7,7 @@
  * plus optional shift resume recall. Prints a capability + cost table.
  *
  * Usage:
- *   node test/live.mjs claude codex pi agy dsh gemini opencode
+ *   node test/live.mjs claude codex pi agy dsh opencode copilot qwen kimi goose
  *   node test/live.mjs --play
  *   node test/live.mjs codex pi --record /path/to/dir --bin dsh=/path/to/dsh
  */
@@ -21,16 +21,19 @@ import { pathToFileURL } from "node:url";
 import { adapter } from "../harness/index.mjs";
 import * as host from "../host/process.mjs";
 
-export const DEFAULT_HARNESSES = ["claude", "codex", "pi", "agy", "dsh", "gemini", "opencode"];
+export const DEFAULT_HARNESSES = ["claude", "codex", "pi", "agy", "dsh", "opencode", "copilot", "qwen", "kimi", "goose"];
 
 export const DEFAULT_MODELS = {
   claude: "claude-haiku-5-5",
   codex: "gpt-5.6-luna",
   pi: null,
   agy: "gemini-helium",
-  dsh: null,
-  gemini: null,
+  dsh: "deepseek-v4-flash",
   opencode: "opencode/deepseek-v4.1-flash-free",
+  copilot: "gpt-4.1",
+  qwen: null,
+  kimi: null,
+  goose: null,
   play: "play"
 };
 
@@ -40,8 +43,11 @@ export const DEFAULT_EFFORTS = {
   pi: "low",
   agy: "low",
   dsh: "low",
-  gemini: null,
   opencode: null,
+  copilot: null,
+  qwen: null,
+  kimi: null,
+  goose: null,
   play: null
 };
 

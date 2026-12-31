@@ -197,7 +197,8 @@ function recommendations(hub, m, recipients, rules) {
   const keys = parsed?.map(c => c.key);
   if (keys ? !keys.includes(recommend) || !because?.trim() : !propose?.trim())
     fail("usage", "recommend one of the options and give a reason: --recommend small --because why; for a free answer use --propose text");
-  const [first, why] = firstOf(m.text), title = first.replace(/[.。]$/, ""), source = "message/" + m.id;
+  const clean = m.text.replace(/^(?:@(?:(?:zone|task|item):)?[\w.*:-]+(?:\/[\w.*-]+)?[\s,:，：]+)+/, "").trim() || m.text;
+  const [first, why] = firstOf(clean), title = first.replace(/[.。]$/, ""), source = "message/" + m.id;
   return named.map(({name}) => compact({ type: "question", by: m.sender, to: [name], zone: m.zone, source, why,
     cause: source + ":" + name, title, data: { about: source, title }, options: parsed,
     recommend, because, propose, vote: m.kind === "vote", files: m.files, due: m.due, silence: "wait" }));

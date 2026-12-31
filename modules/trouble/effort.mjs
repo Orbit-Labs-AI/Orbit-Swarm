@@ -49,7 +49,7 @@ export function diagnostic(hub, session, task) {
         input: checked.text, most, timeoutMs: REVIEW_MS, signal: hub.signal });
     } catch {
       if (hub.closing) return "unsure";
-      if (++brake.failures === 3) hub.emit("session.stuck", { ref: "session/" + session.name, zone, by: "hub", level: 2,
+      if (++brake.failures === 3) hub.emit("session.stuck", { ref: "session/" + session.name, zone, by: "hub", level: 1,
         text: hub.setting("userLanguage") === "zh" ? "进度判断连续失败三次，已暂停。请重新检查 Harness。" :
           "Progress checks paused after three failures. Check the harness again to resume.",
         data: { who: session.name, code: "diagnostic.paused", task: task.id } });

@@ -2,7 +2,7 @@
 
 English | [简体中文](07-people-and-machines.zh-CN.md) | [All chapters](../README.md#wiki)
 
-For whoever isn't alone on a board, or has a second computer. Afterwards you know what a zone keeps apart, what a member's computer holds, and what goes on when a line breaks. The steps are in [Invite a colleague](../guide/invite.md). All of this has been tested between servers on one machine; a trial between separate computers is still to come.
+For whoever isn't alone on a board, or has a second computer. Afterwards you know what a zone keeps apart, what a member's computer holds, and what goes on when a line breaks. The steps are in [Invite a colleague](../guide/invite.md). On 31 December 2026 this was tried between two Macs on a private network, with scripted agents: both kept the same record, worked on while the line was cut for a minute and caught up afterwards; when the lead was killed, the other took over and shut the old one out as it came back; a member's agents ran on his own machine, saw only his zone, and lost it within a second when it was taken from him.
 
 <p align="center">
   <picture>

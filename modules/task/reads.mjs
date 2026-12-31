@@ -381,15 +381,22 @@ function graph(hub, args, view, startable) {
   const all = new Map(rows.map(t => [t.id, t])), critical = criticalPath(rows), levels = depths(rows);
   const behind = Object.fromEntries(reaches(rows)), depth = levels.size ? Math.max(...levels.values()) + 1 : 0;
   const next = args.period ? [] : view.owner ? startable(hub).filter(t => all.has(t.id)) : rows.filter(t => t.state === "ready");
+  const nextIds = new Set(next.map(t => t.id));
+  const blockedReady = args.period ? [] : rows.filter(t => t.state === "ready" && !nextIds.has(t.id));
   const say = !rows.length
     ? (requests.length
       ? [some(requests.length, "open request") + ", no subtasks yet:", ...requests.slice(0, 20).map(t => "- " + line(rowOf(t, t.needs, view)))].join("\n")
       : "nothing is open")
     : [
       some(rows.length, "open task") + ", " + depth + " steps deep",
-      "The longest chain: " + critical.map(id => "T" + all.get(id).number).join(" → "), "Can begin now:",
+      "The longest chain: " + critical.map(id => "T" + all.get(id).number).join(" → "),
+      next.length ? "Can begin now:" : "Can begin now: none",
       ...next.slice(0, 20).map(t => "- " + line(rowOf(t, t.needs, view)) +
-        (t.members?.length > 1 ? " with " + (t.members.length - 1) + " more of its pack" : "") + ", " + (behind[t.id] ?? 0) + " behind it")
+        (t.members?.length > 1 ? " with " + (t.members.length - 1) + " more of its pack" : "") + ", " + (behind[t.id] ?? 0) + " behind it"),
+      ...(blockedReady.length ? [
+        "Ready, waiting on active work, pack, or zone:",
+        ...blockedReady.slice(0, 20).map(t => "- " + line(rowOf(t, t.needs, view)) + ", " + (behind[t.id] ?? 0) + " behind it")
+      ] : [])
     ].join("\n");
   return { critical, depth, ready: next.map(t => t.id), behind, say };
 }

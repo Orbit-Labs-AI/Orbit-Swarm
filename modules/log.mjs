@@ -415,6 +415,7 @@ export const actor = name => {
   if (name === "user") return "The owner";
   if (name === "checks") return "The automated check";
   const model = /-t\d+-(?:test-)?([a-z]+)\d*(?:-\d+)?$/.exec(name)?.[1];
+  if (model === "play") return name;
   if (model === "deepseek") return "DeepSeek";
   if (model === "minimax") return "MiniMax";
   return model ? model[0].toUpperCase() + model.slice(1) : name;

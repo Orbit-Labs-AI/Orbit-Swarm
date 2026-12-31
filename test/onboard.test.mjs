@@ -117,6 +117,73 @@ test("J7.2 connect discovers harnesses, discloses cost & 20s limit, never runs s
   const rEmptyZh = await connectHarnesses({ pathEnv: path.join(tmp, "empty"), lang: "zh" });
   assert.match(rEmptyZh.say, /未找到/);
   assert.match(rEmptyZh.say, /swarm pi install/);
+  assert.equal(rEmpty.checked.includes("gemini"), false, "Gemini CLI is retired from connect");
+  for (const id of ["agy", "dsh", "opencode", "copilot", "qwen", "kimi", "goose"]) {
+    assert.ok(rEmpty.checked.includes(id), `connect checks ${id}`);
+  }
+});
+
+test("connect probes ACP harnesses (dsh, opencode --standalone, copilot, qwen, kimi, goose) truthfully without starting opencode daemon", async t => {
+  const tmp = makeTemp(t);
+  const unsignedDir = path.join(tmp, "unsigned");
+  const signedDir = path.join(tmp, "signed");
+  const acpTouch = path.join(tmp, "opencode-acp-called");
+  fs.mkdirSync(unsignedDir);
+  fs.mkdirSync(signedDir);
+
+  const acpStub = (ver, flag, r2) => `#!/bin/sh
+if [ "$1" = "--version" ]; then echo "${ver}"; exit 0; fi
+if [ "$1" = "${flag}" ]; then
+  printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"agentInfo":{"version":"${ver}"}}}' '${r2}'
+  sleep 1; exit 0
+fi
+exit 1
+`;
+
+  // Unsigned set: dsh placeholder-only, opencode --standalone builtin-free + no auth, copilot/qwen/kimi/goose auth errors
+  fs.writeFileSync(path.join(unsignedDir, "dsh"), acpStub("0.4.0-rc.2", "acp",
+    '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s-dsh","configOptions":[{"id":"model","category":"model","options":[{"value":"[\\\"deepseek-official\\\",\\\"deepseek-v4-flash\\\"]","name":"deepseek-v4-flash"}]}]}}'), { mode: 0o755 });
+  fs.writeFileSync(path.join(unsignedDir, "opencode"), `#!/bin/sh
+if [ "$1" = "--version" ]; then echo "2.7.0"; exit 0; fi
+if [ "$1" = "models" ] && [ "$2" = "--standalone" ]; then printf "opencode/big-pickle\nopencode/hy4-flash-free\n"; exit 0; fi
+if [ "$1" = "auth" ] && [ "$2" = "list" ] && [ "$3" = "--standalone" ]; then echo "No authenticated integrations"; exit 0; fi
+if [ "$1" = "acp" ]; then echo called > "${acpTouch}"; exit 1; fi
+exit 1
+`, { mode: 0o755 });
+  fs.writeFileSync(path.join(unsignedDir, "copilot"), acpStub("1.0.129", "--acp", '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"Authentication required"}}'), { mode: 0o755 });
+  fs.writeFileSync(path.join(unsignedDir, "qwen"), acpStub("0.35.1", "--acp", '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"Not authenticated"}}'), { mode: 0o755 });
+  fs.writeFileSync(path.join(unsignedDir, "kimi"), acpStub("2.12.0", "acp", '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"Login required"}}'), { mode: 0o755 });
+  fs.writeFileSync(path.join(unsignedDir, "goose"), acpStub("1.64.0", "acp", '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"No provider configured"}}'), { mode: 0o755 });
+
+  const rUnsigned = await connectHarnesses({ pathEnv: unsignedDir, noTry: true });
+  for (const id of ["dsh", "opencode", "copilot", "qwen", "kimi", "goose"]) {
+    const row = rUnsigned.harnesses.find(h => h.id === id);
+    assert.ok(row, `unsigned ${id} discovered`);
+    assert.equal(row.signedIn, false, `unsigned ${id} must report signedIn=false`);
+  }
+  assert.equal(fs.existsSync(acpTouch), false, "opencode standalone probe must not spawn opencode acp");
+
+  // Signed set: dsh with discovered catalog description, opencode with configured model, copilot/qwen/kimi/goose open session
+  fs.writeFileSync(path.join(signedDir, "dsh"), acpStub("0.4.0-rc.2", "acp",
+    '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s-dsh","configOptions":[{"id":"model","category":"model","options":[{"value":"[\\\"deepseek-official\\\",\\\"deepseek-v4-flash\\\"]","name":"deepseek-v4-flash","description":"DeepSeek V4 Flash"}]}]}}'), { mode: 0o755 });
+  fs.writeFileSync(path.join(signedDir, "opencode"), `#!/bin/sh
+if [ "$1" = "--version" ]; then echo "2.7.0"; exit 0; fi
+if [ "$1" = "models" ] && [ "$2" = "--standalone" ]; then printf "opencode/big-pickle\nstandin/standin-model\n"; exit 0; fi
+if [ "$1" = "acp" ]; then echo called > "${acpTouch}"; exit 1; fi
+exit 1
+`, { mode: 0o755 });
+  fs.writeFileSync(path.join(signedDir, "copilot"), acpStub("1.0.129", "--acp", '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s-cop"}}'), { mode: 0o755 });
+  fs.writeFileSync(path.join(signedDir, "qwen"), acpStub("0.35.1", "--acp", '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s-qwen"}}'), { mode: 0o755 });
+  fs.writeFileSync(path.join(signedDir, "kimi"), acpStub("2.12.0", "acp", '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s-kimi"}}'), { mode: 0o755 });
+  fs.writeFileSync(path.join(signedDir, "goose"), acpStub("1.64.0", "acp", '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s-goose"}}'), { mode: 0o755 });
+
+  const rSigned = await connectHarnesses({ pathEnv: signedDir, noTry: true });
+  for (const id of ["dsh", "opencode", "copilot", "qwen", "kimi", "goose"]) {
+    const row = rSigned.harnesses.find(h => h.id === id);
+    assert.ok(row, `signed ${id} discovered`);
+    assert.equal(row.signedIn, true, `signed ${id} must report signedIn=true`);
+  }
+  assert.equal(fs.existsSync(acpTouch), false, "opencode signed standalone probe must not spawn opencode acp");
 });
 
 test("first-run guidance omits interactive telemetry prompt and stays bilingual", () => {

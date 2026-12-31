@@ -36,13 +36,16 @@ export class CopyProgress {
     return { lines, seconds: since == null ? 0 : Math.max(0, Math.floor((this.hub.now() - since) / 1000)) };
   }
 
-  #oldest(id, heads, since) {
+  #oldest(id, heads, since = 0) {
     let oldest = this.hub.now();
     for (const [name, n] of Object.entries(heads)) {
-      const next = this.hub.ledger.acked(id, name) + 1;
+      const live = this.hub.ledger.acked(id, name);
+      const known = live || (this.hub.store.value("SELECT n FROM bookmark WHERE peer=? AND name=?", id, name) ?? 0);
+      const next = known + 1;
       if (next > n) continue;
-      const at = this.hub.store.value("SELECT at FROM ledger WHERE name=? AND n=?", name, next);
-      if (at == null) return since;
+      const at = this.hub.store.value("SELECT at FROM ledger WHERE name=? AND n>=? ORDER BY n LIMIT 1", name, next)
+        ?? this.hub.store.value("SELECT at FROM head WHERE name=?", name);
+      if (at == null) return since || this.hub.now();
       oldest = Math.min(oldest, Math.floor(at / 1000));
     }
     return Math.max(since, oldest);
@@ -63,7 +66,7 @@ export class CopyProgress {
         if (prior.notified && !data.lines) hub.emit("machine.level", fields);
         continue;
       }
-      const since = acked && prior ? this.#oldest(id, heads, prior.since) : prior?.since ?? hub.now();
+      const since = prior ? (acked ? this.#oldest(id, heads, prior.since) : prior.since) : this.#oldest(id, heads);
       data.seconds = Math.max(0, Math.floor((hub.now() - since) / 1000));
       const level = data.seconds >= 3600 ? 2 : data.seconds >= 300 ? 1 : 0;
       if (prior?.level === level && prior.since === since) continue;

@@ -4,7 +4,7 @@ English | [简体中文](README.zh-CN.md) | [Orbit Swarm](../README.md)
 
 ## Tutorials
 
-Each one goes through a single thing step by step and shows what you see then. Most of them can be tried on the board of `swarm demo`, without an account.
+Each one goes through a single thing step by step and shows what you see then. The first and the fourth go through on the board of `swarm demo`, without an account; the others need an agent or a project of your own.
 
 | Tutorial | Afterwards you have |
 | --- | --- |
@@ -36,4 +36,4 @@ Each chapter answers one question.
 
 ## Reference
 
-These static lists are generated from the program itself in English: [commands](commands.md), [HTTP addresses](http.md), [errors](errors.md), [modules](modules.md). In the terminal, help commands such as `swarm help demo` follow your terminal language (`LANG` or `SWARM_LANG`). [Writing a module](../guide/module.md) is for those who extend the server, and [One look for all pictures](assets/STYLE.md) for those who add a picture.
+These lists are made from the program itself, so they are complete and in English only: [commands](commands.md), [HTTP addresses](http.md), [errors](errors.md), [modules](modules.md). In the terminal, help such as `swarm help demo` comes in the language of your terminal (`LANG` or `SWARM_LANG`). [Writing a module](../guide/module.md) is for those who extend the server, and [One look for all pictures](assets/STYLE.md) for those who add a picture. What is new in a version stands in the [release notes](release/0.1.0.md).

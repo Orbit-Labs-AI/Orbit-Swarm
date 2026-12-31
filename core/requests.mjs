@@ -344,9 +344,10 @@ async function memberStream(hub, client, who, req, res, filters, send, signal, h
     }
     fail("away", "the member stream reset repeatedly; wait for a change before retrying");
   }
-  const source = client.follow({ name: who.session, filters, since, pageVisit: Boolean(who.csrf), rows: filters.rows !== "0", translations: filters.translations === "1", ...(who.as && { as: who.as }), ...(programEnd && { programEnd }) }, signal);
+  const source = client.follow({ name: who.session, filters, since, pageVisit: Boolean(who.csrf), rows: filters.rows !== "0", translations: filters.translations === "1", ...(filters.once === "1" && { once: true }), ...(who.as && { as: who.as }), ...(programEnd && { programEnd }) }, signal);
   let first = true, delivered = false;
   try { for await (const data of source) {
+    if (res.writableEnded || res.destroyed) break;
     const kind = data.again ? "again" : data.beat ? "beat" : data.erase ? "erase" : data.translations ? "translations" : data.figures ? "figures" : first ? "hello" : null;
     const payload = kind === "hello" ? { ...hello, ...data }
       : kind === "translations" ? data.translations
@@ -359,6 +360,7 @@ async function memberStream(hub, client, who, req, res, filters, send, signal, h
     }
     const prefix = kind ? "event: " + kind + "\n" : /^[\w-]+$/.test(data.seq) ? "id: " + data.seq + "\n" : "";
     await send(() => {
+      if (res.writableEnded || res.destroyed) return;
       if (!res.headersSent) res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store", "X-Accel-Buffering": "no" });
       if (res.writableLength > maxJSON) return res.destroy();
       res.write(prefix + "data: " + JSON.stringify(payload) + "\n\n");
@@ -372,10 +374,10 @@ async function memberStream(hub, client, who, req, res, filters, send, signal, h
       break;
     }
   } } catch (error) {
-    if (!res.headersSent || res.destroyed) throw error;
+    if (!res.headersSent || res.destroyed || res.writableEnded) throw error;
     res.write(SOON); // the line between the two machines has ended, or this hub goes: the page asks again, and hears then how things stand
   }
-  res.end();
+  if (!res.writableEnded && !res.destroyed) res.end();
 }
 
 export function snapshot(hub, who, args) {

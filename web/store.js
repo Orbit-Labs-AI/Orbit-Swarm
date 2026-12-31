@@ -97,7 +97,7 @@ function take(boot) {
   word = Date.now();
   const by = (list, key) => new Map(list.map((row) => [row[key], row]));
   Object.assign(state, {
-    zone: undefined, accounts: undefined, notices: undefined, answerToken: undefined, boardTitle: undefined, boardDescription: undefined, // what the whole or a stranger's page doesn't bring must not stay from the picture before
+    zone: undefined, accounts: undefined, notices: undefined, answerToken: undefined, boardTitle: undefined, boardDescription: undefined, accessReviewPending: undefined, blockedBy: undefined, // what the whole or a stranger's page doesn't bring must not stay from the picture before
     ...boot, zones: by(boot.zones, "id"), tasks: by(boot.tasks, "id"), sessions: by(boot.sessions, "name"), machines: by(boot.machines, "id"), ready: true, failed: undefined, skew: boot.now - Date.now(),
     begun: boot.now, hour: Math.floor(boot.now / HOUR), applied: new Set(boot.applied), mine: mineOf(boot), isShut: false,
   });

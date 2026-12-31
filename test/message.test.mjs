@@ -242,7 +242,7 @@ test("B6 a worker asking a missing lead reaches the person, without phantom hand
 
 test("a question to a person is called by its first sentence: its question mark stays, and the dot of a file or a number ends nothing", t => {
   const hub = kernel(t), worker = speaker(hub, person(hub, "worker"));
-  for (const [text, title, why] of [["Should parser.mjs 2.1 stay? Nobody reads it.", "Should parser.mjs 2.1 stay?", "Nobody reads it."], ["旧索引可以删除吗？已经没有人读取。", "旧索引可以删除吗？", "已经没有人读取。"], ["The old index can go.", "The old index can go", ""]]) {
+  for (const [text, title, why] of [["Should parser.mjs 2.1 stay? Nobody reads it.", "Should parser.mjs 2.1 stay?", "Nobody reads it."], ["@user Should negative percentages be allowed? Explain edge cases.", "Should negative percentages be allowed?", "Explain edge cases."], ["旧索引可以删除吗？已经没有人读取。", "旧索引可以删除吗？", "已经没有人读取。"], ["The old index can go.", "The old index can go", ""]]) {
     const { id } = hub.tx(() => hub.modules.message.send(hub, { type: "question", from: worker, to: ["@user"], text, propose: "Yes." }));
     const notice = hub.tables.notice.first("WHERE source=?", "message/" + id);
     assert.deepEqual([notice.title, notice.why], [title, why]);

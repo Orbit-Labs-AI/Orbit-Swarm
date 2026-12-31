@@ -378,22 +378,6 @@ export function sendAnswerLetter(hub, n, a, { ready = [], entryId = null } = {})
   }
   if (boundary(hub, n.zone) && !canReceive(hub, recipient, n.zone)) return null;
 
-  const opts = n.body?.options ?? [];
-  const chosenOpt = opts.find(o => o.key === a.choice);
-  const lines = [];
-  if (a.how === "yours") {
-    lines.push(`from ${a.by}, answer to N${n.id}${ready.length ? ", for " + ready.join(" and ") : ""}`);
-    lines.push("| You decide.");
-  } else {
-    lines.push(`from ${a.by}, answer to N${n.id}${ready.length ? ", for " + ready.join(" and ") : ""}`);
-    if (chosenOpt) lines.push(`| ${chosenOpt.text}`);
-    if (a.text) lines.push(`| ${a.text}`);
-    if (a.choice && opts.length) {
-      const entry = entryId && `stands in A${entryId}.`, holds = ready.length ? ` It is condition n${n.id} of ${ready.join(" and ")} now${entry ? ", and " + entry : "."}` : entry ? " It " + entry : "";
-      lines.push(`Chosen: ${a.choice}, of ${opts.map(o => o.key).join(" and ")}.${holds}`);
-    }
-  }
-
   let reId = null, wantsChoice = false;
   if (typeof n.source === "string" && n.source.startsWith("message/")) {
     const candidate = Number(n.source.slice(8));
@@ -404,6 +388,38 @@ export function sendAnswerLetter(hub, n, a, { ready = [], entryId = null } = {})
       wantsChoice = Boolean(srcType?.take?.("reply")?.choice);
     }
   }
+
+  const opts = n.body?.options ?? [];
+  const chosenOpt = opts.find(o => o.key === a.choice);
+  let text;
+  if (reId != null) {
+    const zh = hub.setting("userLanguage") === "zh";
+    if (a.how === "yours") {
+      text = a.text || (zh ? "你来定。" : "You decide.");
+    } else {
+      const parts = [];
+      if (chosenOpt?.text) parts.push(chosenOpt.text);
+      else if (a.choice && !a.text) parts.push(a.choice);
+      if (a.text && a.text !== chosenOpt?.text) parts.push(a.text);
+      text = parts.join("\n") || String(a.choice ?? "");
+    }
+  } else {
+    const lines = [];
+    if (a.how === "yours") {
+      lines.push(`from ${a.by}, answer to N${n.id}${ready.length ? ", for " + ready.join(" and ") : ""}`);
+      lines.push("| You decide.");
+    } else {
+      lines.push(`from ${a.by}, answer to N${n.id}${ready.length ? ", for " + ready.join(" and ") : ""}`);
+      if (chosenOpt) lines.push(`| ${chosenOpt.text}`);
+      if (a.text) lines.push(`| ${a.text}`);
+      if (a.choice && opts.length) {
+        const entry = entryId && `stands in A${entryId}.`, holds = ready.length ? ` It is condition n${n.id} of ${ready.join(" and ")} now${entry ? ", and " + entry : "."}` : entry ? " It " + entry : "";
+        lines.push(`Chosen: ${a.choice}, of ${opts.map(o => o.key).join(" and ")}.${holds}`);
+      }
+    }
+    text = lines.join("\n");
+  }
+
   const msg = post(hub, {
     from: { name: a.by, role: reId != null ? "user" : "hub", zone: n.zone, end: a.end },
     to: [recipient],
@@ -411,7 +427,7 @@ export function sendAnswerLetter(hub, n, a, { ready = [], entryId = null } = {})
     kind: reId != null ? "answer" : "notice",
     ...(reId != null ? { re: reId, choice: opts.length && wantsChoice ? a.choice : undefined } : {}),
     urgent: true,
-    text: lines.join("\n")
+    text
   });
   return msg?.id ?? null;
 }

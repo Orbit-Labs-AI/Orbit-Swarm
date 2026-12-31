@@ -1,6 +1,6 @@
 import { attach } from "../core/guard.mjs";
 import { builtIn } from "../core/guard-rules.mjs";
-import { root, speaker } from "./kernel.mjs";
+import { root, speaker, stop } from "./kernel.mjs";
 import { spawnSync } from "node:child_process";
 import { setImmediate as yieldTurn } from "node:timers/promises";
 import path from "node:path";
@@ -30,7 +30,7 @@ function member(t, id, seed = "a", file = ":memory:") {
       } }
     }
   });
-  t.after(async () => { await hub.close(); hub.store.close(); });
+  t.after(() => hub.closing ? undefined : stop(hub));
   hub.seen = hub.acted = 0;
   hub.join(id);
   return hub;
@@ -237,6 +237,56 @@ test("I2 a late copy takes a picture after the age or byte limit; no limit disca
     b.ledger.apply(image);
     assert.equal(b.tables.item.get("large").text, "latest");
   }
+});
+
+test("I2 a restart keeps a late copy's checkpoint for catch-up, not its live confirmation", async t => {
+  const file = path.join(root, "late-copy.sqlite"), copies = ["a", "b", "c"];
+  const first = member(t, "a", "a", file), b = member(t, "b"), c = member(t, "c");
+  await first.do("post", { words: ["one"] });
+  b.ledger.apply(first.ledger.snapshot());
+  first.ledger.ack("b", b.ledger.heads(), copies);
+  const n = b.ledger.seq("a");
+  assert.ok(n > 1);
+  await stop(first);
+
+  const a = member(t, "a", "a", file);
+  assert.equal(a.ledger.acked("b", "a"), 0);
+  await a.do("post", { words: ["two"] });
+  a.now = () => 15 * 86400000;
+  assert.equal(a.ledger.trim(copies), false);
+  c.ledger.apply(a.ledger.snapshot());
+  a.ledger.ack("c", c.ledger.heads(), copies);
+  a.ledger.trim(copies);
+  assert.ok(a.store.value("SELECT base FROM head WHERE name='a'") > n);
+  const stream = a.ledger.stream(b.ledger.vector(), "b");
+  const image = JSON.parse((await stream.next()).value);
+  await stream.return();
+  const fork = member(t, "a");
+  await fork.do("post", { words: ["different"] });
+  assert.equal(fork.ledger.seq("a"), n);
+  assert.throws(() => fork.ledger.apply(image), /local branch/);
+  assert.equal(b.ledger.apply(image), true);
+  assert.deepEqual(b.tables.note.all().map(r => r.text), ["one", "two"]);
+});
+
+test("I2: a trim timer firing while pinned re-arms and trims after unpin without a new peer ACK", t => {
+  const a = board(t, "a"), deadlines = new Map();
+  a.at = (name, at, run) => deadlines.set(name, { at, run });
+  a.tables.item.add({ id: "first", zone: "north" });
+  a.ledger.ack("b", a.ledger.heads(), ["a", "b"]);
+  const first = deadlines.get("ledger trim");
+  assert.equal(first.at, 100 + 86400000);
+  a.now = () => first.at + 100;
+  a.store.tx(() => a.store.run("INSERT INTO closing VALUES('absent','r','[]','[]','gone','owner',100)"));
+  first.run();
+  assert.equal(a.store.value("SELECT base FROM head WHERE name='a'"), 0);
+  const retry = deadlines.get("ledger trim");
+  assert.ok(retry && retry !== first, "pinned trim must re-arm its timer");
+  assert.equal(retry.at, first.at + 100 + 60_000);
+  a.store.tx(() => a.store.run("DELETE FROM closing"));
+  a.now = () => retry.at;
+  retry.run();
+  assert.equal(a.store.value("SELECT base FROM head WHERE name='a'"), 2);
 });
 
 test("I2: a verified ACK schedules retention once; a closing fence pins the prefix until another ACK", t => {

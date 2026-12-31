@@ -195,6 +195,6 @@
   .beside > .lately { grid-area: lately; margin-top: var(--s16); }
   .meters { gap: var(--s12); }
 }
-:root:not([data-still]) .picture { transition: height .85s cubic-bezier(.16, 1, .3, 1); } /* together with the flight of the eye */
+.picture { transition: height var(--glide); }
 .meter i { transition: width var(--glide); }
 .stage.playing ~ * .parts i { transition: none; } /* while the record plays every figure is new several times a second */

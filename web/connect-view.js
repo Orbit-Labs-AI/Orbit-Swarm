@@ -7,7 +7,7 @@ import { present, state, use } from "./store.js";
 import { ago, count, listing, machineName, span } from "./words.js";
 
 learn({
-  Starts: "启动", "Gets messages": "收到消息", "Uses tools": "使用工具", "Can be stopped": "中途停下", "Goes on later": "接着做", Remembers: "记得之前", "not tried": "没试过", "It does this: tried {when}": "试过，可以：{when}", "It failed at this: tried {when}": "试过，未通过：{when}", "Not tried yet": "还没有试过",
+  Starts: "启动", "Gets messages": "收到消息", "Uses tools": "使用工具", Stops: "中途停下", Ends: "结束", "Goes on later": "接着做", Remembers: "记得之前", "not tried": "没试过", "It does this: tried {when}": "试过，可以：{when}", "It failed at this: tried {when}": "试过，未通过：{when}", "Not tried yet": "还没有试过",
   "Signed in": "已登录", "Not signed in": "没有登录", "Not installed": "没有安装", "Being tried": "正在试", "Its last trial failed": "上次试用未通过", "Its protocol has changed, so it is tried again": "协议有变，需要重新试用", "Starts; a trial with a model is still open": "能启动，还没有用模型试过", "Switched off": "已停用",
   "No harness is connected yet": "还没有接入 Harness", "swarm connect finds what is installed on this machine and shows how to sign in.": "swarm connect 会找出本机已安装的 Harness，并说明如何登录。", "{n} accounts": "{n} 个账户", "1 account": "1 个账户",
   Sessions: "会话",
@@ -20,7 +20,7 @@ Object.assign(DEEDS, {
   "harness.try": { name: "Try it", doing: "Trying", done: "Tried {name}", sure: "A trial runs a few short turns with this harness and uses a little of its allowance." },
   "harness.check": { name: "Sign in", doing: "Looking again", done: "Looked at {name} again" },
 });
-const STEPS = { start: "Starts", message: "Gets messages", tool: "Uses tools", stop: "Can be stopped", resume: "Goes on later", recall: "Remembers" };
+const STEPS = { start: "Starts", message: "Gets messages", tool: "Uses tools", stop: "Stops", end: "Ends", resume: "Goes on later", recall: "Remembers" };
 const WHY = { "not signed in": ["Not signed in", "bad"], "not installed": ["Not installed", "soft"], "protocol changed": ["Its protocol has changed, so it is tried again", "warn"], "model trial needs consent": ["Starts; a trial with a model is still open", "soft"], "trial failed": ["Its last trial failed", "bad"] };
 /** How a harness stands, in a few words, and with what it works. */
 function standing(one) {

@@ -2,12 +2,12 @@
 
 [English](07-people-and-machines.md) | 简体中文 | [全部章节](../README.zh-CN.md#wiki)
 
-写给看板上不止自己一个人，或者有第二台电脑的人。读完以后，你知道分区把什么隔开，成员的电脑上有什么，线路断开时会怎样。操作步骤见[邀请同事](../guide/invite.zh-CN.md)。这些功能都在同一台机器上的几个服务器之间测试过，不同电脑之间的试用还没有做。
+写给看板上不止自己一个人，或者有第二台电脑的人。读完以后，你知道分区把什么隔开，成员的电脑上有什么，线路断开时会怎样。操作步骤见[邀请同事](../guide/invite.zh-CN.md)。2026 年 12 月 31 日，我们用两台 Mac 在私有网络里、用按剧本行动的 Agent 试过：两边的记录始终一致，线路断开一分钟时各自照常工作，恢复以后互相补齐；强行结束主管所在的服务器，另一台接手，旧的回来时被挡在外面；成员的 Agent 在他自己的电脑上工作，只看得到他的分区，权限收回后一秒之内就看不到了。
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/reach-zh-dark.svg">
-    <img src="../assets/diagrams/reach-zh-light.svg" alt="左：一台笔记本，记录和 Agent 都在里面。中：一台 Mac mini 和一台笔记本各有一份完整的记录，mini 负责渡轮时刻和地图，笔记本负责手机应用，双方按日志互相补齐。右：团队服务器保存唯一一份记录，林曼和罗西的笔记本上只有自己的 Agent，手机用来查看和答复。" width="100%">
+    <img src="../assets/diagrams/reach-zh-light.svg" alt="左：一台笔记本，记录和 Agent 都在里面。中：一台 Mac mini 和一台笔记本各有一份完整的记录，mini 负责渡轮时刻和地图，笔记本负责手机应用，双方按日志互相补齐。右：团队服务器保存唯一一份记录，林曼和西奥的笔记本上只有自己的 Agent，手机用来查看和答复。" width="100%">
   </picture><br>
   <em>同一个程序，三种规模：区别只在完整的记录放在哪台机器上。</em>
 </p>

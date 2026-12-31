@@ -1192,3 +1192,45 @@ test("S4-05 install.sh localizes usage, install output, PATH hint and errors und
   assert.match(out, /加入 PATH：export PATH=/);
   assert.match(out, /运行：swarm demo（或：swarm）/);
 });
+
+test("dispatchProgram update prints plain words in English and Chinese while preserving JSON", async t => {
+  const tmp = makeTemp(t);
+  const key = generateKeyPair();
+  const { mirror } = buildSignedMirror(tmp, { key, versions: ["0.1.0", "0.1.1"] });
+  const fakeHome = path.join(tmp, "home");
+  fs.mkdirSync(fakeHome, { recursive: true });
+  const swarmHome = path.join(fakeHome, ".orbit-swarm");
+  execFileSync("sh", [path.join(CODE, "install.sh"), "--from", mirror, "--version", "0.1.0", "--home", swarmHome, "--no-link", "--pubkey", key.pubkey_b64], {
+    env: { ...process.env, HOME: fakeHome, PATH: "/usr/bin:/bin:/opt/homebrew/bin:" + path.dirname(process.execPath) },
+    stdio: "pipe"
+  });
+  const enEnv = { HOME: fakeHome, SWARM_HOME: swarmHome, LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8", SWARM_LANG: "" };
+  const zhEnv = { HOME: fakeHome, SWARM_HOME: swarmHome, LANG: "zh_CN.UTF-8", LC_ALL: "zh_CN.UTF-8", SWARM_LANG: "" };
+
+  const chkEn = await dispatchProgram(["update", "--check", "--from", mirror], { home: swarmHome, userHome: fakeHome, env: enEnv });
+  assert.equal(chkEn.json.available, "0.1.1");
+  assert.equal(chkEn.text.trim().startsWith("{"), false, "check output must be plain words, not JSON");
+  assert.match(chkEn.text, /Orbit Swarm 0\.1\.1 is available \(installed 0\.1\.0, channel stable\)/);
+  assert.match(chkEn.text, /Run swarm update to install\./);
+
+  const chkZh = await dispatchProgram(["update", "--check", "--from", mirror], { home: swarmHome, userHome: fakeHome, env: zhEnv });
+  assert.match(chkZh.text, /发现新版本 Orbit Swarm 0\.1\.1（当前 0\.1\.0，通道 stable）/);
+
+  const up = await dispatchProgram(["update", "--from", mirror], { home: swarmHome, userHome: fakeHome, env: enEnv });
+  assert.equal(up.json.to, "0.1.1");
+  assert.equal(up.text.trim().startsWith("{"), false);
+  assert.match(up.text, /Updated Orbit Swarm from 0\.1\.0 to 0\.1\.1\./);
+
+  const sameZh = await dispatchProgram(["update", "--from", mirror], { home: swarmHome, userHome: fakeHome, env: zhEnv });
+  assert.equal(sameZh.json.unchanged, true);
+  assert.match(sameZh.text, /Orbit Swarm 0\.1\.1 已是最新版本。/);
+
+  const backEn = await dispatchProgram(["update", "--back"], { home: swarmHome, userHome: fakeHome, env: enEnv });
+  assert.equal(backEn.json.version, "0.1.0");
+  assert.match(backEn.text, /Rolled back to Orbit Swarm 0\.1\.0\./);
+
+  const bundleDir = path.join(tmp, "offline");
+  const bunZh = await dispatchProgram(["update", "--bundle", bundleDir, "--from", mirror], { home: swarmHome, userHome: fakeHome, env: zhEnv });
+  assert.equal(bunZh.json.version, "0.1.1");
+  assert.match(bunZh.text, /已导出 Orbit Swarm 0\.1\.1 离线安装包/);
+});

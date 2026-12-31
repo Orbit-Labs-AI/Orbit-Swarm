@@ -23,7 +23,14 @@ export function quay(swarm, { name, task }, { piers, quay: words }, prompt, turn
     // Ada's note about the other pier may come in the same prompt: only the words of the answer count.
     const [, answer] = /from user, answer[^\n]*((?:\n\|[^\n]*)+)/.exec(prompt) ?? [];
     if (answer) {
-      const [west, east] = piers, pickedEast = answer.toLowerCase().includes(east.toLowerCase()) || /\bcove\b/i.test(answer);
+      const [west, east] = piers, lower = answer.toLowerCase();
+      const chosen = /\bchosen:\s*([a-z0-9_-]+)/i.exec(answer)?.[1]?.toLowerCase();
+      const at = (pier, key) => {
+        const i = lower.indexOf(pier.toLowerCase()), j = lower.search(new RegExp(`\\b${key}\\b`));
+        return i >= 0 && j >= 0 ? Math.min(i, j) : Math.max(i, j);
+      };
+      const westAt = at(west, "bay"), eastAt = at(east, "cove");
+      const pickedEast = chosen ? chosen === "cove" : eastAt >= 0 && (westAt < 0 || eastAt < westAt);
       const plan = say(words.walk, { pier: pickedEast ? east : west });
       swarm("write", "quay:/departure.md", "--text", plan);
       swarm("say", plan, "--to", "@quay/*");

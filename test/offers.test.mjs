@@ -7,10 +7,11 @@ const owner = { role: "user", name: "user", proof: "terminal" };
 const sample = { v: 1, id: "test", name: "Sample", speaks: "acp", program: "acptest", start: ["acp"], keeps: ["asks"] };
 const probe = async () => ({ version: "1", signed: "yes", accounts: [{ id: "account" }], models: [{ id: "gpt-6.3-astra" }] });
 
-test("J5 local descriptions are argv, never shell fragments; eight built-ins, dsh remains experimental", t => {
+test("J5 local descriptions are argv, never shell fragments; seven built-in ACP harnesses (Gemini CLI retired, dsh graduated)", t => {
   const hub = kernel(t);
-  assert.equal(list(hub, { all: true }).filter(h => h.speaks === "acp").length, 8);
-  assert.equal(list(hub, { all: true }).find(h => h.id === "dsh").experimental, true);
+  assert.equal(list(hub, { all: true }).filter(h => h.speaks === "acp").length, 7);
+  assert.equal(list(hub, { all: true }).find(h => h.id === "gemini"), undefined);
+  assert.equal(list(hub, { all: true }).find(h => h.id === "dsh").experimental, false);
   assert.throws(() => add(hub, sample, { ...owner, role: "lead" }), /owner/);
   assert.throws(() => add(hub, { ...sample, program: "one; two" }, owner), /program/);
   assert.throws(() => add(hub, { ...sample, id: "codex" }, owner), /registered/);
@@ -45,6 +46,8 @@ test("M10 signing out creates one actionable notice, skipping disables only this
   assert.equal(list.length, 1);
   const [notice] = list;
   assert.equal(notice.data.account, "test");
+  assert.equal(notice.data.tasks, 0);
+  assert.doesNotMatch(notice.why, /^\s*tasks wait|有个任务在等/);
   hub.modules.human.settleNotice(hub, notice.id, { choice: "skip", rev: notice.rev },
     { ...owner, person: "user", trust: "own", proof: "device", final: true });
   assert.equal(hub.tables.harness.get("test").use, 0);

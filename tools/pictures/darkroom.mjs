@@ -111,7 +111,9 @@ function cutThrough({ x = 0, y = 0, width = innerWidth, height = innerHeight } =
     const { parentElement: owner } = node;
     if (!node.data.trim() || !owner.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
     range.selectNodeContents(node);
+    const row = owner.closest(".views-list, .tabs")?.getBoundingClientRect(); // a row that has been scrolled cuts its first word
     for (const { left, right, top, bottom } of range.getClientRects()) {
+      if (row && left < row.left - 3 && right > row.left + 3 && top < y + height && bottom > y) beside.add(node.data.trim().slice(0, 30));
       if (bottom < y || top > y + height || right < x || left > x + width || !document.elementsFromPoint(Math.min(left + 1, innerWidth - 2), Math.min(Math.max(top, y) + 1, innerHeight - 2)).includes(owner)) continue;
       if (top < y - 3 && bottom - y > 0.4 * (bottom - top)) above.add(node.data.trim().slice(0, 30));
       if (left < innerWidth && top < floor - 1 && bottom > floor - 6) below.add(node.data.trim().slice(0, 30));

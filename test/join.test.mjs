@@ -1090,6 +1090,17 @@ test("S3-01 joined member page stream sends full hello metadata, resumes zoned b
   assert.equal(hello.table, tbl.digest);
   assert.equal(hello.seq, bootZone.seq);
 
+  // 1b. Proxy polling fallback once=1 on a member hub sends hello + any patch + beat and closes promptly
+  const onceResp = await fetch(base + "/api/stream?since=" + encodeURIComponent(bootZone.seq) + "&once=1&tab=t1", {
+    headers: { cookie }, signal: AbortSignal.timeout(3000)
+  });
+  assert.equal(onceResp.status, 200);
+  const onceText = await onceResp.text();
+  assert.match(onceText, /event: hello/);
+  assert.match(onceText, /task\.added/);
+  assert.match(onceText, /event: beat/);
+  assert.doesNotMatch(onceText, /event: again/);
+
   // 2. Runaway brake on memberStream: 3 consecutive immediate again resets stop the 4th attempt and log once
   const logs = [];
   const origLog = mara.log.bind(mara);

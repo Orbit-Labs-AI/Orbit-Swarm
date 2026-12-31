@@ -200,6 +200,7 @@ export const scene = (words) => async function play(hub, name, load) {
   at(341, async () => { await hub.do("public.on", { args: { url: "wss://harbour.example.org/line", port: 0 } }, owner); });
   at(4, async () => { await probeFront(hub, { probeFn: async () => ({ ok: true }) }); });
   at(340, async () => { await joins("mara", "laptop", { zone: ["paths"], right: "work" }); await hub.do("member.grant", { args: { person: "mara", right: "say", zone: ["map"] } }, owner); await joins("theo", "desk", { zone: ["ferry"], right: "work" }); });
+  at(330, () => hub.tables.device.add({ id: "user.phone", person: "user", kind: "page", state: "open", pin: "user.phone", at: NOW - 330 * MINUTE, seen: Math.floor(NOW / (24 * HOUR)), until: NOW + 720 * HOUR })); // the owner's own phone
   at(20, async () => { await invite({ name: "noor", title: words.people.noor, zone: ["words"], right: "say" }); });
   // What the server does by itself is done until the coming night
   at(1, async () => { await hub.do("server.backup", {}, owner); });
@@ -222,7 +223,7 @@ export const scene = (words) => async function play(hub, name, load) {
   at(0, () => {
     for (const [account, used, hours] of [["anthropic-1", 0.58, 2.4], ["openai-1", 0.71, 1.2], ["google-1", 0.26, 3.6], ["kimi-1", 0.09, 20]]) noted(hub, account, [{ window: "5h", used, resets: NOW + hours * HOUR }, { window: "week", used: used * 0.6, resets: NOW + 62 * HOUR }]);
     const steps = ["start", "message", "tool", "stop", "end", "resume", "recall"].map((step) => ({ step, ok: true, ms: Math.round(900 + 700 * roll()) }));
-    for (const [id, version, models] of [["claude", "3.1.2", ["Opus", "Sonnet"]], ["codex", "0.180.0", ["Astra"]], ["pi", "1.12.0", ["Neon", "Kimi", "DeepSeek"]]]) hub.tables.harness.put({ id, use: 1, checked: NOW - 12 * MINUTE, version, state: "good", accounts: [{ id: "1" }], models: models.map((name) => ({ name })), proof: { live: true, steps } });
+    for (const [id, version, models] of [["claude", "2.1.358", ["Opus", "Haiku"]], ["codex", "0.180.0", ["GPT-6.3"]], ["pi", "1.12.0", ["Gemini 4", "Kimi", "DeepSeek"]]]) hub.tables.harness.put({ id, use: 1, checked: NOW - 12 * MINUTE, version, state: "good", accounts: [{ id: "1" }], models: models.map((name) => ({ name })), proof: { live: true, steps } });
     for (const [id, cores, memory, disk, free] of [["here", 16, 64, 994, { cores: 6, memory: 21, disk: 412 }], ["mini", 10, 16, 460, { cores: 7, memory: 7, disk: 96 }]]) hub.tables.resource.put({ id, kind: "machine", person: "user", node: id, have: { cores, memory, disk }, has: ["git"], free, most: {}, load: {}, state: "ready", n: 1, seen: NOW });
     hub.live.queue = new Map(); hub.touch("queue/now");
     human.recordPersonLook(hub, "user", { at: NOW - 1.1 * HOUR });

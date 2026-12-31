@@ -48,7 +48,16 @@ test("pilot goes by the person's answer, whatever else reaches him with it", () 
     quay((...a) => asked.push(a), { name: "pilot" }, words, "", 1);
     const askCmd = asked.find(a => a[0] === "ask");
     assert.ok(askCmd.includes("--option") && askCmd.includes("--recommend") && askCmd.includes("--because"), "pilot asks with structured options, tradeoffs and recommendation");
-    for (const [text, pier] of [[words.quay.propose, west], [east, east], ["Chosen: cove, of bay and cove.", east]]) assert.equal(quay(() => {}, { name: "pilot" }, words, answers(text), 2), words.quay.walk.replace("{pier}", pier));
+    for (const [text, pier] of [
+      [words.quay.propose, west],
+      [words.quay.choices[0][0], west],
+      [words.quay.choices[1][0], east],
+      [east, east],
+      [`${west}, not ${east}`, west],
+      ["Chosen: bay, of bay and cove.", west],
+      ["Chosen: cove, of bay and cove.", east],
+      [words.language === "zh" ? "你来定。" : "You decide.", west]
+    ]) assert.equal(quay(() => {}, { name: "pilot" }, words, answers(text), 2), words.quay.walk.replace("{pier}", pier));
     assert.equal(quay(() => {}, { name: "pilot" }, words, note, 2), words.quay.known);
   }
 });

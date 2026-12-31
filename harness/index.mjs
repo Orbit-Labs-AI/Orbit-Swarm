@@ -18,14 +18,24 @@ CREATE TABLE IF NOT EXISTS harness (
   use INTEGER NOT NULL DEFAULT 1, most INTEGER, trust TEXT, home INTEGER NOT NULL DEFAULT 1, about TEXT, why TEXT, checked INTEGER
 );`;
 
+export const DEPRECATED_HARNESSES = Object.freeze({
+  gemini: "Gemini CLI is no longer supported; use Antigravity (agy) instead."
+});
+
 const builtIn = new Map([play, codex, claude, pi, ...descriptions.map(acp)].map(a => [a.id, a]));
 const description = (hub, id) => descriptions.find(d => d.id === id) ?? hub.tables.harness.get(id)?.about;
+
+export function deprecatedWhy(id) {
+  return Object.hasOwn(DEPRECATED_HARNESSES, id) ? DEPRECATED_HARNESSES[id] : null;
+}
 
 export function adapter(hub, id) {
   if (builtIn.has(id)) return builtIn.get(id);
   const d = description(hub, id);
-  if (!d) fail("missing", "unknown harness");
-  return acp(d);
+  if (d) return acp(d);
+  const retired = deprecatedWhy(id);
+  if (retired) fail("state", retired);
+  fail("missing", "unknown harness");
 }
 
 export function add(hub, d, caller) {
@@ -36,6 +46,8 @@ export function add(hub, d, caller) {
   if (d?.v !== 1) invalid("v");
   if (d.speaks !== "acp") invalid("speaks");
   if (!simple(d.id)) invalid("id");
+  const retired = deprecatedWhy(d.id);
+  if (retired) fail("state", retired);
   const cleanPath = s => typeof s === "string" && path.isAbsolute(s) && !/[\0\s;&|`$<>()'"\\]/.test(s) && !s.split(path.sep).includes("..");
   if (!simple(d.program) && !cleanPath(d.program)) invalid("program");
   if (typeof d.name !== "string" || !d.name.trim()) invalid("name");
@@ -94,6 +106,13 @@ export function list(hub, { all = false } = {}, view = {}) {
     const row = table.get(id);
     if (id === "play" && row?.checked == null) continue;
     if (!all && (!row || row.state === "gone")) continue;
+    const retired = !builtIn.has(id) && !description(hub, id) ? deprecatedWhy(id) : null;
+    if (retired) {
+      rows.push({ id, name: id === "gemini" ? "Gemini CLI" : id, can: {}, state: "bad", version: row?.version ?? null,
+        why: retired, use: false, speaks: undefined, install: undefined, machine: hub.ledger?.id ?? "here",
+        checked: row?.checked ?? null, accounts: 0, models: [], tried: [], live: false, experimental: false, deprecated: true });
+      continue;
+    }
     const d = description(hub, id), a = adapter(hub, id);
     rows.push({ id, name: a.name, can: a.can, state: row?.state ?? "new", version: row?.version,
       why: row?.why, use: !!row?.use, speaks: d?.speaks, install: all ? d?.install : undefined,
@@ -134,11 +153,20 @@ function probeProcess([program, ...args], { input, until, ms = 15000 } = {}) {
   });
 }
 
-export async function check(hub, id, { probe = adapter(hub, id).probe } = {}) {
+export async function check(hub, id, { probe } = {}) {
   const { harness } = hub.tables, before = harness.get(id);
+  if (!probe && !builtIn.has(id) && !description(hub, id)) {
+    const retired = deprecatedWhy(id);
+    if (retired) {
+      if (before) harness.put({ id, version: null, accounts: [], models: [], checked: hub.now(), state: "bad", use: 0, proof: null, why: retired });
+      hub.modules.resource?.syncSupplies?.(hub);
+      return { id, state: "bad", version: null, why: retired };
+    }
+  }
+  const runProbe = probe ?? adapter(hub, id).probe;
   const run = ([command, ...args], options) => probeProcess([before?.path ?? command, ...args], options);
   let found;
-  try { found = await probe(run); }
+  try { found = await runProbe(run); }
   catch (error) {
     if (error.code !== "ENOENT") {
       hub.count("fault.harness");
@@ -156,8 +184,9 @@ export async function check(hub, id, { probe = adapter(hub, id).probe } = {}) {
     proof: changed ? null : current?.proof, why: signed === "no" ? "not signed in" : why ?? null });
   const machine = hub.ledger?.id ?? "here";
   if (version && signed === "no" && current?.use !== 0) {
+    const tasks = hub.store.value("SELECT count(*) FROM task WHERE era IS NULL AND state IN ('ready','waiting','held') AND lacks='signin'") ?? 0;
     hub.modules.human.raise(hub, { type: "signin", source: "harness/" + id,
-      data: { account: id, machine, command: "swarm harness check " + id } });
+      data: { account: id, machine, command: "swarm harness check " + id, tasks } });
   } else hub.modules.human.settle(hub, "signin:" + id + "@" + machine);
   hub.modules.resource?.syncSupplies?.(hub);
   return { id, state, version };
@@ -266,10 +295,10 @@ export function resolveModel(hub, name) {
   return undefined;
 }
 
-function matches(query, id, account) {
-  if (!query || query === id) return true;
+function matches(query, id, account, name) {
+  if (!query || query === id || (name && query === name)) return true;
   if (query.includes("/") && query.split("/")[0] !== account) return false;
-  return tailOf(query) === tailOf(id) || keyOf(id) && keyOf(id) === keyOf(query);
+  return tailOf(query) === tailOf(id) || (name && tailOf(query) === tailOf(name)) || keyOf(id) && keyOf(id) === keyOf(query);
 }
 export function inferFamily(id) {
   if (!id) return undefined;
@@ -316,7 +345,7 @@ export function offers(hub, { harness, model, needs = [], not = [], apart, perso
       for (const m of reported) {
         const id = typeof m === "string" ? m : m.id;
         const provider = m.account ?? (row.id === "pi" && id?.includes("/") ? id.split("/")[0] : null);
-        if ((!id && !trial) || provider && provider !== account.id || !matches(model, id, account.id)) continue;
+        if ((!id && !trial) || provider && provider !== account.id || !matches(model, id, account.id, m.name)) continue;
         const data = models[keyOf(id)] ?? {}, family = m.family ?? inferFamily(id);
         if (apart && [apart].flat().includes(family)) continue;
         choices.push({ harness: row.id, machine: row.machine ?? hub.ledger?.id ?? "here", can, keeps: can.keeps,

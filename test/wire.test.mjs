@@ -555,4 +555,31 @@ test("E8 agent.said on a second full-copy hub forwards across peers with full pe
     async () => b.read("said", { id: "mwork" }, { name: "spare-secret", person: "user", trust: "swarm" }),
     err => err.status === 403 || err.status === 404 || err.code === "right" || err.code === "missing"
   );
+
+  // 8. Revoked member device (state='cut') is rejected on cross-hub agent.said peer handler and via b.read.
+  await a.live.helm.propose(() => a.tx(() => {
+    a.tables.device.put({ id: "reader.laptop", person: "reader", kind: "node", pin: "pin-reader-laptop", state: "open", at: a.now(), seen: a.now() });
+  }));
+  await sync(a, b);
+  const activeDev = await b.peer.request("a", "agent.said", {
+    name: "mwork", query: { size: 10 },
+    who: { name: "reader", person: "reader", trust: "member", end: "reader.laptop" }
+  }, 5000);
+  assert.equal(activeDev.facts.length, 1);
+
+  await a.live.helm.propose(() => a.tx(() => {
+    a.tables.device.set("reader.laptop", { state: "cut", cut: a.now() });
+  }));
+  await sync(a, b);
+  await assert.rejects(
+    b.peer.request("a", "agent.said", {
+      name: "mwork", query: { size: 10 },
+      who: { name: "reader", person: "reader", trust: "member", end: "reader.laptop" }
+    }, 5000),
+    err => err.status === 403 || err.code === "right"
+  );
+  await assert.rejects(
+    async () => b.read("said", { id: "mwork" }, { name: "reader", person: "reader", trust: "member", end: "reader.laptop" }),
+    err => err.status === 403 || err.code === "right"
+  );
 });

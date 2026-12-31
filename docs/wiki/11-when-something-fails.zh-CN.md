@@ -7,7 +7,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/plates/operations-zh-dark.webp">
-    <img src="../assets/plates/operations-zh-light.webp" alt="两个窗口。上：Codex、Claude Code 和 Pi，各有几个 Agent 在工作，从启动到记得之前六个步骤都已试通。下：一个故障，渡轮测试大约每二十次失败一次，已持续 34 分钟，已经安排修复，旁边列出受影响的任务和 Agent。" width="100%">
+    <img src="../assets/plates/operations-zh-light.webp" alt="两个窗口。上：Codex、Claude Code 和 Pi，各有几个 Agent 在工作，从启动到记得之前七个步骤都已试通。下：一个故障，渡轮测试大约每二十次失败一次，已持续 34 分钟，已经安排修复，旁边列出受影响的任务和 Agent。" width="100%">
   </picture><br>
   <em>连接了什么、还剩多少余量、正在修什么。</em>
 </p>
@@ -33,6 +33,8 @@ swarm doctor
 | 更新以后网页还是旧的 | 浏览器还留着旧的网页 | 重新加载 |
 | 经隧道访问返回 `403` 或 `404` | 隧道指到了本地 `SWARM_PORT` 而不是 `public on` 端口 | 把隧道指向 `swarm public show` 显示的端口 |
 | 不同的外部访客共用同一个 `429` 限流 | 环回隧道后未配置 `--from-header` | 重新开启并加上 `--from-header cf-connecting-ip`（或对应代理头） |
+| `no bubblewrap (bwrap) on this machine`，或者 `cannot create an isolated namespace` | 这台 Linux 上没有供 Agent 和测试使用的隔离 | 见 [Linux 上的隔离](#linux-上的隔离) |
+| `the system's keychain is locked or missing` | 没有桌面的电脑上没有钥匙串 | `swarm key add anthropic --store file` 把密钥存进只有你能读的文件 |
 | 手机扫码提示已过期 | 手机登录码一次有效、五分钟后过期 | 用 `swarm open --phone` 重新生成 |
 
 ## 服务器自己发现的故障
@@ -57,6 +59,28 @@ swarm log list --since 1h
 The hub returned “Double the scale” for correction: unit.  hub  14:13
 Round 1 of “Double the scale” ended.  hub  14:13
 Some conditions are not met.  hub  14:13
+```
+
+## Linux 上的隔离
+
+在 Linux 上，Agent 和测试都在 `bubblewrap` 里运行，并放进你的 systemd 用户会话中的一个单元，内存也由它限制。缺少其中任何一个，它们都不会启动，任务的页面会写明原因。Debian 12 只要装上这个软件包：
+
+```sh
+sudo apt install bubblewrap
+```
+
+Ubuntu 24.04 默认不允许程序自己建立这样的隔离。下面这份 AppArmor 配置只对 `bubblewrap` 放行：
+
+```sh
+sudo tee /etc/apparmor.d/bwrap > /dev/null <<'END'
+abi <abi/4.0>,
+include <tunables/global>
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+  include if exists <local/bwrap>
+}
+END
+sudo systemctl reload apparmor
 ```
 
 ## 报告 Orbit Swarm 的故障

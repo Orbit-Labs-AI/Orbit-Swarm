@@ -210,7 +210,7 @@ export function acknowledge(hub, name, op, writer, action, counts = {}) {
     if (!hub.ledger) announce(hub, row, writer, writer, counts);
     if (done) {
       hub.count(state === "closed" ? "chapter.closed" : "chapter.reopened");
-      hub.after(() => hub.live.board?.clear());
+      hub.after(() => { hub.live.board?.clear(); hub.ledger?.scheduleTrim?.(); });
     }
     return { replay: false, state, pending, totals };
   });

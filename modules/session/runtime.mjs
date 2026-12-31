@@ -135,12 +135,57 @@ function installation(a, configured, personal) {
       if (!program && fs.existsSync(bin)) program = bin;
       grant(".gemini");
       env.HOME = home;
+    } else if (id === "dsh") {
+      const folder = grant(".dsh");
+      if (folder) env.DSH_HOME = folder;
+    } else if (id === "opencode") {
+      grant(".config/opencode");
+      grant(".local/share/opencode");
+      grant(".local/state/opencode");
+      grant(".cache/opencode");
+      env.HOME = home;
+      env.XDG_CONFIG_HOME = path.join(home, ".config");
+      env.XDG_DATA_HOME = path.join(home, ".local", "share");
+      env.XDG_STATE_HOME = path.join(home, ".local", "state");
+      env.XDG_CACHE_HOME = path.join(home, ".cache");
+      if (process.env.OPENCODE_DISABLE_MODELS_FETCH) env.OPENCODE_DISABLE_MODELS_FETCH = process.env.OPENCODE_DISABLE_MODELS_FETCH;
+    } else if (id === "copilot") {
+      grant(".copilot");
+      grant(".config/github-copilot");
+      grant(".config/gh", read);
+      grant(".cache/copilot");
+      if (process.platform === "darwin") {
+        grant("Library/Caches/copilot");
+        options.keychain = true;
+      }
+      env.HOME = home;
+      if (process.env.USER) env.USER = process.env.USER;
+    } else if (id === "qwen") {
+      grant(".qwen");
+      env.HOME = home;
+    } else if (id === "kimi") {
+      const folder = grant(".kimi-code");
+      if (folder) env.KIMI_CODE_HOME = folder;
+      grant(".kimi");
+    } else if (id === "goose") {
+      grant(".config/goose");
+      grant(".local/share/goose");
+      grant(".local/state/goose");
+      env.HOME = home;
+      env.XDG_CONFIG_HOME = path.join(home, ".config");
+      env.XDG_DATA_HOME = path.join(home, ".local", "share");
+      env.XDG_STATE_HOME = path.join(home, ".local", "state");
+      if (process.env.GOOSE_DISABLE_KEYRING) env.GOOSE_DISABLE_KEYRING = process.env.GOOSE_DISABLE_KEYRING;
     }
   }
   if (!program && typeof a === "object" && a.program && id !== "play") program = resolveProgram(a.program);
   if (program) {
     if (!fs.statSync(program).isFile()) throw Error("the harness program must be a file");
     read.push(program);
+    const realProg = fs.realpathSync(program);
+    const parts = realProg.split(path.sep);
+    const nmIdx = parts.lastIndexOf("node_modules");
+    if (nmIdx > 0) read.push(parts.slice(0, nmIdx + 1).join(path.sep));
   }
   return { read, write, env, program, options };
 }
@@ -216,7 +261,7 @@ async function prepare(hub, s, row, signal) {
     const app = installation(a, fallbackProgram ?? installed?.path, limits.home && !test);
     kit.read.push(...app.read);
     const modelEnv = row.request.native ? {} : await modelEnvironment(s, app.program, kit);
-    const plan = await hub.modules.env.make(hub, { session: { ...s, dir: folder }, shift: row, cwd: here, door, lease, kit, write: app.write }, signal);
+    const plan = await hub.modules.env.make(hub, { session: { ...s, dir: folder }, shift: row, cwd: here, door, lease, kit, write: app.write, keychain: app.options.keychain }, signal);
     const host = hub.live.serverHost ??= createServerHost(hub);
     await host.startForShift({ session: s.name, shift: row.n, zone: s.zone, person: s.person, cwd: here, servers: kit.bridged });
     return { cwd: plan.cwd, folder, kit, door, lease, limits: { ...limits, ...app.options }, program: app.program,

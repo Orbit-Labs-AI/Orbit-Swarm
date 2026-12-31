@@ -454,6 +454,10 @@ test("paper sizes and numbered devices survive the log; generated agent handles 
   assert.equal(row.text, "DeepSeek added “更正印刷纸型为 A4”.");
   const e = hub.emit("artifact.kept", { by: "hub", data: { title: "Brief of print-t6-deepseek" } });
   assert.equal(e.data.title, "Brief of DeepSeek");
+  // S5-07(5a): play sessions keep their distinct session handle instead of collapsing to "Play"
+  addTask(hub, { zone: "print", title: "Demo note" }, "ledger-t8-play");
+  const [playRow] = hub.read("log", { kind: "task.added", limit: 1 });
+  assert.equal(playRow.text, "ledger-t8-play added “Demo note”.");
 });
 
 test("a plain assertion names the broken requirement in the log, issue and return, keeping the stack in detail", async t => {

@@ -146,7 +146,8 @@ async function interactive(hub, spec, signal) {
     await fs.mkdir(home);
     await fs.mkdir(tmp);
     const access = await wall({ place: cwd, home, temp: tmp, denyRead: [folder], door, agent: true, agentFolder, readOnly: session.trust === "look",
-      read: kit?.read ?? [], write: owned && !session.boundary ? spec.write : [], net: kit?.net ?? "all", hard: kit?.hard ?? [], shared: !owned, cores, memory });
+      read: kit?.read ?? [], write: owned && !session.boundary ? spec.write : [], keychain: owned && !session.boundary && Boolean(spec.keychain),
+      net: kit?.net ?? "all", hard: kit?.hard ?? [], shared: !owned, cores, memory });
     signal?.throwIfAborted();
     const vars = { PATH: path.join(CODE, "bin") + ":" + toolsPath, LANG: "C.UTF-8", TZ: "UTC", HOME: home, TMPDIR: tmp, TMP: tmp,
       MCP_POOL_HOME: path.join(tmp, "pool"), SWARM_DOOR: door,

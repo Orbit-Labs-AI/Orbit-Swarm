@@ -174,6 +174,11 @@ function raise(hub, input, caller, batch) {
   const lang = hub.setting("userLanguage"), sessions = hub.tables.session, says = type.take("says");
   const words = says?.[lang] ?? says?.en;
   function sentence(field, fallback) {
+    if (field === "why" && input.why == null && type.id === "signin") {
+      const count = Number(data.tasks ?? data.weight);
+      if (!(count > 0)) return lang === "zh" ? "该账户当前未登录。请登录以启用，或选择跳过。" : "This account is signed out. Sign in to use it, or choose Skip.";
+      if (count === 1) return lang === "zh" ? "有 1 个任务在等这个账户。" : "1 task waits for this account.";
+    }
     const text = input[field] ?? (words ? renderTemplate(words[field], { ...data, zone: zone ?? "", place: data.place ?? zone ?? "" }) : fallback);
     return fromAgent ? replaceSessionNames(text, sessions, lang) : text;
   }

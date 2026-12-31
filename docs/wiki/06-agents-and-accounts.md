@@ -65,4 +65,4 @@ A helper never gets more than the agent that called it. Agents call helpers of a
 
 ## Which programs
 
-Claude Code, Codex and Pi have adapters of their own. Antigravity, Gemini CLI, OpenCode, DeepSeek Harness, goose, Qwen Code, Kimi and GitHub Copilot CLI are reached through the Agent Client Protocol. What has been tried, and when, stands in the [README](../../README.md#which-agents). `swarm harness add FILE` takes the description of another one.
+Claude Code, Codex and Pi have adapters of their own. Antigravity, DeepSeek Harness, OpenCode, GitHub Copilot CLI, Qwen Code, Kimi and goose are reached through the Agent Client Protocol. What has been tried, and when, stands in the [README](../../README.md#which-agents). `swarm harness add FILE` takes the description of another one.

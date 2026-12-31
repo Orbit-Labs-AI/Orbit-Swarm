@@ -295,3 +295,44 @@ test("J4 stream projections never spend the device budget, even for a timed batc
   assert.deepEqual(faults, [["publishing the stream", "projection failed"]]);
   assert.equal(h.read("peek", {}, local), "ok");
 });
+
+test("late heartbeat never writes after response.end() before close fires", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const hub = fixture(t);
+  let writesAfterEnd = 0;
+  const out = Object.assign(new EventEmitter(), {
+    headersSent: false,
+    writableEnded: false,
+    destroyed: false,
+    all: [],
+    writeHead() { this.headersSent = true; },
+    write(data) {
+      if (this.writableEnded) {
+        writesAfterEnd++;
+        throw Object.assign(new Error("write after end"), { code: "ERR_STREAM_WRITE_AFTER_END" });
+      }
+      this.all.push(data);
+      return true;
+    },
+    // Mimic pageServer.shut(): res.end(SOON) sets writableEnded synchronously while close emits later.
+    end(data) {
+      if (data) this.all.push(data);
+      this.writableEnded = true;
+    },
+    destroy() { this.destroyed = true; this.emit("close"); }
+  });
+  let releaseSend;
+  const stalledSend = fn => new Promise(resolve => { releaseSend = () => { fn(); resolve(); }; });
+  const c = channel(hub, local);
+  stream(c, out, { send: fn => out.headersSent ? stalledSend(fn) : fn() });
+  // Advance past BEAT (15s) so heartbeat schedules the 2s late timer while send() stalls.
+  t.mock.timers.tick(15000);
+  // Shut down response before close event fires.
+  out.end("event: soon\ndata: {}\n\n");
+  // Late timer fires 2s later: must not write after end or throw.
+  t.mock.timers.tick(2000);
+  releaseSend?.();
+  await Promise.resolve();
+  assert.equal(writesAfterEnd, 0);
+  out.emit("close");
+});

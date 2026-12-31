@@ -30,12 +30,12 @@ swarm harness list
 Codex · 0.180.0 · good · 7/7 steps passed
 ```
 
-In the trial an agent starts, takes a message, runs a command, is stopped in the middle of a turn, ends, comes back and has to know what was said before. This uses your account, which is why you name the model and say `--spend`; `swarm model list` shows what there is. On 31 December 2026 it took 21 seconds and 0.7 cents with Codex, 8 seconds and 0.06 cents with Pi. Only a program that has passed gets work. The page shows it under **Operations**:
+The trial has seven steps: the agent starts, gets a message, uses a tool, is stopped in the middle of a turn, ends, goes on later, and has to remember what was said before. This uses your account, which is why you name the model and say `--spend`; `swarm model list` shows what there is. On 31 December 2026 it took 21 seconds and 0.7 cents with Codex, 8 seconds and 0.06 cents with Pi. Only a program that has passed gets work. The page shows it under **Operations**:
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/steps/tried-en-dark.webp">
-    <img src="../assets/steps/tried-en-light.webp" alt="Three agent programs, Codex, Claude Code and Pi, each with its version, account and models, and a check mark for every step of the trial: starts, gets messages, uses tools, can be stopped, goes on later, remembers." width="1064">
+    <img src="../assets/steps/tried-en-light.webp" alt="Three agent programs, Codex, Claude Code and Pi, each with its version, account and models, and a check mark for every step of the trial: starts, gets messages, uses tools, stops, ends, goes on later, remembers." width="1064">
   </picture>
 </p>
 
@@ -80,11 +80,12 @@ swarm harness set codex --most 2
 ## 6. Work with one yourself
 
 ```sh
-swarm agent start "Check the names of both piers" --zone harbour
-swarm attach ada
+swarm zone open piers "Names of the piers"
+swarm agent start "Check the names of both piers" --zone piers --name scout
+swarm attach scout
 ```
 
-The first line gives an agent something to do outside of any request. The second opens the agent's own interface in your terminal, with the whole conversation; when you leave it, the agent goes on. In a conversation of your own that runs already inside a registered repository folder, type `swarm enter` (or pass `--zone` outside one), and it takes part too. The page of an agent says what he is doing, what it has cost and what he was given:
+The first line opens a zone, a part of the work with agents of its own. The second gives an agent something to do there, outside of any request; without `--name` the server chooses a name and prints it. The third opens the agent's own interface in your terminal, with the whole conversation; when you leave it, the agent goes on. In a conversation of your own that runs already inside a registered repository folder, type `swarm enter` (or pass `--zone` outside one), and it takes part too. Every agent has a page that says what he is doing, what it has cost and what he was given; this one belongs to a larger project:
 
 <p align="center">
   <picture>

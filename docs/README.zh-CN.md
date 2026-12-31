@@ -4,7 +4,7 @@
 
 ## 教程
 
-每篇只讲一件事，一步一步做，每一步都写明会看到什么。大部分可以在 `swarm demo` 的看板上试，不需要账户。
+每篇只讲一件事，一步一步做，每一步都写明会看到什么。第一篇和第四篇可以在 `swarm demo` 的看板上从头做到尾，不需要账户；其余几篇要用到你自己的 Agent 或项目。
 
 | 教程 | 照做以后 |
 | --- | --- |
@@ -36,4 +36,4 @@
 
 ## 参考
 
-这几份静态清单由程序自动生成，目前为英文：[命令](commands.md)、[HTTP 地址](http.md)、[错误](errors.md)、[模块](modules.md)；在终端里运行诸如 `swarm help demo` 的帮助命令，会按系统语言（或 `SWARM_LANG=zh-CN`）直接显示中文帮助。想扩展服务器，看[编写模块](../guide/module.md)；想增加图片，看[图片的统一规范](assets/STYLE.zh-CN.md)。
+这几份清单由程序自己生成，内容完整，只有英文：[命令](commands.md)、[HTTP 地址](http.md)、[错误](errors.md)、[模块](modules.md)。在终端里，`swarm help demo` 这样的帮助会用终端的语言显示（`LANG` 或 `SWARM_LANG`）。想扩展服务器，看[编写模块](../guide/module.md)；想增加图片，看[图片的统一规范](assets/STYLE.zh-CN.md)。每个版本有什么新内容，见[发布说明](release/0.1.0.zh-CN.md)。

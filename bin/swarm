@@ -234,18 +234,21 @@ async function main([first, ...rest], { signal = abort.signal, key } = {}) {
       first === "link" && rest[0] === "serve") && !help) fail("auth", "only the local owner controls this installation");
   if (!help) {
     if (first === "keep") return (await import("../core/keep.mjs")).keep();
-    if (first === "up") {
-      await (await import("../core/keep.mjs")).up({ explicit: true });
-      const info = await (await import("../core/keep-control.mjs")).status();
-      const notice = !json && !info.line ? await (await import("../surface/program.mjs")).showTerminalTelemetryNotice(env) : null;
-      const review = info.accessReviewPending && (await import("../core/restore.mjs")).accessReviewAdvice(lang);
-      const withNotice = text => [text, review, notice].filter(Boolean).join("\n\n");
+    if (first === "up" || first === "restart") {
+      const { again, status } = await import("../core/keep-control.mjs");
+      if (first === "restart") { checkStop(); await again(); }
+      else await (await import("../core/keep.mjs")).up({ explicit: true });
+      const info = await status();
       if (info.copyAdvice) fail("state", zh ? info.copyAdviceZh : info.copyAdvice);
       if (info.blockedBy) {
         const { blockedAdvice } = await import("../core/watch-policy.mjs");
         fail(info.blockedBy === "full" ? "full" : info.blockedBy === "read" ? "broken" : "state", blockedAdvice(info.blockedBy, lang));
       }
       if (!info.ok) fail("broken", info.error ?? "the hub did not start");
+      const review = info.accessReviewPending && (await import("../core/restore.mjs")).accessReviewAdvice(lang);
+      const notice = first === "up" && !json && !info.line ? await (await import("../surface/program.mjs")).showTerminalTelemetryNotice(env) : null;
+      const withNotice = text => [text, review, notice].filter(Boolean).join("\n\n");
+      if (first === "restart") return withNotice(zh ? "调度服务已重新启动。" : "the hub runs again");
       const url = info.page ?? `http://127.0.0.1:${PORT}/`;
       if (info.line?.state === "cut") {
         const why = info.line.why ? (zh ? `（${info.line.why}）` : ` (${info.line.why})`) : "";
@@ -290,7 +293,6 @@ async function main([first, ...rest], { signal = abort.signal, key } = {}) {
       const status = ended ? "the hub has ended" : "it was not running";
       return status + (agents ? "; managed agents stopped" : "; detached agents stay running (swarm down --agents to stop them)");
     }
-    if (first === "restart") { checkStop(); await (await import("../core/keep-control.mjs")).again(); return zh ? "调度服务已重新启动。" : "the hub runs again"; }
     if (first === "server" && !["export", "handoff", "inherit", "drill"].includes(rest[0])) return server(...rest);
     if (first === "link" && rest[0] === "serve") {
       if (rest.length > 1 || json) fail("usage", "swarm link serve takes no options; it carries the SSH stream");

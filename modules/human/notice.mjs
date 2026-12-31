@@ -193,8 +193,7 @@ function project(hub, row, view, full = false) {
   out.blocks = computeBlocks(hub, row);
   out.may = computeMay(row, type);
   if (type.take("proof") === "touch") out.proof = "touch";
-  const lang = hub.setting("userLanguage");
-  out.fixed = renderFixed(type, row.data, lang);
+  const lang = view?.lang ?? hub.setting("userLanguage");
   let localPermission = null;
   if (row.type === "permission" && row.source === "session/" + row.data.agent) {
     // Derive the context from already visible work, never from private harness prompts or arguments.
@@ -214,6 +213,10 @@ function project(hub, row, view, full = false) {
       out.title = renderTemplate((words[lang] ?? words.en).title, out.data);
     }
   }
+  const fixedData = full && localPermission
+    ? { ...row.data, ...(localPermission.command ? { command: localPermission.command } : {}), ...(localPermission.action ? { action: localPermission.action } : {}) }
+    : row.data;
+  out.fixed = renderFixed(type, fixedData, lang);
   for (const key of details) {
     const value = body[key];
     if (Array.isArray(value) ? value.length : value) out[key] = value;

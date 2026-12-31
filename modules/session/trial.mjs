@@ -91,6 +91,15 @@ export async function tryHarness(hub, { id, model, spend = false, kit = false },
       let stepped = false;
       await log.wait(f => {
         if (f.kind === "step") stepped = true;
+        if (f.kind === "asks" && f.choices?.includes("once")) {
+          hub.after(() => {
+            try {
+              const row = shifts.get(latest());
+              const askRow = row && hub.store.get("SELECT id FROM ask WHERE session=? AND shift=? AND expired IS NULL AND answer IS NULL ORDER BY rowid DESC LIMIT 1", name, row.n);
+              if (askRow) shifts.answer(name, askRow.id, "once", caller);
+            } catch {}
+          });
+        }
         return f.kind === "ended";
       }, () => send("Run swarm me once and tell me your role."));
       ok = stepped;

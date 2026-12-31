@@ -425,3 +425,39 @@ test("declare() adds bell_state.away_from automatically and supports the documen
     store.close();
   }
 });
+
+test("S5-07(5c) bell.show inherits board tz setting, replans calls on tz change, and preserves explicit --timezone override", async t => {
+  const hub = kernel(t), h = hub.modules.human;
+  // 16:00 UTC is outside 22:30-08:00 in UTC, but 00:00 (inside quiet hours!) in Asia/Shanghai (UTC+8)
+  const now = Date.UTC(2027, 0, 4, 16, 0, 0);
+  hub.now = () => now;
+  await hub.start();
+  assert.equal(hub.read("bell").habits.timezone, "UTC");
+
+  // Changing board setting tz updates bell show without explicit bell set --timezone
+  await hub.do("set", { words: ["tz", "Asia/Shanghai"] });
+  assert.equal(hub.read("bell").habits.timezone, "Asia/Shanghai");
+
+  // Setting another bell habit (quiet) does not freeze board tz; changing tz again still follows
+  h.setBell(hub, { calls: "all", quiet: "22:30-08:00", end: "here", after: 5 }, USER_TERM);
+  await hub.do("set", { words: ["tz", "UTC"] });
+  assert.equal(hub.read("bell").habits.timezone, "UTC");
+
+  // Raising a blocking notice in UTC schedules wake at 16:05 UTC; switching tz to Asia/Shanghai replans wake past 08:00 CST (00:00 UTC next day)
+  const task = addTask(hub, { title: "Blocked work", state: "ready" }, "user");
+  h.raise(hub, { type: "question", title: "Proceed?", why: "Waiting.", for: [task.id] });
+  hub.reactions.settle();
+  const wakeUtc = hub.store.value("SELECT wake FROM bell_state WHERE person='user'");
+  assert.equal(wakeUtc, now + 5 * MINUTE);
+
+  await hub.do("set", { words: ["tz", "Asia/Shanghai"] });
+  hub.reactions.settle();
+  const wakeCst = hub.store.value("SELECT wake FROM bell_state WHERE person='user'");
+  assert.equal(wakeCst, Date.UTC(2027, 0, 5, 0, 0, 0));
+
+  // Explicit bell set --timezone overrides board tz
+  h.setBell(hub, { timezone: "America/New_York", end: "here" }, USER_TERM);
+  assert.equal(hub.read("bell").habits.timezone, "America/New_York");
+  await hub.do("set", { words: ["tz", "Europe/London"] });
+  assert.equal(hub.read("bell").habits.timezone, "America/New_York");
+});

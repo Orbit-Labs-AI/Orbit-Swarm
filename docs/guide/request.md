@@ -139,10 +139,11 @@ What has passed is merged together. **Operations**, **Repositories** shows what 
   </picture>
 </p>
 
-It lies in your repository, beside your own branches:
+It lies in your repository, beside your own branches. Look at it like at the branch of a colleague, and take it when you are content:
 
 ```sh
 git log --oneline --graph refs/swarm/main
+git diff main...refs/swarm/main
 git merge refs/swarm/main
 ```
 

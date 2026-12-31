@@ -25,7 +25,7 @@ const zhEvent = s => String(s ?? "")
   .replace(/^The hub returned “(.+)” for correction: (.+)\.$/, "调度服务退回了“$1”待修改：$2。")
   .replace(/^Some conditions are not met\.$/, "部分完成条件尚未满足。")
   .replace(/^Test of /, "测试：");
-const short = name => name?.replace(/^([^.]+)(?:\.[\w.-]+)?(-t\d+)-(?:claude|codex|pi|gemini|agy)(-\d+)?$/, "$1$2$3");
+const short = name => name?.replace(/^([^.]+)(?:\.[\w.-]+)?(-t\d+)-(?:claude|codex|pi|agy|dsh|opencode|copilot|qwen|kimi|goose)(-\d+)?$/, "$1$2$3");
 const age = (m, from) => !from ? "" : span(Math.max(0, m.now - from)).replace(/s$|min$|h$|days$/, unit =>
   text(m, unit, { s: "秒", min: "分", h: "小时", days: "天" }[unit]));
 const visible = (m, row) => !m.zone || row.zone === m.zone || row.zone?.startsWith(m.zone + ".");

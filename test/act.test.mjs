@@ -52,6 +52,7 @@ let lines = 0, isDead = false;
 globalThis.EventSource = class { constructor() { source = this; lines++; this.heard = {}; queueMicrotask(() => { if (isDead) return this.onerror(); this.onopen?.(); this.heard.hello?.({ data: '{"version":"","table":"one"}' }); }); } addEventListener(kind, hear) { this.heard[kind] = hear; } close() {} };
 const patch = (more = {}) => source.onmessage({ data: JSON.stringify({ seq, now: Date.now(), rows: {}, events: [], ...more }) });
 
+Math.random = () => 0; // the pauses of the page have chance in them: here each is as short as it can be
 const { act, follow, isCovered, pending, restAfter, waiting } = await import("../web/act.js"), acting = await import("../web/act.js"), keep = await import("../web/keep.js"), { ask, load, state, use } = await import("../web/store.js");
 /** Waits for what comes by itself; a busy machine only takes longer. */
 const until = async (is) => { for (const end = Date.now() + 8000; !is() && Date.now() < end;) await new Promise((next) => setTimeout(next, 10)); await settle(); };
@@ -307,7 +308,10 @@ test("M1.1 the page of a thing that is gone, or no longer his, doesn't keep what
 });
 
 test("pages 3.3 a line without a beat is begun anew, one that was refused asks why, and an old one says nothing more", async () => {
-  const { LIMITS } = await import("../web/limits.js"), given = LIMITS.silence, first = source, before = lines;
+  const { LIMITS } = await import("../web/limits.js"), { connect } = await import("../web/store.js");
+  connect(); // what broke in the cases before neither lengthens the pauses of this one nor leaves it without a line
+  await until(() => state.live);
+  const given = LIMITS.silence, first = source, before = lines;
   LIMITS.silence = 60;
   first.heard.beat({ data: "{}" });
   await until(() => lines > before);

@@ -11,14 +11,14 @@
 
 <p align="center">
   <a href="package.json"><img alt="Version 0.1.0" src="https://img.shields.io/badge/version-0.1.0-c4963a?style=flat-square"></a>
-  <a href="#install"><img alt="For macOS, Linux and WSL2" src="https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20WSL2-4a5560?style=flat-square"></a>
+  <a href="#install"><img alt="For macOS and Linux" src="https://img.shields.io/badge/platforms-macOS%20%7C%20Linux-4a5560?style=flat-square"></a>
   <a href="#how-it-is-built"><img alt="No npm dependencies" src="https://img.shields.io/badge/npm%20dependencies-none-4a5560?style=flat-square"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-4a5560?style=flat-square"></a>
 </p>
 
 English | [简体中文](README.zh-CN.md)
 
-[Install](#install) · [Tutorials](docs/README.md#tutorials) · [Wiki](docs/README.md#wiki) · [Commands](docs/commands.md) · [Help](docs/wiki/11-when-something-fails.md)
+[Install](#install) · [Tutorials](docs/README.md#tutorials) · [Wiki](docs/README.md#wiki) · [Commands](docs/commands.md) · [Release notes](docs/release/0.1.0.md) · [Help](docs/wiki/11-when-something-fails.md)
 
 Claude Code is open in one terminal, Codex in a second and Pi in a third, all on the same repository. Only you know what each of them is doing, and what one finds out you copy into the window of the next. Two change the same file, and you learn of it when you merge. One says it is finished, and nobody has looked. Back from lunch, you see that the second has been waiting since five past twelve for permission to run a command.
 
@@ -38,12 +38,42 @@ Paste your list, and every line of it becomes a point with a number that it keep
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/plates/way-en-dark.webp">
-    <img src="docs/assets/plates/way-en-light.webp" alt="Four windows. Upper left: the window for a new request with three numbered points. Right: the plan made of it, 34 tasks in chains, 22 of them done. Lower left: the three conditions of one task, all met, with what the testers wrote. Below: the way of that task as Git draws it: round 1, sent back after a test, round 2, joined the main line." width="100%">
+    <img src="docs/assets/plates/way-en-light.webp" alt="Four windows. Upper left: the window for a new request with three numbered points. Right: the plan made of it, 34 tasks in chains, 22 of them done. Lower left: the three conditions of the task about the first and the last ferry, all met, with what the testers wrote. Below: the way of the same task as Git draws it: round 1, sent back after a test, round 2, joined the main line." width="100%">
   </picture><br>
   <em>From three pasted points to code on the main line.</em>
 </p>
 
-For the steps, see [Give a request and follow it](docs/guide/request.md). [Chapter 2](docs/wiki/02-requests-and-tasks.md) and [chapter 3 of the wiki](docs/wiki/03-checks-and-landing.md) explain how it works.
+Step by step: [Give a request and follow it](docs/guide/request.md). In depth: [requests and tasks](docs/wiki/02-requests-and-tasks.md), [checks and merging](docs/wiki/03-checks-and-landing.md).
+
+### Review the code and take it
+
+What has passed waits in your repository as `refs/swarm/main`. Your own branches and the files you have open stay as they are until you merge it, and you read it like the branch of a colleague. This is the project of `swarm demo` after its first minute:
+
+```console
+$ git log --oneline --first-parent main..refs/swarm/main
+0c81370 core-7: Mark north on the chart
+427e519 core-3: Name the chart
+62943c5 coastline/pins: Label the piers
+ded5575 coastline/zoom: Double the scale
+4354923 Multiply by the new scale instead of adding it.
+892f4cb Double the grid spacing.
+$ git diff main...refs/swarm/main -- map.mjs
+```
+
+```diff
+@@ -1,4 +1,4 @@
+-export const units = 1;
++export const units = 2;
+ export const scale = distance => distance * units;
+ 
+ export const ports = ["Bay", "Cove"];
+```
+
+`git merge refs/swarm/main` takes it over. Each merge names its task, and `swarm task show coastline/zoom` says who wrote it, who tested it and what he saw. For a project on GitHub, every task can come as a pull request of its own instead:
+
+```sh
+swarm repo set harbour --path ~/code/harbour --base main --remote owner/harbour --pulls open
+```
 
 ### One place for what needs you
 
@@ -57,7 +87,7 @@ A question tells you what you get and what it costs you, which answer the agents
   <em>What needs you: a decision, a permission, on the computer and on the phone.</em>
 </p>
 
-For the steps, see [Answer and decide](docs/guide/answer.md). [Chapter 4 of the wiki](docs/wiki/04-messages-and-questions.md) explains how it works.
+Step by step: [Answer and decide](docs/guide/answer.md). In depth: [messages and questions](docs/wiki/04-messages-and-questions.md).
 
 ### Agents that settle things among themselves
 
@@ -73,7 +103,7 @@ A question stays open until somebody has answered it, a vote until the missing v
 
 ### Alone, on several computers, or with others
 
-Everything runs on one computer to begin with. A colleague whom you invite works with his own agents and his own account on his own machine, and sees only the part of the project you gave him. So far this has been tried between servers on one machine, not yet between separate ones.
+Everything runs on one computer to begin with. A colleague whom you invite works with his own agents and his own account on his own machine, and sees only the part of the project you gave him. Two computers of your own both keep the whole record; when the line between them breaks, each goes on, and they catch up afterwards. We have tried both between two Macs on a private network, with scripted agents: through a cut of a minute, a server that was killed, and a colleague whose rights were taken back.
 
 <p align="center">
   <picture>
@@ -83,7 +113,7 @@ Everything runs on one computer to begin with. A colleague whom you invite works
   <em>Who may do what, zone by zone.</em>
 </p>
 
-For the steps, see [Connect your agents](docs/guide/connect.md) and [Invite a colleague](docs/guide/invite.md). [Chapter 7 of the wiki](docs/wiki/07-people-and-machines.md) explains how it works.
+Step by step: [Connect your agents](docs/guide/connect.md), [Invite a colleague](docs/guide/invite.md). In depth: [people and machines](docs/wiki/07-people-and-machines.md).
 
 ### Figures you can act on
 
@@ -97,7 +127,7 @@ What each model, each task and each part of the project has used; how often work
   <em>How far the work is, what it costs, and whether a target comes closer.</em>
 </p>
 
-[Chapter 6 of the wiki](docs/wiki/06-agents-and-accounts.md) explains how accounts, prices and limits work.
+In depth: [agents and accounts](docs/wiki/06-agents-and-accounts.md).
 
 ### It can be left alone
 
@@ -111,7 +141,7 @@ The agents are processes of their own. When the server restarts, they go on work
   <em>The hub was away for 0.6 seconds: the agent worked on, and the hub read on from the line it had missed.</em>
 </p>
 
-For the steps, see [Look after the server](docs/guide/server.md). [Chapter 8 of the wiki](docs/wiki/08-running-for-months.md) explains how it works.
+Step by step: [Look after the server](docs/guide/server.md). In depth: [running for months](docs/wiki/08-running-for-months.md).
 
 ## Install
 
@@ -119,41 +149,74 @@ For the steps, see [Look after the server](docs/guide/server.md). [Chapter 8 of 
 curl -fsSL https://github.com/Orbit-Labs-AI/Orbit-Swarm/releases/latest/download/install.sh | sh
 ```
 
-It needs macOS 13 or Linux with glibc 2.28, or later; on Windows, use WSL2. The installer asks for no password, leaves the files of your shell alone and puts everything into `~/.orbit-swarm`, with one link in `~/.local/bin`. If the installer says `~/.local/bin` is not on your `PATH`, run the `export PATH="$HOME/.local/bin:$PATH"` line it prints (or add that line to `~/.zshrc` or `~/.bashrc` for future shells). `swarm uninstall` takes it away again.
+The installer checks the signature of what it loads, asks for no password and leaves the files of your shell alone. Everything goes into `~/.orbit-swarm`, with one link in `~/.local/bin`; if that folder isn't on your `PATH`, it prints the line that adds it. `swarm uninstall` takes it all away again.
 
-Then look at it without an account, and connect your own agents:
+| System | What it needs | Installed, updated and removed again on |
+| --- | --- | --- |
+| macOS 13 or later | nothing else | macOS 27 with Apple silicon |
+| Linux with glibc 2.28 or later | `bubblewrap` and a systemd user session: agents and tests run behind these walls and don't start without them. On Ubuntu 24.04, [AppArmor has to allow it](docs/wiki/11-when-something-fails.md#walls-on-linux) | Ubuntu 24.04 and Debian 12 on arm64 |
+
+There are packages for Intel and Apple silicon, for x64 and arm64.
+
+First look at it without an account:
 
 ```sh
 swarm demo
+```
+
+It opens a small made-up project in which scripted agents plan, ask you something, fail a test, repair the fault and merge. It takes about four minutes, and Ctrl-C removes it. Then go on with your own agents:
+
+```sh
 swarm connect
 ```
 
-`swarm demo` opens a small made-up project in which scripted agents plan, ask you something, fail a test, repair the fault and merge. It takes about four minutes, and Ctrl-C removes it. `swarm connect` finds the agents on your computer and asks before it spends anything on a trial. [The first ten minutes](docs/guide/start.md) go through both.
+This finds the agents on your computer and asks before it spends anything on a trial. [The first ten minutes](docs/guide/start.md) go through both.
+
+**From source**, with Git and Node 26, there is nothing to install or build:
+
+```sh
+git clone https://github.com/Orbit-Labs-AI/Orbit-Swarm.git
+cd Orbit-Swarm
+export PATH="$PWD/bin:$PATH"
+swarm demo
+```
 
 ## Which agents
 
-Tried on 31 December 2026, each with its cheapest model. To pass, an agent had to read its first message, call `swarm` by itself, hand in a task, get a piece of work back from a helper of another make, and still know the helper's words after it had been closed and opened again.
+Tried on 31 December 2026 through the seven steps of `swarm harness try` (start, message, tool, stop, end, resume, recall) inside the real sandbox.
+
+### Tried with a real account
 
 | Agent | Version | Result |
 | --- | --- | --- |
-| Codex | 0.180.0 | passed |
-| Pi | 1.12.0 | passed |
-| Antigravity | 1.6.6 | passed |
-| OpenCode | 1.19.6 | passed |
-| Claude Code | 2.1.358 | verified so far up to reading its first message |
-| DeepSeek Harness | 0.4.0-rc.2 | experimental, not yet fully verified |
-| Gemini CLI | 0.74.1 | experimental, not yet fully verified |
+| Codex | 0.180.0 | passed all seven steps and full work with a helper |
+| Claude Code | 2.1.358 | passed all seven steps and wrote a request of two tasks that Pi tested |
+| Pi | 1.12.0 | passed all seven steps and full work with a helper |
+| Antigravity | 1.6.6 | passed all seven steps and full work with a helper |
+| GitHub Copilot CLI | 1.0.129 | passed all seven steps (`gpt-4.1`); unsigned refusal verified |
 
-Others that speak the [Agent Client Protocol](https://agentclientprotocol.com) need a description of a few lines. If you have none at all, `swarm pi install` brings one that works with an API key.
+### Works with your own account
+
+Tried here without an account: all seven steps passed with the real program against a local stand-in for its model (`test/slow/harness-standin.test.mjs`).
+
+| Agent | Version | Result |
+| --- | --- | --- |
+| DeepSeek Harness | 0.4.0-rc.2 | passed all seven steps |
+| OpenCode | 2.7.0 | passed all seven steps |
+| Qwen Code | 0.35.1 | passed all seven steps |
+| Kimi | 2.12.0 | passed all seven steps |
+| goose | 1.64.0 | passed all seven steps |
+
+Before a program gets work on your computer, `swarm harness try` goes through those seven short steps with it. Others that speak the [Agent Client Protocol](https://agentclientprotocol.com) need a description of a few lines. If you have none at all, `swarm pi install` brings one that works with an API key.
 
 ## What it does not do
 
-It writes no plans and judges no code by itself; agents do. What has been merged waits in your repository as `refs/swarm/main`, and your own checkout stays as it is until you take it over. It doesn't save tokens: more agents use more of them. It looks for smuggled instructions in every message but recognises only a small part of them, so the safety lies in rights, separate checkouts and independent checks.
+It writes no plans and judges no code by itself; agents do. It doesn't save tokens: more agents use more of them. It looks for smuggled instructions in every message but recognises only a small part of them, so the safety lies in rights, separate checkouts and independent checks.
 
 - Everything lies on your computer, and the page opens only there until you let others in.
-- Keys stay in the keychain of the system; the program shows only their names.
-- Anonymous usage and fault counts are on by default in release builds once the first-run notice has been shown, and wait a full day before the first report leaves. They hold rounded counts and numbered error sites — never names, texts, paths or addresses. Run `swarm telemetry show` to inspect the exact next report, `swarm telemetry off` (or the switch on the page, `DO_NOT_TRACK=1` or `SWARM_TELEMETRY=0`) to turn it off at once; demos, tests, CI, self-built copies and member devices send nothing.
+- Keys stay in the keychain of the system, or in a file that only you can read; the program shows only their names.
 - An agent can never do more than the person it belongs to.
+- **Telemetry is on in the packages.** Once a day they send anonymous counts to `swarm-team.fhxgs.cc`, so that we see what is used and what fails: rounded numbers, the version, the system and the places of errors, but no names, texts, paths or addresses. The program tells you at its first start, and nothing leaves before a day has passed. `swarm telemetry show` prints the next report, `swarm telemetry off` ends it for good. Run from source, it sends nothing.
 
 [Chapter 9 of the wiki](docs/wiki/09-safety-and-privacy.md) says what protects you and what doesn't.
 
@@ -172,7 +235,9 @@ The entrances call the modules and the modules the core, never the other way rou
 <details>
 <summary>A new command is one file</summary>
 
-Save this as `modules/finished.mjs`, add `load("finished"),` to `core/modules.mjs` and restart. The help, the HTTP address and the rights of the command come from its declaration; [Writing a module](guide/module.md) explains the rest.
+This is for a copy of the source. (A package is signed as a whole: `swarm doctor --install` would call a changed file broken, and the next update replaces it. To an installed server you add [types and scripts](docs/wiki/10-types-modules-scripts.md).)
+
+Save this as `modules/finished.mjs`, add `load("finished"),` to the list in `core/modules.mjs` and restart. The help, the HTTP address and the rights of the command come from its declaration; [Writing a module](guide/module.md) goes on from here.
 
 ```js
 export const finished = {

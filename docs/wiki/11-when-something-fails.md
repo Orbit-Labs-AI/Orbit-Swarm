@@ -7,7 +7,7 @@ For whoever has a problem now. Begin with the first command; if it doesn't help,
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/plates/operations-en-dark.webp">
-    <img src="../assets/plates/operations-en-light.webp" alt="Two windows. Above: Codex, Claude Code and Pi with the number of their agents, each tried in six steps from starting to remembering, all of them passed. Below: a trouble, the ferry tests fail about once in twenty runs; it has been open for 34 minutes, a repair is assigned, and the task and the agent it holds up stand beside it." width="100%">
+    <img src="../assets/plates/operations-en-light.webp" alt="Two windows. Above: Codex, Claude Code and Pi with the number of their agents, each tried in seven steps from starting to remembering, all of them passed. Below: a trouble, the ferry tests fail about once in twenty runs; it has been open for 34 minutes, a repair is assigned, and the task and the agent it holds up stand beside it." width="100%">
   </picture><br>
   <em>What is connected, and what is being repaired.</em>
 </p>
@@ -33,6 +33,8 @@ It looks at the computer, the program, the folders, the server, the board and th
 | The page looks old after an update | the browser still holds the old one | load it again |
 | Tunnel visits get `403` or `404` | tunnel points at local `SWARM_PORT` instead of the `public on` port | point the tunnel at the port shown by `swarm public show` |
 | Different external visitors share one `429` limit | `--from-header` wasn't set behind a loopback tunnel | reopen with `--from-header cf-connecting-ip` (or your proxy's header) |
+| `no bubblewrap (bwrap) on this machine`, or it `cannot create an isolated namespace` | the walls for agents and tests are missing on this Linux | see [Walls on Linux](#walls-on-linux) |
+| `the system's keychain is locked or missing` | a computer without a desktop has no keychain | `swarm key add anthropic --store file` keeps the key in a file that only you can read |
 | Phone QR code says expired | phone links work once and expire after five minutes | generate a fresh code with `swarm open --phone` |
 
 ## Faults that the server sees itself
@@ -57,6 +59,28 @@ swarm log list --since 1h
 The hub returned “Double the scale” for correction: unit.  hub  14:13
 Round 1 of “Double the scale” ended.  hub  14:13
 Some conditions are not met.  hub  14:13
+```
+
+## Walls on Linux
+
+On Linux, agents and tests run inside `bubblewrap`, in a unit of your systemd user session that also limits their memory. Where one of the two is missing they don't start, and the task says why. On Debian 12 the package is enough:
+
+```sh
+sudo apt install bubblewrap
+```
+
+Ubuntu 24.04 forbids programs to make such a room for themselves. This profile for AppArmor allows it to `bubblewrap` alone:
+
+```sh
+sudo tee /etc/apparmor.d/bwrap > /dev/null <<'END'
+abi <abi/4.0>,
+include <tunables/global>
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+  include if exists <local/bwrap>
+}
+END
+sudo systemctl reload apparmor
 ```
 
 ## Report a fault of Orbit Swarm

@@ -1,5 +1,7 @@
 # Reporting a hole
 
+English | [简体中文](SECURITY.zh-CN.md) | [Orbit Swarm](README.md)
+
 Please don't write about a hole in the security in an issue, where everybody can read it. Report it to us alone: on the page of this repository, choose **Security**, then **Report a vulnerability**. GitHub opens a private conversation in which we can look at it together and prepare the repair.
 
 It helps us most to know

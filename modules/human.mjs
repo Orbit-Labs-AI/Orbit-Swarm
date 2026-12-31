@@ -33,7 +33,7 @@ import {
   BELL_SQL, callsTodayCount, isUrgentNotice, markNotUrgent, nextCallFor,
   recordPersonLook, setBell, showBell
 } from "./human/bell.mjs";
-import { dispatchCall, escalate, pushJob, reconsider, ring, rang, startBells, stopBells } from "./human/calls.mjs";
+import { dispatchCall, escalate, pushJob, reconsider, replanOnSetting, ring, rang, startBells, stopBells } from "./human/calls.mjs";
 import { ackAwaySeen, awayBounds, AWAY_SQL, awayReplayBounds, mergedDigested, showAway } from "./human/away.mjs";
 import { askingFigures, askingTotals, FIGURES_SQL, returnedQuestion, signalWords } from "./human/figures.mjs";
 import { assertHumanProof, claimNotYou, noWallsWarning, PROOF_SQL } from "./human/proof.mjs";
@@ -286,14 +286,14 @@ export const human = {
     freezeFor: { value: 60, say: "seconds a step may stay frozen before its turn is cut" },
     alarmTo: { value: "", say: "address that receives one content-free line when an urgent call stays unseen" },
     alarmAfter: { value: 10, say: "minutes an urgent call may stay unseen before alarming" },
-    habits: { value: { quiet: ["22:30", "08:00"], language: "en", timezone: "UTC" }, say: "default notification hours and language" }
+    habits: { value: { quiet: ["22:30", "08:00"], language: "en" }, say: "default notification hours and language" }
   },
   types(hub) {
     registerNoticeBoard(hub);
   },
   on: { ...sources, "halt.on": { at: () => "each", run: receiveHalt }, "halt.off": { at: () => "each", run: receiveHaltLift },
     "halt.reached": { at: () => "each", run: acknowledgeHalt }, "notice.*": { at: () => "each", run: reconsider }, "notice.raised": returnedQuestion, "notice.back": returnedQuestion, "notice.settled": returnedQuestion, "human.carried": carried, "human.rang": rang, "notice.gone": withdrawn,
-    "standing.made": deputyChanged, "standing.ended": deputyChanged },
+    "standing.made": deputyChanged, "standing.ended": deputyChanged, "setting.changed": { at: () => "each", run: replanOnSetting } },
   jobs: { "human.push": pushJob, "human.carry": carry, "human.grant": grantJob },
   due: {
     "bell.call": { table: "bell_state", at: "wake", open: "wake IS NOT NULL", run: ring },

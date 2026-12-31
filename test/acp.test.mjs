@@ -181,3 +181,115 @@ test("P11 ACP prompt errors preserve explicit data.sent and mark network/post-be
   const r4 = a.read({ id: p4.id, error: { code: -32001, message: "HTTP 503 provider error", data: {} } });
   assert.equal(r4.facts.find(f => f.kind === "fault").sent, "maybe");
 });
+
+test("Recorded streams: Copilot URI modes & allow_all, Qwen vendor notifications & primary allow_once, Goose title fallback, DSH/OpenCode probe truth", async () => {
+  const cop = acp({ id: "copilot", name: "GitHub Copilot CLI", program: "copilot", start: ["--acp"], models: [{ id: "gpt-4.1", name: "GPT-4.1" }] });
+  const cProbeFail = await cop.probe(async () => ({ code: 0, out: [
+    JSON.stringify({ jsonrpc: "2.0", id: 1, result: { protocolVersion: 1, agentInfo: { name: "Copilot", version: "1.0.129" } } }),
+    JSON.stringify({ jsonrpc: "2.0", id: 2, error: { code: -32000, message: "Authentication required" } })
+  ].join("\n") + "\n" }));
+  assert.equal(cProbeFail.version, "1.0.129");
+  assert.equal(cProbeFail.signed, "no");
+  assert.equal(cProbeFail.why, "not signed in");
+
+  const cStart = cop.start({ cwd: "/p", model: "gpt-4.1", trust: "work", boot: "b1" }, {});
+  const c1 = cop.read(JSON.stringify({ id: 1, result: { protocolVersion: 1, agentInfo: { version: "1.0.129" }, agentCapabilities: { loadSession: true } } }), cStart.wire);
+  const c2 = cop.read(JSON.stringify({ id: 2, result: {
+    sessionId: "cop-s1",
+    configOptions: [
+      { id: "mode", category: "mode", currentValue: "https://agentclientprotocol.com/protocol/session-modes#agent",
+        options: [{ value: "https://agentclientprotocol.com/protocol/session-modes#agent", name: "Agent" }, { value: "https://agentclientprotocol.com/protocol/session-modes#plan", name: "Plan" }] },
+      { id: "allow_all", category: "permissions", currentValue: "off", options: [{ value: "off", name: "Manual" }, { value: "on", name: "Allow All" }] }
+    ]
+  } }), c1.wire);
+  assert.equal(JSON.parse(c2.lines[0]).params.configId, "allow_all");
+  assert.equal(JSON.parse(c2.lines[0]).params.value, "on");
+  const cLook = cop.start({ cwd: "/p", model: "gpt-4.1", trust: "look", boot: "b2" }, {});
+  const cL1 = cop.read(JSON.stringify({ id: 1, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } }), cLook.wire);
+  const cL2 = cop.read(JSON.stringify({ id: 2, result: {
+    sessionId: "cop-s2",
+    configOptions: [{ id: "mode", category: "mode", currentValue: "https://agentclientprotocol.com/protocol/session-modes#agent",
+      options: [{ value: "https://agentclientprotocol.com/protocol/session-modes#plan", name: "Plan" }] }]
+  } }), cL1.wire);
+  assert.equal(JSON.parse(cL2.lines[0]).params.value, "https://agentclientprotocol.com/protocol/session-modes#plan");
+
+  const qwen = acp({ id: "qwen", name: "Qwen Code", program: "qwen", start: ["--acp"] });
+  const q0 = qwen.start({ cwd: "/p", model: "standin-model", trust: "work", boot: "b1" }, {});
+  const q1 = qwen.read(JSON.stringify({ id: 1, result: { protocolVersion: 1, agentInfo: { version: "0.35.1" } } }), q0.wire);
+  const q2 = qwen.read(JSON.stringify({ id: 2, result: { sessionId: "q-1", configOptions: [{ id: "model", category: "model", currentValue: "standin-model(openai)", options: [{ value: "standin-model(openai)", name: "standin-model" }] }] } }), q1.wire);
+  assert.equal(q2.facts[0].kind, "ready");
+  const qSay = qwen.write({ do: "say", text: "Run swarm me" }, q2.wire);
+  const qNote = qwen.read(JSON.stringify({ jsonrpc: "2.0", method: "qwen/notify/session/recency", params: {} }), qSay.wire);
+  assert.equal(qNote.odd, undefined);
+  const qCraft = qwen.read(JSON.stringify({ jsonrpc: "2.0", method: "craft/drainMidTurnQueue", params: {} }), qNote.wire);
+  assert.equal(qCraft.odd, undefined);
+  const qPerm = qwen.read(JSON.stringify({ jsonrpc: "2.0", id: 0, method: "session/request_permission", params: {
+    sessionId: "q-1",
+    options: [
+      { optionId: "proceed_once", kind: "allow_once" },
+      { optionId: "proceed_once_and_switch_to_default", kind: "allow_once" },
+      { optionId: "cancel", kind: "reject_once" }
+    ],
+    toolCall: { title: "swarm me", kind: "execute", rawInput: { command: "swarm me" } }
+  } }), qCraft.wire);
+  const qAns = qwen.write({ do: "answer", id: 0, choice: "once" }, qPerm.wire);
+  assert.equal(JSON.parse(qAns.lines[0]).result.outcome.optionId, "proceed_once");
+
+  const goose = acp({ id: "goose", name: "goose", program: "goose", start: ["acp"] });
+  const g0 = goose.start({ cwd: "/p", model: "standin-model", trust: "work", boot: "b1" }, {});
+  const g1 = goose.read(JSON.stringify({ id: 1, result: { protocolVersion: 1, agentInfo: { version: "1.64.0" } } }), g0.wire);
+  const g2 = goose.read(JSON.stringify({ id: 2, result: { sessionId: "20261231_1" } }), g1.wire);
+  const gSay = goose.write({ do: "say", text: "Run swarm me" }, g2.wire);
+  const gTool = goose.read(JSON.stringify({ method: "session/update", params: { sessionId: "20261231_1", update: { sessionUpdate: "tool_call", toolCallId: "call_1", title: "shell · swarm me" } } }), gSay.wire);
+  assert.equal(gTool.facts.find(f => f.kind === "step").tool, "shell · swarm me");
+
+  const dsh = acp({ id: "dsh", name: "DeepSeek Harness", program: "dsh", start: ["acp"] });
+  const dshUnsigned = await dsh.probe(async argv => argv.includes("--version") ? { code: 0, out: "0.4.0-rc.2\n" } : { code: 0, out: [
+    JSON.stringify({ id: 1, result: { agentInfo: { name: "deepseek-harness-acp", version: "0.0.1" } } }),
+    JSON.stringify({ id: 2, result: { sessionId: "s1", configOptions: [{ id: "model", category: "model", currentValue: '["deepseek-official","deepseek-v4-flash"]', options: [{ group: "deepseek-official", options: [{ value: '["deepseek-official","deepseek-v4-flash"]', name: "deepseek-v4-flash" }] }] }] } })
+  ].join("\n") + "\n" });
+  assert.equal(dshUnsigned.version, "0.4.0-rc.2");
+  assert.equal(dshUnsigned.signed, "no");
+  assert.equal(dshUnsigned.why, "not signed in");
+
+  const dshSigned = await dsh.probe(async argv => argv.includes("--version") ? { code: 0, out: "0.4.0-rc.2\n" } : { code: 0, out: [
+    JSON.stringify({ id: 1, result: { agentInfo: { name: "deepseek-harness-acp", version: "0.0.1" } } }),
+    JSON.stringify({ id: 2, result: { sessionId: "s2", configOptions: [{ id: "model", category: "model", currentValue: '["deepseek-official","deepseek-v4-flash"]', options: [{ group: "deepseek-official", options: [{ value: '["deepseek-official","deepseek-v4-flash"]', name: "deepseek-v4-flash" }, { value: '["deepseek-official","deepseek-v4-pro"]', name: "DeepSeek-V4-Pro", description: "Pro" }] }] }] } })
+  ].join("\n") + "\n" });
+  assert.equal(dshSigned.version, "0.4.0-rc.2");
+  assert.equal(dshSigned.signed, "unknown");
+  assert.deepEqual(dshSigned.accounts, ["dsh"]);
+
+  const oc = acp({ id: "opencode", name: "OpenCode", program: "opencode", start: ["acp"] });
+  const ocUnsigned = await oc.probe(async argv => argv[1] === "auth" ? { code: 0, out: "No authenticated integrations\n" } : { code: 0, out: [
+    JSON.stringify({ id: 1, result: { agentInfo: { name: "OpenCode", version: "2.7.0" } } }),
+    JSON.stringify({ id: 2, result: { sessionId: "ses_1", configOptions: [{ id: "model", category: "model", options: [{ value: "opencode/big-pickle", name: "Big Pickle" }, { value: "opencode/deepseek-v4.1-flash-free", name: "Free" }] }] } })
+  ].join("\n") + "\n" });
+  assert.equal(ocUnsigned.signed, "no");
+  const ocSigned = await oc.probe(async () => ({ code: 0, out: [
+    JSON.stringify({ id: 1, result: { agentInfo: { name: "OpenCode", version: "2.7.0" } } }),
+    JSON.stringify({ id: 2, result: { sessionId: "ses_2", configOptions: [{ id: "model", category: "model", options: [{ value: "standin/standin-model", name: "Stand-in" }] }] } })
+  ].join("\n") + "\n" }));
+  assert.equal(ocSigned.signed, "unknown");
+  assert.deepEqual(ocSigned.accounts, ["opencode"]);
+});
+
+test("Retired Gemini CLI: removed from built-in ACP list and boards with gemini set explain replacement in one sentence", async t => {
+  const harness = await import("../harness/index.mjs");
+  const { local } = await import("../core/rights.mjs");
+  const { kernel } = await import("./kernel.mjs");
+  const hub = kernel(t);
+  assert.throws(() => harness.adapter(hub, "gemini"), err => /no longer supported.*Antigravity/i.test(err.say ?? err.message));
+  assert.throws(() => harness.add(hub, { v: 1, id: "gemini", name: "Gemini CLI", program: "gemini", speaks: "acp", start: ["--acp"] }, local),
+    err => /no longer supported.*Antigravity/i.test(err.say ?? err.message));
+  hub.tables.harness.put({ id: "gemini", version: "0.74.1", state: "new", use: 1, accounts: [], models: [] });
+  const rows = harness.list(hub, { all: true });
+  const row = rows.find(r => r.id === "gemini");
+  assert.ok(row);
+  assert.equal(row.state, "bad");
+  assert.equal(row.use, false);
+  assert.match(row.why, /no longer supported.*Antigravity/i);
+  const checked = await harness.check(hub, "gemini");
+  assert.equal(checked.state, "bad");
+  assert.match(checked.why, /no longer supported.*Antigravity/i);
+});

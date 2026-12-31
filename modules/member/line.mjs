@@ -225,7 +225,7 @@ export function acceptMember(hub, details) {
           shelves.set(who.name, seen);
         }
         stream(c, response, {
-          seen, since: body.since, rows: body.rows !== false, translations: body.translations === true,
+          seen, since: body.since, once: body.once === true, rows: body.rows !== false, translations: body.translations === true,
           send: action => release(action, c.valid),
           packet: (data, event) => {
             if (event === "again") return { again: true };

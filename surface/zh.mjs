@@ -57,6 +57,7 @@ const ZH_EXACT_ERRORS = Object.freeze({
   "there is no such file": "没有这个文件。",
   "there is no own session here": "这里没有自己登记的对话。",
   "play is available only in the isolated example": "play 模拟代理仅在独立示例（swarm demo）中可用。",
+  "Gemini CLI is no longer supported; use Antigravity (agy) instead.": "Gemini CLI 已不再支持，请改用 Antigravity（agy）。",
   "the member line is offline": "成员连接当前离线。",
   "Stop the running board with swarm down before joining or leaving.": "加入或离开前请先运行 swarm down 停止运行中的看板。",
   "use a new root for a member device; this installation already has a board": "此目录已有看板；作为成员设备加入请使用新的 SWARM_ROOT。",

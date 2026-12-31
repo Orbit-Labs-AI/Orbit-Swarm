@@ -1,5 +1,35 @@
 # Writing a module
 
+## From a file to a command
+
+A module belongs to a copy of the source, because it runs inside the server. A package is signed as a whole: `swarm doctor --install` calls a changed file in it broken, and the next update puts a new folder in place of the old one. To an installed server you add [types and scripts](../docs/wiki/10-types-modules-scripts.md) instead.
+
+1. Get the source and put its command first:
+   ```sh
+   git clone https://github.com/Orbit-Labs-AI/Orbit-Swarm.git
+   cd Orbit-Swarm
+   export PATH="$PWD/bin:$PATH"
+   ```
+2. Save the module in `modules/`. The smallest whole one is `finished` in the [README](../README.md#how-it-is-built): one command that reads the log.
+3. Register it: add `load("finished"),` to the list in `core/modules.mjs`. The name is that of the file and of what it exports; `load("type", "types")` names the export where the two differ. The place in the list is the order in which modules start, so it stands behind what it needs.
+4. Try it on a board of its own:
+   ```sh
+   export SWARM_ROOT="$(mktemp -d)" SWARM_PORT=4790
+   swarm up
+   swarm zone open core "Map"
+   ```
+   ```console
+   $ swarm help finished
+   swarm finished <zone:zone> --limit:int=3
+   the last tasks completed in a zone
+   Right: lead
+   $ swarm finished core --limit 2
+   nothing yet
+   ```
+5. Write its test. `kernel(t, ":memory:", [...MODULES, finished])` from `test/kernel.mjs` is a whole server in memory, and `hub.do("finished", { words: ["core"] }, local)` calls the command as its owner would. After a change to a command, `node tools/docs.mjs --installed` writes the lists in `docs/` anew.
+
+## Four rules
+
 1. Save anything that must survive in a row before announcing it.
 2. Let an event tell you where to look. Read the row for the current state, so looking twice is safe.
 3. Order external work in the commit. Wait for durability before it leaves the process.

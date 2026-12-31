@@ -10,7 +10,7 @@ beforeEach(() => {
   later += 60_000;
   speak("en");
   ANSWERS = {
-    harnesses: [{ id: "claude", name: "Claude Code", state: "good", tried: [{ step: "start", ok: true }] }, { id: "codex", name: "Codex", state: "bad", why: "not signed in", tried: [] }, { id: "pi", name: "Pi", state: "bad", why: "not signed in" }, { id: "kimi", name: "Kimi", state: "new" }, { id: "gemini", name: "Gemini", state: "gone", why: "not installed" }],
+    harnesses: [{ id: "claude", name: "Claude Code", state: "good", tried: [{ step: "start", ok: true }] }, { id: "codex", name: "Codex", state: "bad", why: "not signed in", tried: [] }, { id: "pi", name: "Pi", state: "bad", why: "not signed in" }, { id: "kimi", name: "Kimi", state: "new" }, { id: "goose", name: "goose", state: "gone", why: "not installed" }],
     resources: { rows: [machine("here"), machine("mini", { off: { why: "update" } }), { id: "here/one", kind: "account", person: "user", windows: [{ name: "5h", used: 0.4, resets: Date.now() + HOUR }] }] }, leases: { rows: [] },
     health: { up: 90, version: "0.1.0", backup: {}, database: { check: "ok" }, public: { at: "https://swarm.example.org/" } }, telemetry: { on: false }, backups: { rows: [] },
   };
@@ -50,6 +50,22 @@ test("S1-08 a run says which check it was and what was tested with it; one that 
   await drawn(() => runs({}));
   const page = await drawn(() => runs({}));
   assert.deepEqual(nodes(page).filter((one) => one.props?.class === "title").map((one) => wordsIn(one).trim()), ["unit Draw it larger", "unit a trial of the check itself", "Screens Draw it larger", "node unit.mjs"]);
+});
+test("after a restore Operations says on every view what is left to do at the terminal, and why a board writes nothing or rests; only the owner reads it", async () => {
+  const { operations } = await import("../web/operations.js"), page = (show) => wordsIn(operations({ show }));
+  Object.assign(ANSWERS.health, { accessReviewPending: true });
+  await drawn(() => operations({ show: "server" }));
+  for (const show of ["server", "machines", "connect"]) assert.match(page(show), /Other devices can't come in yet The board has been restored\. .*then enter in a terminal: +swarm server access-review --approve/);
+  for (const [why, says] of [["full", /The disk is full/], ["read", /SWARM_ROOT=NEW_FOLDER swarm server restore BACKUP/], ["history", /older than what the server has last seen.* swarm server rest --off/], ["rest", /Somebody has paused it.* swarm server rest --off/]]) {
+    later += 60_000; state.seq++;
+    Object.assign(ANSWERS.health, { blockedBy: why });
+    await drawn(() => operations({ show: "server" }));
+    assert.match(page("server"), says);
+  }
+  speak("zh");
+  assert.match(page("server"), /服务器已暂停工作.*其他设备暂时无法接入 .*在终端输入： +swarm server access-review --approve/);
+  Object.assign(state, { owner: undefined });
+  assert.doesNotMatch(page("machines"), /access-review/);
 });
 test("W11 the page of the server has one act for each line that needs one, and never offers telemetry against the wish of the system", async () => {
   assert.deepEqual(acts(await drawn(server)), ["Stop everything", "Back up now", "Close it", "Switch on"]);

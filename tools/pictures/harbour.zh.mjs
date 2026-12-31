@@ -5,7 +5,7 @@ export const words = {
   language: "zh",
   board: { title: "海港地图", about: "带每个人从渡轮走到镇上，坐轮椅、没有网络也一样。" },
   zones: { map: "地图绘制", paths: "无障碍路线", ferry: "渡轮时刻", app: "手机应用", "app.offline": "离线使用", words: "指南与翻译", speed: "测试与性能" },
-  people: { mara: "林曼", theo: "罗西", noor: "何宁" },
+  people: { mara: "林曼", theo: "西奥", noor: "何宁" },
   requests: {
     ashore: "1. 在两个码头标出没有台阶的上岸路线。\n2. 地图上直接显示首末班渡轮，临时改点的日子也要对。\n3. 没有网络时，手机上也能打开地图。",
     quick: "1. 在旧手机上也能瞬间算出路线。\n2. 测试不能时好时坏。",

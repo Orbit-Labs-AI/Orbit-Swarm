@@ -234,6 +234,7 @@ test("S106 three failed checks pause that model until it is checked again", asyn
   const paused = hub.events.all("WHERE kind='session.stuck' AND json_extract(data,'$.code')='diagnostic.paused'");
   assert.equal(paused.length, 1);
   assert.doesNotMatch(paused[0].text, /provider detail/);
+  assert.equal(hub.tables.task.count("kind='fix'"), 0, "a paused check does not dispatch a repair");
   assert.equal(told.length, 0);
   run.mock.restore();
   hub.tables.harness.set("claude", { checked: hub.now() });

@@ -1171,6 +1171,41 @@ test("27a/27b: auto-decision becomes urgent/blocking in its final hour and on --
   assert.equal(hub.read("notices", { zone: "core.sub", type: "core:dualvote" }, { owner: true }).rows.length, 1);
 });
 
+test("S5-05 permission notice show displays the local command text rather than raw sha256 digest while keeping remote/ledger private", async t => {
+  const { ask: recordAsk, raisePermission } = await import("../modules/session/ask.mjs");
+  const hub = kernel(t);
+  hub.setTo("userLanguage", "en");
+  openZone(hub, "core", {}, "user");
+  const s = person(hub, "ada", { role: "build", zone: "core", state: "blocked", cwd: "/tmp/harbour" });
+  hub.tables.session.set(s.name, { shift: 1 });
+  const asked = recordAsk(hub, { ...s, shift: 1 }, {
+    id: "p1", what: "permission", tool: "publish",
+    detail: "May I publish the step-free boarding directions in this example?",
+    choices: ["once", "no"]
+  });
+  raisePermission(hub, { ...s, shift: 1 }, asked.id, () => {});
+  const row = hub.tables.notice.first("WHERE type='permission'");
+  assert.ok(row, "permission notice created");
+  assert.ok(!JSON.stringify(row.data).includes("step-free boarding"), "raw command must not enter replicated notice.data");
+
+  // Local owner sees the exact command text in fixed.target and notice.show words, never sha256:...
+  const shownLocal = hub.read("notice", { id: row.id }, { owner: true, person: "user" });
+  assert.equal(shownLocal.fixed.target, "May I publish the step-free boarding directions in this example?");
+  assert.doesNotMatch(shownLocal.fixed.target, /^sha256:/);
+  const enWords = hub.reads.get("notice").words(shownLocal, "en");
+  assert.ok(enWords.includes("Run command: May I publish the step-free boarding directions in this example?"));
+  assert.doesNotMatch(enWords, /sha256:/);
+  const shownZh = hub.read("notice", { id: row.id }, { owner: true, person: "user", lang: "zh" });
+  assert.equal(shownZh.fixed.act, "允许执行命令");
+  assert.equal(shownZh.fixed.target, "May I publish the step-free boarding directions in this example?");
+
+  // Remote/outside caller never sees the local command AND never sees a raw sha256 digest
+  const shownOutside = hub.read("notice", { id: row.id }, { owner: true, person: "user", outside: true });
+  assert.doesNotMatch(shownOutside.fixed.target, /step-free boarding/);
+  assert.doesNotMatch(shownOutside.fixed.target, /^sha256:/);
+  assert.equal(shownOutside.fixed.target, "inspect on the local machine");
+});
+
 test("S4-02 queued 8s notice answers keep exact authority across local page, owner phone, revocation, edges, and hub restart", async t => {
   const hub = kernel(t);
   let now = 2_000_000;
@@ -1456,4 +1491,76 @@ test("S5-02 swarm need refuses hub-only notice types cleanly without recommendin
   const table = declared(MODULES);
   assert.match(help(table, ["need"], { lang: "en" }), /--type\s+Agent-allowed notice type/);
   assert.match(help(table, ["need"], { lang: "zh" }), /--type\s+允许手动发起的通知类型/);
+});
+
+test("S4-03 answering a message-backed notice posts clean user words without raw protocol wrapper and pilot matches chosen pier", async t => {
+  const { quay } = await import("../surface/crossing.mjs");
+  const { words: zhWords } = await import("../surface/story.zh.mjs");
+  const { words: enWords } = await import("../surface/story.en.mjs");
+
+  for (const [lang, words] of [["zh", zhWords], ["en", enWords]]) {
+    const hub = kernel(t);
+    await hub.start();
+    hub.setTo("userLanguage", lang);
+    openZone(hub, "quay", {}, "user");
+    const pilot = speaker(hub, person(hub, "pilot", { role: "build", zone: "quay" }));
+
+    const askId = out => Number(/^#(\d+)/.exec(String(out))?.[1]);
+
+    // 1. Pilot asks with structured options bay/cove; user chooses bay
+    const id1 = askId(await hub.do("ask", {
+      words: [words.quay.where],
+      options: {
+        to: ["@user"], zone: "quay",
+        option: ["bay|" + words.quay.choices[0].join("|"), "cove|" + words.quay.choices[1].join("|")],
+        recommend: "bay", because: words.quay.because
+      }
+    }, pilot));
+    const notice = hub.tables.notice.first("WHERE source=? AND state='open'", "message/" + id1);
+    assert.ok(notice, "message question opens a notice");
+
+    const settled = await hub.do("settle", { args: { id: "N" + notice.id, answer: "bay", rev: notice.rev } }, USER_TERM);
+    const reply = hub.tables.message.get(settled.did.letter);
+    assert.equal(reply.kind, "answer");
+    assert.equal(reply.re, id1);
+    assert.equal(reply.text, words.quay.choices[0][0]);
+    assert.doesNotMatch(reply.text, /from user, answer to N|Chosen:|of bay and cove|^\| /m);
+
+    // Pilot receives the clean reply in its prompt and announces the west pier (Bay / 湾口), not Cove / 小港
+    const prompt = `[#${reply.id}] from user, answer, to @pilot\n` + reply.text.split("\n").map(l => "| " + l).join("\n");
+    const plan = quay(() => {}, { name: "pilot" }, words, prompt, 2);
+    assert.equal(plan, words.quay.walk.replace("{pier}", words.piers[0]));
+
+    // 2. User picks cove + adds note -> reply carries clean choice + note and pilot announces east pier
+    const id2 = askId(await hub.do("ask", {
+      words: [words.quay.where],
+      options: {
+        to: ["@user"], zone: "quay",
+        option: ["bay|" + words.quay.choices[0].join("|"), "cove|" + words.quay.choices[1].join("|")],
+        recommend: "bay", because: words.quay.because
+      }
+    }, pilot));
+    const n2 = hub.tables.notice.first("WHERE source=? AND state='open'", "message/" + id2);
+    const extra = lang === "zh" ? "十点整汇合" : "Meet at ten";
+    const s2 = await hub.do("settle", { words: ["N" + n2.id, "cove", extra], options: { rev: n2.rev } }, USER_TERM);
+    const r2 = hub.tables.message.get(s2.did.letter);
+    assert.equal(r2.text, words.quay.choices[1][0] + "\n" + extra);
+    const p2 = `[#${r2.id}] from user, answer, to @pilot\n` + r2.text.split("\n").map(l => "| " + l).join("\n");
+    assert.equal(quay(() => {}, { name: "pilot" }, words, p2, 2), words.quay.walk.replace("{pier}", words.piers[1]));
+
+    // 3. --yours sends localized clean phrase without raw protocol header
+    const id3 = askId(await hub.do("ask", {
+      words: [words.quay.where],
+      options: {
+        to: ["@user"], zone: "quay",
+        option: ["bay|" + words.quay.choices[0].join("|"), "cove|" + words.quay.choices[1].join("|")],
+        recommend: "bay", because: words.quay.because
+      }
+    }, pilot));
+    const n3 = hub.tables.notice.first("WHERE source=? AND state='open'", "message/" + id3);
+    const s3 = await hub.do("settle", { args: { id: "N" + n3.id, yours: true, rev: n3.rev } }, USER_TERM);
+    const r3 = hub.tables.message.get(s3.did.letter);
+    assert.equal(r3.text, lang === "zh" ? "你来定。" : "You decide.");
+    assert.doesNotMatch(r3.text, /from user, answer to N|^\| /m);
+  }
 });

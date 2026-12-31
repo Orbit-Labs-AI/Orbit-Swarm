@@ -1,7 +1,10 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { promisify } from "node:util";
 import zlib from "node:zlib";
+
+const gzipAsync = promisify(zlib.gzip);
 
 const BLOCK = 512;
 const ZERO_BLOCK = Buffer.alloc(BLOCK);
@@ -112,18 +115,62 @@ export function packDirToTar(dir) {
   return packTar(releaseFiles(dir).map(({ name, mode, file }) => ({ path: name, mode, data: fs.readFileSync(file) })));
 }
 
-export function compressTarGz(tarBuf) {
-  const gz = Buffer.from(zlib.gzipSync(tarBuf, { level: 6 }));
+function normalizeGzHeader(gz) {
   // RFC 1952 header: bytes 4..7 = MTIME (0), byte 9 = OS (3 = Unix)
   gz.writeUInt32LE(0, 4);
   gz[9] = 3;
   return gz;
 }
 
+export function compressTarGz(tarBuf) {
+  return normalizeGzHeader(Buffer.from(zlib.gzipSync(tarBuf, { level: 6 })));
+}
+
+export async function compressTarGzAsync(tarBuf) {
+  return normalizeGzHeader(Buffer.from(await gzipAsync(tarBuf, { level: 6 })));
+}
+
 export function compressTarXz(tarBuf) {
   return execFileSync("xz", ["-6", "--threads=1", "-c"], {
     input: tarBuf, timeout: 300_000,
     maxBuffer: Math.max(64 * 1024 * 1024, tarBuf.length + 1024 * 1024)
+  });
+}
+
+export function compressTarXzAsync(tarBuf) {
+  const maxBytes = Math.max(64 * 1024 * 1024, tarBuf.length + 1024 * 1024);
+  return new Promise((resolve, reject) => {
+    const child = spawn("xz", ["-6", "--threads=1", "-c"], { stdio: ["pipe", "pipe", "pipe"] });
+    const chunks = [];
+    let total = 0, errText = "", done = false;
+    const finish = (err, value) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      if (err) reject(err);
+      else resolve(value);
+    };
+    const timer = setTimeout(() => {
+      try { child.kill("SIGKILL"); } catch {}
+      finish(new Error("xz compression timed out after 300000 ms"));
+    }, 300_000);
+    child.stdout.on("data", chunk => {
+      total += chunk.length;
+      if (total > maxBytes) {
+        try { child.kill("SIGKILL"); } catch {}
+        finish(new Error(`xz output exceeded maxBuffer (${maxBytes} bytes)`));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    child.stderr.setEncoding("utf8").on("data", part => { errText = (errText + part).slice(-1000); });
+    child.stdin.on("error", err => { if (err.code !== "EPIPE") finish(err); });
+    child.on("error", err => finish(err));
+    child.on("close", (code, signal) => {
+      if (code === 0) finish(null, Buffer.concat(chunks, total));
+      else finish(new Error(`xz failed (${signal ?? code})${errText ? ": " + errText.trim() : ""}`));
+    });
+    child.stdin.end(tarBuf);
   });
 }
 

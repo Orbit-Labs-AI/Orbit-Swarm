@@ -509,12 +509,18 @@ export class Ledger {
       this.#objects.delete(peer);
       return;
     }
-    const valid = Object.create(null);
+    const valid = Object.create(null), checkpoints = [];
     for (const [name, pair] of Object.entries(heads)) {
       if (!Array.isArray(pair)) continue;
       const [n, digest] = pair;
-      if (count(n) && n && digest && this.sumAt(name, n) === digest) valid[name] = n;
+      if (!count(n) || !n || !digest || this.sumAt(name, n) !== digest) continue;
+      valid[name] = n;
+      if (this.acked(peer, name) !== n) checkpoints.push([peer, name, n, digest]);
     }
+    // A returning copy needs its proven cut even if we restart before trimming. Only live ACKs count for durability.
+    if (checkpoints.length) this.store.tx(() => {
+      for (const row of checkpoints) this.store.run("INSERT OR REPLACE INTO bookmark VALUES(?,?,?,?)", ...row);
+    });
     this.#acks.set(peer, valid);
     this.#objects.set(peer, new Set(receipt.objects ?? []));
     for (const check of this.#confirmations) check();
@@ -546,14 +552,22 @@ export class Ledger {
       } }));
   }
 
-  #scheduleTrim(copies) {
-    const next = Math.min(...this.#limits(copies).map(cut => cut.due));
-    if (!Number.isFinite(next) || this.#trimAt <= next) return;
+  scheduleTrim(copies = this.hub.peer?.copies?.()) {
+    if (copies?.length) this.#scheduleTrim(copies);
+  }
+
+  #scheduleTrim(copies, delay = 0) {
+    const due = Math.min(...this.#limits(copies).map(cut => cut.due));
+    if (!Number.isFinite(due)) return;
+    const next = delay ? Math.max(due, this.hub.now() + delay) : due;
+    if (this.#trimAt <= next) return;
     this.#trimAt = next;
     this.hub.at("ledger trim", next, () => {
       this.#trimAt = undefined;
       const current = this.hub.peer?.copies?.() ?? copies;
-      if (this.trim(current)) this.#scheduleTrim(current);
+      const trimmed = this.trim(current);
+      if (trimmed) this.#scheduleTrim(current);
+      else if (trimmed === undefined && this.#pinned()) this.#scheduleTrim(current, 60_000);
     });
   }
 
@@ -602,11 +616,7 @@ export class Ledger {
           n = row.n;
         }
         if (n === base) continue;
-        for (const peer of ["", ...this.#acks.keys()]) {
-          const position = peer ? this.acked(peer, name) : 1;
-          if (position <= base || position > n) continue;
-          this.store.run("INSERT OR REPLACE INTO bookmark VALUES(?,?,?,?)", peer, name, position, this.sumAt(name, position));
-        }
+        if (!base) this.store.run("INSERT OR REPLACE INTO bookmark VALUES('',?,1,?)", name, this.sumAt(name, 1));
         this.store.run("UPDATE head SET base=?,baseSum=? WHERE name=?", n, this.sumAt(name, n), name);
         this.store.run("DELETE FROM ledger WHERE name=? AND n<=?", name, n);
         changed = true;

@@ -5,7 +5,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { CODE } from "../core/paths.mjs";
 import { buildManifest, buildNotice, checkLicenses, currentTarget, parseSemver, readJsonSafe } from "../core/release.mjs";
-import { compressTarGz, compressTarXz, packDirToTar } from "../core/tar.mjs";
+import { compressTarGz, compressTarGzAsync, compressTarXz, compressTarXzAsync, packDirToTar } from "../core/tar.mjs";
 import { compilePtyHelper } from "../host/terminal.mjs";
 
 /** Self-resolving POSIX launcher: resolves current symlink once so Node and app always come from the exact same version tree. */
@@ -47,6 +47,13 @@ export function* archives(dir, base, xz) {
   const tar = packDirToTar(dir);
   yield ["gz", base + ".tar.gz", compressTarGz(tar)];
   if (xz) yield ["xz", base + ".tar.xz", compressTarXz(tar)];
+}
+
+export async function archivesAsync(dir, base, xz) {
+  const tar = packDirToTar(dir);
+  const jobs = [compressTarGzAsync(tar).then(bytes => ["gz", base + ".tar.gz", bytes])];
+  if (xz) jobs.push(compressTarXzAsync(tar).then(bytes => ["xz", base + ".tar.xz", bytes]));
+  return Promise.all(jobs);
 }
 
 function pack(kind, version, options, packages, assemble) {
@@ -157,10 +164,11 @@ export function flags(words, switches) {
 }
 
 if (import.meta.main) {
-  const args = flags("out target key-epoch built pi-dir repo version node node-license pty", "pi no-xz official");
+  const args = flags("out target key-epoch built pi-dir repo version node node-license pty", "pi no-xz no-archives official");
   const options = {
     outDir: path.resolve(args.out ?? (args.pi ? path.join(os.tmpdir(), "orbit-swarm-pi-dist") : "./dist")),
-    target: args.target, keyEpoch: Number(args["key-epoch"] ?? 1), built: args.built, xz: !args["no-xz"]
+    target: args.target, keyEpoch: Number(args["key-epoch"] ?? 1), built: args.built,
+    xz: !args["no-xz"], archives: !args["no-archives"]
   };
   const result = args.pi
     ? packPi({ ...options, piSourceDir: args["pi-dir"] ?? ".", piVersion: args.version ?? "1.12.0" })

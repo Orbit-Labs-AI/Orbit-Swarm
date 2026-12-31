@@ -125,6 +125,49 @@ export const OFFLINE_COMMANDS = {
 const table = { functions: Object.entries(OFFLINE_COMMANDS).map(([name, spec]) => ({ name, ...spec })) };
 const reply = (json, text = JSON.stringify(json)) => ({ handled: true, exitCode: json?.ok === false ? 1 : 0, json, text });
 
+function formatUpdateReply(data, opts, zh) {
+  const lines = [];
+  if (opts.bundle) {
+    lines.push(zh
+      ? `已导出 Orbit Swarm ${data.version} 离线安装包（共 ${data.files} 个文件，平台：${(data.targets ?? []).join("、")}），目录：${data.dir}。`
+      : `Exported offline bundle for Orbit Swarm ${data.version} (${data.files} files; targets: ${(data.targets ?? []).join(", ")}) to ${data.dir}.`);
+  } else if (opts.check) {
+    if (data.upToDate) {
+      lines.push(zh
+        ? `Orbit Swarm ${data.current} 已是最新版本（通道 ${data.channel}）。`
+        : `Orbit Swarm ${data.current} is up to date (channel ${data.channel}).`);
+    } else {
+      lines.push(zh
+        ? `发现新版本 Orbit Swarm ${data.available}（当前 ${data.current}，通道 ${data.channel}）。`
+        : `Orbit Swarm ${data.available} is available (installed ${data.current}, channel ${data.channel}).`);
+      lines.push(zh ? "运行 swarm update 进行安装。" : "Run swarm update to install.");
+      if (data.notes_url) lines.push((zh ? "发布说明：" : "Release notes: ") + data.notes_url);
+    }
+  } else if (opts.back) {
+    lines.push(zh
+      ? `已回退到 Orbit Swarm ${data.version}，更新后写入的内容均已保留。`
+      : `Rolled back to Orbit Swarm ${data.version}. Work written since the update was kept.`);
+  } else if (data.unchanged) {
+    lines.push(zh
+      ? `Orbit Swarm ${data.version} 已是最新版本。`
+      : `Orbit Swarm ${data.version} is already up to date.`);
+  } else if (data.idempotent) {
+    lines.push(zh
+      ? `从 ${data.from} 到 ${data.to} 的更新已处于 ${data.state} 状态。`
+      : `Update from ${data.from} to ${data.to} is already ${data.state}.`);
+  } else if (data.state === "watching") {
+    lines.push(zh
+      ? `已将 Orbit Swarm 从 ${data.from} 切换到 ${data.to}。正在观察运行中的看板 10 分钟，如出现故障将自动换回 ${data.from}。`
+      : `Updated Orbit Swarm from ${data.from} to ${data.to}. Watching the running board for 10 minutes; if it falters, ${data.from} returns automatically.`);
+  } else {
+    lines.push(zh
+      ? `已将 Orbit Swarm 从 ${data.from} 更新到 ${data.to}。`
+      : `Updated Orbit Swarm from ${data.from} to ${data.to}.`);
+  }
+  for (const warning of data.warnings ?? []) lines.push((zh ? "注意：" : "Note: ") + warning);
+  return lines.join("\n");
+}
+
 async function question(message) {
   using tty = createInterface({ input: process.stdin, output: process.stderr });
   return (await tty.question(message)).trim();
@@ -278,7 +321,8 @@ export async function dispatchProgram(argv, ctx = {}) {
   }
   if (cmd === "update") {
     const confirmWithdrawn = ({ version, why }) => confirm(zh ? `确认回退到已撤回的版本 ${version}（${why}）？` : `Roll back to withdrawn version ${version} (${why})?`);
-    return reply(await updateSwarm({ ...local, ...opts, confirmWithdrawn }));
+    const data = await updateSwarm({ ...local, ...opts, confirmWithdrawn });
+    return reply(data, formatUpdateReply(data, opts, zh));
   }
   if (cmd === "uninstall") {
     const serviceInspect = root => inspectService({ ...local, root });

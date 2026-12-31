@@ -128,7 +128,7 @@ export function stream(c, response, { since, send, rows = true, translations = f
   let timer, beat, late, figures, closed = false, writing = 0, wake = false;
   const disposers = [];
   function headers() {
-    if (response.headersSent || response.destroyed) return;
+    if (response.headersSent || response.destroyed || response.writableEnded) return;
     if (packet) response.respond({ "content-type": "application/x-ndjson" });
     else response.writeHead(200, {
       "Content-Type": "text/event-stream", "Cache-Control": "no-store", "X-Accel-Buffering": "no"
@@ -142,9 +142,22 @@ export function stream(c, response, { since, send, rows = true, translations = f
     clearTimeout(late);
     clearTimeout(figures);
     for (const dispose of disposers) dispose();
-    if (typeof final === "string") headers();
-    response.end(typeof final === "string" && !response.writableEnded ? final : undefined);
+    if (!response.writableEnded && !response.destroyed) {
+      if (typeof final === "string") headers();
+      try { response.end(typeof final === "string" ? final : undefined); } catch {}
+    }
   };
+  function write(text) {
+    if (closed || response.writableEnded || response.destroyed) { leave(); return false; }
+    try {
+      headers();
+      response.write(text);
+      return true;
+    } catch {
+      leave();
+      return false;
+    }
+  }
   const revoked = () => leave(packet ? '{"again":true}\n' : "event: again\ndata: {}\n\n");
   // The hub goes and comes back, or could not send something in time: the reader isn't cut off, he asks again from where he stood.
   const soon = () => leave(packet ? undefined : SOON);
@@ -158,10 +171,9 @@ export function stream(c, response, { since, send, rows = true, translations = f
     if ((response.writableLength ?? 0) + (writing += bytes) > limit) return fault();
     Promise.try(send, () => {
       writing -= bytes;
-      if (closed) return;
+      if (closed || response.writableEnded || response.destroyed) return leave();
       if (!valid() || erased !== hub.live.erasure && kind !== "erase") return revoked();
-      headers();
-      response.write(text);
+      if (!write(text)) return;
       if (done) leave();
     }).catch(refuse);
   }
@@ -174,8 +186,7 @@ export function stream(c, response, { since, send, rows = true, translations = f
         clearTimeout(late);
         if (closed || isTold) return;
         isTold = true;
-        headers();
-        response.write(packet ? JSON.stringify(packet({}, "beat")) + "\n" : "event: beat\ndata: {}\n\n");
+        write(packet ? JSON.stringify(packet({}, "beat")) + "\n" : "event: beat\ndata: {}\n\n");
       };
       late = setTimeout(tell, LATE);
       const lost = error => { if (error?.status === 403) refuse(error); };

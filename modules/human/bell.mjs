@@ -67,7 +67,8 @@ function afterQuiet(at, { quiet, timezone }) {
 
 export function habitsOf(hub, person) {
   const raw = hub.store.value(`SELECT habits FROM bell WHERE person=? AND habits IS NOT NULL ORDER BY at DESC,end LIMIT 1`, person);
-  return { after: hub.setting("callAfter"), ...hub.setting("habits"), ...JSON.parse(raw ?? "{}") };
+  const boardTz = hub.settings?.has("tz") ? hub.setting("tz") : undefined;
+  return { after: hub.setting("callAfter"), timezone: boardTz || "UTC", ...hub.setting("habits"), ...JSON.parse(raw ?? "{}") };
 }
 
 export function setBell(hub, opts, caller = local) {
@@ -104,7 +105,8 @@ export function setBell(hub, opts, caller = local) {
     if (!Number.isInteger(opts.after) || opts.after < 1) throw fail("usage", "--after must be a positive number of minutes");
     patch.after = opts.after;
   }
-  const habits = Object.keys(patch).length ? JSON.stringify({ ...habitsOf(hub, person), ...patch }) : old?.habits ?? null;
+  const savedRaw = hub.store.value(`SELECT habits FROM bell WHERE person=? AND habits IS NOT NULL ORDER BY at DESC,end LIMIT 1`, person);
+  const habits = Object.keys(patch).length ? JSON.stringify({ ...JSON.parse(savedRaw ?? "{}"), ...patch }) : old?.habits ?? null;
   hub.store.run(`INSERT INTO bell(person,end,hub,calls,words,push,habits,at) VALUES(?,?,?,?,?,?,?,?)
     ON CONFLICT(person,end) DO UPDATE SET calls=excluded.calls,words=excluded.words,
     push=excluded.push,habits=excluded.habits,at=excluded.at`, person, end, localHubId(hub), calls, words, push, habits, hub.now());

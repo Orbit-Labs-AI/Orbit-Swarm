@@ -141,6 +141,9 @@ async function terminate(claim, folder, ops) {
         if (error.code === "EPERM" && ++tries <= 10) {
           clearTimeout(recheck);
           recheck = setTimeout(() => { recheck = undefined; check(); }, 50);
+        } else if (error instanceof UncertainIdentity && ++tries <= 15) {
+          clearTimeout(recheck);
+          recheck = setTimeout(() => { recheck = undefined; check(); }, 100);
         } else if (error instanceof UncertainIdentity) {
           recheck ??= setTimeout(checkGone, 100);
         } else reject(error);

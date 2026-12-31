@@ -18,6 +18,9 @@
     "command": {
       "type": "text",
       "must": true
+    },
+    "tasks": {
+      "type": "number"
     }
   },
   "rules": {
@@ -39,11 +42,11 @@
     "says": {
       "en": {
         "title": "Sign in to {account} on {machine}",
-        "why": "{weight} tasks wait for this account."
+        "why": "{tasks} tasks wait for this account."
       },
       "zh": {
         "title": "请在{machine}上登录{account}",
-        "why": "有{weight}个任务在等这个账户。"
+        "why": "有{tasks}个任务在等这个账户。"
       }
     }
   }

@@ -65,4 +65,4 @@ swarm agent go ada --say "接着做西边的码头"
 
 ## 支持哪些程序
 
-Claude Code、Codex 和 Pi 各有专门的适配器。Antigravity、Gemini CLI、OpenCode、DeepSeek Harness、goose、Qwen Code、Kimi 和 GitHub Copilot CLI 通过 Agent Client Protocol 接入。哪些试过、什么时候试的，见 [README](../../README.zh-CN.md#哪些-agent-试过)。`swarm harness add FILE` 可以加上另一种程序的说明。
+Claude Code、Codex 和 Pi 各有专门的适配器。Antigravity、DeepSeek Harness、OpenCode、GitHub Copilot CLI、Qwen Code、Kimi 和 goose 通过 Agent Client Protocol 接入。哪些试过、什么时候试的，见 [README](../../README.zh-CN.md#哪些-agent-试过)。`swarm harness add FILE` 可以加上另一种程序的说明。

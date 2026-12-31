@@ -256,12 +256,16 @@ export function renderFixed(type, data = {}, lang = "en") {
   const zh = lang === "zh";
   const id = type.rootType ?? type.id;
   switch (id) {
-    case "permission":
+    case "permission": {
+      const cmd = typeof data.command === "string" && data.command.trim() ? data.command.trim() : "";
+      const structured = [data.executable ?? data.tool, ...(Array.isArray(data.argv) ? data.argv : [])].filter(Boolean).join(" ");
+      const action = typeof data.action === "string" && data.action.trim() ? data.action.trim() : "";
       return {
         act: zh ? "允许执行命令" : "Run command",
-        target: [data.executable ?? data.tool, ...(Array.isArray(data.argv) ? data.argv : [])].filter(Boolean).join(" ") || String(data.digest ?? ""),
+        target: cmd || structured || action || (zh ? "请在本机查看具体命令" : "inspect on the local machine"),
         purpose: zh ? `会话 ${data.agent ?? ""} 的操作许可` : `Permission for session ${data.agent ?? ""}`
       };
+    }
     case "held":
       return { act: zh ? "放行被拦内容" : "Release held content", target: String(data.case ?? ""), purpose: zh ? "防护规则拦截复核" : "Guard hold review" };
     case "spend":

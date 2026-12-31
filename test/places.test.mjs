@@ -30,7 +30,7 @@ test("S1-08 the team shows who is at it; whoever has done his work stands folded
   assert.match(wordsIn(rest), /^1 have done their work and wait for more .*ben/);
   for (const name of ["ada", "eve", "cora"]) { assert.match(said, new RegExp(name)); assert.doesNotMatch(wordsIn(rest), new RegExp(name)); }
   const model = nodes(page).filter((node) => node.props?.role === "listbox").map(wordsIn).find((words) => /All models/.test(words));
-  assert.equal(model.replace(/\s+/g, " ").trim(), "All models Astra 6.3 Opus 5.6 play");
+  assert.equal(model.replace(/\s+/g, " ").trim(), "All models GPT-6.3 Astra Opus 5.6 play");
   state.tasks = before;
 });
 test("W9 every type says what it is for and how it differs, in both languages, and one board at a time", async () => {

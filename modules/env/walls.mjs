@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
@@ -23,7 +24,16 @@ async function occupied(own) {
   });
 }
 
-async function mac({ writable, readable, sockets, denyRead = [], net, ports = [], proxyPort }) {
+async function mac({ writable, readable, sockets, denyRead = [], net, ports = [], proxyPort, keychain = false }) {
+  const keychainRules = [];
+  if (keychain) {
+    const userHome = real(process.env.HOME || os.homedir());
+    const keychains = path.join(userHome, "Library", "Keychains");
+    const secPlist = path.join(userHome, "Library", "Preferences", "com.apple.security.plist");
+    keychainRules.push('(allow mach-lookup (global-name "com.apple.SecurityServer"))');
+    if (fs.existsSync(keychains)) keychainRules.push("(allow file-read* (subpath " + quote(real(keychains)) + "))");
+    if (fs.existsSync(secPlist)) keychainRules.push("(allow file-read* (literal " + quote(real(secPlist)) + "))");
+  }
   const rules = [
     "(version 1)", "(allow default)", "(deny file-write*)",
     '(allow file-write* (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (literal "/dev/ptmx") (regex #"^/dev/ttys[0-9]+$") (literal "/dev/stderr") (literal "/dev/stdout") (literal "/dev/fd/1") (literal "/dev/fd/2"))',
@@ -38,6 +48,7 @@ async function mac({ writable, readable, sockets, denyRead = [], net, ports = []
     '(allow mach-lookup (global-name "com.apple.system.logger") (global-name "com.apple.system.notification_center") (global-name "com.apple.system.opendirectoryd.libinfo") (global-name "com.apple.system.opendirectoryd.membership") (global-name "com.apple.bsd.dirhelper"))',
     ...(net === "all" ? ['(allow mach-lookup (global-name "com.apple.dnssd.service") (global-name "com.apple.SystemConfiguration.configd") (global-name "com.apple.SystemConfiguration.DNSConfiguration") (global-name "com.apple.trustd.agent"))'] : []),
     ...(Array.isArray(net) ? ['(allow mach-lookup (global-name "com.apple.trustd.agent"))'] : []),
+    ...keychainRules,
     ...writable.map(file => "(allow file-write* (subpath " + quote(file) + "))"),
     ...[...writable, ...readable].map(file => "(allow file-read* (subpath " + quote(file) + "))"),
     ...sockets.map(file => "(allow file-read* (literal " + quote(file) + "))"),
@@ -212,7 +223,7 @@ export async function wall(options) {
     if (!check.ok) fail(check.why);
   }
   const runtimeTree = !native && !image && platform === "linux" && options.platform == null ? nodeRuntimeTree() : null;
-  const plan = { ...options, net, writable, readable, sockets, denyRead, cwd, runtimeTree };
+  const plan = { ...options, net, writable, readable, sockets, denyRead, cwd, runtimeTree, keychain: Boolean(agent && !shared && options.keychain) };
   const wrap = native ? await mac(plan) : image ? container(plan) : linux(plan);
   return { wrap, holds };
 }

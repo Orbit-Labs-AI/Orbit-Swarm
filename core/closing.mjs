@@ -115,6 +115,7 @@ export async function cut(hub, { id, gone, lost, confirm }, caller) {
     store.run("DELETE FROM closing WHERE ledger=?", id);
     return zones;
   }, null, { next });
+  hub.ledger?.scheduleTrim?.();
   hub.emit("machine.closed", { ref: "machine/" + id, level: 2, by: caller.name, data: { last: n, heir: helm.id, zones } });
   hub.peer.links?.get(id)?.close();
   return ledger.closedAt(id);

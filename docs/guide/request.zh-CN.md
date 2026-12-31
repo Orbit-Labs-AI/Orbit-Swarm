@@ -139,10 +139,11 @@ core-2 point 3@2 updated
   </picture>
 </p>
 
-它们放在你的仓库里，和你自己的分支分开：
+它们放在你的仓库里，和你自己的分支分开。像看同事的分支那样看一遍，满意了再合并：
 
 ```sh
 git log --oneline --graph refs/swarm/main
+git diff main...refs/swarm/main
 git merge refs/swarm/main
 ```
 

@@ -477,7 +477,7 @@ function drop(hub, { id }, caller) {
 }
 
 const mine = "person IN (SELECT name FROM me)";
-const personMine = "person = (SELECT actor_person FROM meta)";
+const personMine = "person = (SELECT actor_person FROM meta) AND (zone IS NULL OR zone IN (SELECT zone FROM reach))";
 const zoneSeen = "zone IS NOT NULL AND zone IN (SELECT zone FROM reach)";
 export const resource = {
   types(hub) {

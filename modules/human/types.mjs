@@ -5,7 +5,7 @@ import { board, get } from "../type.mjs";
 
 export const FORMS = Object.freeze(["decide", "allow", "review", "act", "read"]);
 export const SOURCES = Object.freeze([
-  "question", "plan", "stuck", "permission", "held", "spend", "device", "access",
+  "question", "plan", "stuck", "permission", "held", "spend", "device", "access", "access-reply",
   "load", "send", "finished", "signin", "repair", "step", "news", "telemetry"
 ]);
 export const NEVER_STANDING = new Set(["device", "access", "load", "send", "spend", "finished"]);
@@ -268,6 +268,20 @@ export function renderFixed(type, data = {}, lang = "en") {
       return { act: zh ? "批准追加预算" : "Approve budget", target: String(data.task ?? ""), purpose: zh ? "任务预算上限确认" : "Task budget approval" };
     case "device":
       return { act: zh ? "确认新设备接入" : "Confirm new device", target: String(data.end ?? ""), purpose: zh ? "设备身份验证" : "Device enrollment" };
+    case "access":
+      return {
+        act: zh ? "权限申请" : "Access request",
+        target: [data.who, data.right, data.place ?? data.zone].filter(Boolean).join(" · "),
+        purpose: zh ? "决定是否授予所申请的分区权限" : "Grant or refuse requested zone right"
+      };
+    case "access-reply":
+      return {
+        act: zh ? "权限申请答复" : "Access request answered",
+        target: [data.right, data.place ?? data.zone].filter(Boolean).join(" · "),
+        purpose: zh
+          ? (data.decision === "allow" ? "所申请的权限已获批准" : "所申请的权限未获批准")
+          : (data.decision === "allow" ? "Requested zone right was granted" : "Requested zone right was refused")
+      };
     case "load":
       return { act: zh ? "允许加载外来配置" : "Load external kit", target: `${data.name ?? ""} (${data.digest ?? ""})`.trim(), purpose: zh ? "按校验值确认外来可执行配置" : "Digest-pinned kit approval" };
     case "send":

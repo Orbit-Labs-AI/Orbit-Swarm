@@ -710,3 +710,37 @@ test("deliver wakes an idle session whose ended shift held a released lease", as
   assert.equal(deliver(hub, hub.tables.session.get("sleeper-1"), "Your next piece"), true);
   assert.equal(hub.tables.session.get("sleeper-1").shift, 2);
 });
+
+test("Safety-7: swarm note accepts --zone and infers zone for work members while enforcing say rights", async t => {
+  const hub = kernel(t);
+  await hub.do("zone.open", { words: ["core", "Core"] });
+  await hub.do("zone.open", { words: ["secret", "Secret"], options: { isolated: true } });
+  hub.tables.person.add({ id: "reader", title: "Reader", state: "open", at: 1, by: "user", salt: "s1" });
+  hub.tables.person.add({ id: "viewer", title: "Viewer", state: "open", at: 1, by: "user", salt: "s2" });
+  hub.tables.granted.add({ person: "reader", zone: "core", level: 3, by: "user", at: 1 });
+  hub.tables.granted.add({ person: "viewer", zone: "core", level: 1, by: "user", at: 1 });
+  const reader = { name: "reader", person: "reader", role: "member", trust: "member" };
+  const viewer = { name: "viewer", person: "viewer", role: "member", trust: "member" };
+  const guest = { name: "guest", person: "guest", role: "guest", trust: "outside" };
+
+  // Member with work right on core succeeds with or without --zone
+  const bare = await hub.do("note", { words: ["testing", "status"] }, reader);
+  assert.match(bare.say, /Only active agent sessions/);
+  const explicit = await hub.do("note", { words: ["testing", "with", "zone"], options: { zone: "core" } }, reader);
+  assert.match(explicit.say, /Only active agent sessions/);
+
+  // Member cannot target an unseen zone or a see-only zone; see-only member and guest cannot call note
+  await hub.do("zone.open", { words: ["docs", "Docs"] });
+  hub.tables.granted.add({ person: "reader", zone: "docs", level: 1, by: "user", at: 1 });
+  await assert.rejects(hub.do("note", { words: ["nope"], options: { zone: "secret" } }, reader), { code: "missing" });
+  await assert.rejects(hub.do("note", { words: ["nope"], options: { zone: "docs" } }, reader), { code: "right" });
+  await assert.rejects(hub.do("note", { words: ["nope"] }, viewer), { code: "missing" });
+  await assert.rejects(hub.do("note", { words: ["nope"], options: { zone: "core" } }, guest), { code: "missing" });
+
+  // Active agent session still updates its board status line
+  hub.live.play = true;
+  hub.modules.session.open(hub, { name: "core-agent", zone: "core", role: "build", harness: "play", model: "play" }, "user");
+  const agent = { name: "core-agent", person: "user", role: "build", zone: "core", trust: "own" };
+  await hub.do("note", { words: ["parsing", "headers"] }, agent);
+  assert.equal(hub.tables.session.get("core-agent").note, "parsing headers");
+});

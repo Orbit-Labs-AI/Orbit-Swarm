@@ -230,3 +230,57 @@ test("S2-05 plan.load retypes a pre-written doc, names non-plan types clearly, a
   assert.equal(good.errors.length, 0);
   assert.equal(good.exit, undefined);
 });
+
+test("S2-05 truncated plan.load hints a real read command in EN/ZH and plan.check sets exit 2 via command surface", async t => {
+  const { once } = await import("node:events");
+  const { join } = await import("node:path");
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const { commandServer } = await import("../core/http.mjs");
+  const { connect } = await import("../surface/client.mjs");
+  const { command } = await import("../surface/command.mjs");
+  const hub = kernel(t);
+  hub.live.diagnose = { task: () => ({ lasting: true, say: "No tried harness is available yet for this task.", for: "harness" }) };
+  const req = addTask(hub, { kind: "request", title: "Big Plan", state: "doing", zone: "core" }, "user");
+  const tmp = fs.mkdtempSync(join(os.tmpdir(), "swarm-s205-"));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const door = join(tmp, "door.sock");
+  const srv = commandServer(hub);
+  srv.listen(door);
+  await once(srv, "listening");
+  t.after(() => new Promise(r => srv.close(r)));
+  const client = await connect({ door });
+  t.after(() => client.close());
+
+  const manyTasks = Array.from({ length: 18 }, (_, i) =>
+    `### step-${i + 1}: Step ${i + 1} with a detailed deliverable and verification milestone\nwhy: cover milestone ${i + 1}\ndone: step ${i + 1} passes\n`
+  ).join("\n");
+  const bigBook = `# Big Plan\n## core: Core team\n${manyTasks}`;
+  const bigPath = join(tmp, "big.md");
+  fs.writeFileSync(bigPath, bigBook);
+
+  // Truncated plan.load in EN emits a real task list hint naming T<n>, never --json
+  const loadedEn = await command(client, ["plan", "load", bigPath, "--request", `T${req.number}`, "--room", "100"], { lang: "en" });
+  assert.match(loadedEn, new RegExp(`— \\d+ lines left out; see: swarm task list --module T${req.number}$`));
+  assert.doesNotMatch(loadedEn, /go on:.*--json/);
+
+  // Executing the exact hinted command succeeds and lists the loaded tasks
+  const listed = await command(client, ["task", "list", "--module", `T${req.number}`, "--json"], { lang: "en" });
+  assert.equal(JSON.parse(listed).rows.length, 18);
+
+  // Truncated plan.load in ZH emits localized hint with the same real command
+  const bigBookV2 = bigBook.replace("Step 1 with", "Step 1 updated with");
+  const bigPathV2 = join(tmp, "big-v2.md");
+  fs.writeFileSync(bigPathV2, bigBookV2);
+  const loadedZh = await command(client, ["plan", "load", bigPathV2, "--request", `T${req.number}`, "--base", "1", "--room", "100"], { lang: "zh" });
+  assert.match(loadedZh, new RegExp(`— 已省略 \\d+ 行；查看：swarm task list --module T${req.number}$`));
+
+  // plan.check with errors exits 2 in both plain text and --json
+  const badPath = join(tmp, "bad.md");
+  fs.writeFileSync(badPath, "# Bad\n## core: Core\n### broken: Broken\nbadline: oops\ndone: ok\n");
+  let exitText = 0, exitJson = 0;
+  await command(client, ["plan", "check", badPath, "--request", `T${req.number}`], { exit: c => { exitText = c; } });
+  await command(client, ["plan", "check", badPath, "--request", `T${req.number}`, "--json"], { exit: c => { exitJson = c; } });
+  assert.equal(exitText, 2);
+  assert.equal(exitJson, 2);
+});

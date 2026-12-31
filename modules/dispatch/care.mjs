@@ -149,9 +149,11 @@ export function move(hub, lease, to, why) {
   return hub.tx(() => pause(hub, row, why, { to }));
 }
 
-export function reclaimIdle(hub, count = 1) {
+export function reclaimIdle(hub, count = 1, { harness, includeAsleep = false } = {}) {
+  const whereHarness = harness ? " AND harness = ?" : "";
   const candidates = hub.tables.session.all(`WHERE era IS NULL AND ended IS NULL AND after IS NULL
-    AND origin = 'hub' AND state = 'idle' AND held IS NULL AND task IS NOT NULL ORDER BY moved ASC, since ASC`);
+    AND origin = 'hub' AND state = 'idle' AND held IS NULL AND task IS NOT NULL${whereHarness} ORDER BY moved ASC, since ASC`,
+    ...(harness ? [harness] : []));
   let freed = 0;
   for (const s of candidates) {
     if (freed >= count) break;
@@ -163,7 +165,7 @@ export function reclaimIdle(hub, count = 1) {
     if (hub.store.value("SELECT 1 FROM receipt r JOIN message m ON m.id = r.message WHERE r.reader = ? AND m.state = 'open' LIMIT 1", s.name)) continue;
     if (hub.store.value("SELECT 1 FROM message WHERE sender = ? AND state = 'open' LIMIT 1", s.name)) continue;
     const leases = hub.tables.lease.all("WHERE session=? AND ended IS NULL AND run IS NULL", s.name);
-    if (!leases.length && !hub.store.value("SELECT 1 FROM shift WHERE session=? AND ended IS NULL", s.name)) continue;
+    if (!includeAsleep && !leases.length && !hub.store.value("SELECT 1 FROM shift WHERE session=? AND ended IS NULL", s.name)) continue;
     hub.modules.session.close(hub, s.name, "its work is done");
     for (const l of leases) {
       if (!hub.store.value("SELECT 1 FROM shift WHERE lease=? AND ended IS NULL", l.id))

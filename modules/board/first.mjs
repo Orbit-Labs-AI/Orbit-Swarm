@@ -83,6 +83,7 @@ function first(hub, args, view) {
   });
   const collect = Boolean(hub.settings?.has("collect") && hub.setting("collect") && (view.owner || access(hub, view).global >= 5));
   return {
+    ...(!past && view.owner && hub.modules.watch?.operationStatus(hub)),
     ...(boardTitle && { boardTitle }), ...(boardDescription && { boardDescription }), ...(collect && { collect }),
     v: 2, version: pkg.version, seq: hub.seq, now: hub.now(), heard: hub.heard?.(), owner: view.owner || undefined, machine: hub.ledger?.id ?? "here", board: hub.peer?.own?.generation?.board ?? (hub.ledger ?? hub.localLedger)?.name, who: whoOf(hub, view),
     range: rangeOf(hub, args), zone: args.zone, ...snapshot, zones,

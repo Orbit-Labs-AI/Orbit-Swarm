@@ -1,8 +1,10 @@
+import path from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { kernel, person, speaker, testOffers } from "./kernel.mjs";
+import { kernel, person, root, speaker, stop, testOffers } from "./kernel.mjs";
 import "../modules/dispatch.mjs";
-import { disconnected, receive } from "../modules/dispatch/wire.mjs";
+import { disconnected, receive, start } from "../modules/dispatch/wire.mjs";
+import { start as startRepoLine } from "../modules/repo/line.mjs";
 import { armLapsedLeases } from "../modules/dispatch/lapse.mjs";
 import { through } from "../core/rights.mjs";
 
@@ -71,6 +73,10 @@ test("silent machine lapses at 90s with wait sentence, and restores cleanly if i
 
   disconnected(studio, "laptop");
   assert.equal(studio.tables.lease.get(leaseId).state, "silent");
+  const missing = await receive(studio, "state", {
+    full: true, n: 1, turn: 1, boot: "boot-1", leases: []
+  }, "laptop");
+  assert.deepEqual(missing.again, [leaseId]);
   const lapse = timers.get("lease.lapse/laptop");
   assert.equal(lapse.ms, 90_000);
 
@@ -92,11 +98,12 @@ test("silent machine lapses at 90s with wait sentence, and restores cleanly if i
   // Laptop returns before 15 minutes: lease restores to held, giveAway cancelled, waits cleared.
   advance(60_000);
   const reply = await receive(studio, "state", {
-    full: true, n: 1, turn: 1, boot: "boot-1",
+    full: true, n: 2, turn: 1, boot: "boot-1",
     leases: [{ id: leaseId, epoch, state: "held" }]
   }, "laptop");
   assert.deepEqual(reply.end, []);
   assert.equal(studio.tables.lease.get(leaseId).state, "held");
+  assert.equal(studio.tables.lease.get(leaseId).silentAt, null);
   assert.equal(timers.has("lease.giveAway/" + leaseId), false);
   assert.equal(task().state, "doing");
   assert.equal(task().lacks, null);
@@ -233,6 +240,106 @@ test("verifier lease cancels proof invite; unpaid run requeues at 90s while paid
   assert.equal(studio.tables.run.get(freeRun).lease, null);
   assert.equal(studio.tables.run.get(paidRun).state, "running", "paid run must never auto-restart");
   assert.deepEqual(studio.tables.run.get(paidRun).epoch, [1, 1]);
+});
+
+test("lapsed remote land lease clears given.land and emits task.landing so repo/line retries landing", async t => {
+  const { studio, timers, advance } = makeLinked(t);
+  await testOffers(studio, look);
+  studio.tables.zone.add({ id: "core", title: "core", opened: studio.now(), state: "open" });
+  const caller = { name: "user", person: "user", role: "user", trust: "own" };
+  const added = studio.verbs.get("task.add").run(studio, { title: "Land remote piece", zone: "core", line: ["priority: 0"] }, caller);
+  studio.tables.task.set(added.id, { state: "landing" });
+  const epoch = studio.modules.task.give(studio, { task: added.id, what: "land", person: "user" }, {});
+  const leaseId = "studio:land-1";
+  studio.tables.lease.add({
+    id: leaseId, node: "laptop", what: "land", trace: "studio",
+    person: "user", zone: "core", task: added.id, epoch,
+    state: "held", asked: studio.now(), ahead: studio.now(), began: studio.now(),
+    request: { what: "land", priority: 0 }, takes: { laptop: { cores: 2, memory: 2 } },
+    allot: {}, used: {}, digest: "land-" + added.id
+  });
+  let landingEvents = 0;
+  studio.listen(({ events }) => {
+    for (const e of events) if (e.kind === "task.landing" && e.ref === "task/" + added.id) landingEvents++;
+  });
+  // Start repo/line listener: without a bound repo or branch, retry(hub, task) finishes the task to done!
+  startRepoLine(studio);
+
+  disconnected(studio, "laptop");
+  advance(90_000);
+  timers.get("lease.lapse/laptop").fn();
+  studio.reactions.settle();
+
+  assert.equal(landingEvents, 1);
+  assert.equal(studio.tables.task.get(added.id).given.land, undefined);
+  assert.equal(studio.tables.task.get(added.id).state, "done");
+});
+
+for (const phase of ["held", "silent", "lapsed", "overdue"]) {
+  test(`restart with remote lease ${phase} counts silence only once`, async t => {
+    const { studio, timers, advance } = makeLinked(t);
+    await testOffers(studio, look);
+    const { task, leaseId } = setupTask(studio);
+    if (phase !== "held") disconnected(studio, "laptop");
+    if (phase === "silent") advance(40_000);
+    if (phase === "lapsed" || phase === "overdue") {
+      advance(90_000);
+      timers.get("lease.lapse/laptop").fn();
+      studio.reactions.settle();
+      advance(phase === "lapsed" ? 120_000 : 900_000);
+    }
+    timers.clear();
+    start(studio);
+    studio.tx(() => armLapsedLeases(studio));
+    if (phase === "held" || phase === "silent") {
+      const lapse = timers.get("lease.lapse/laptop");
+      assert.equal(lapse?.ms, phase === "held" ? 90_000 : 50_000);
+      advance(lapse.ms);
+      lapse.fn();
+      studio.reactions.settle();
+    }
+    if (phase !== "overdue") {
+      const giveAway = timers.get("lease.giveAway/" + leaseId);
+      assert.equal(giveAway?.ms, phase === "lapsed" ? 690_000 : 810_000);
+      assert.match(task().waits, /14:40.*14:55/);
+      advance(giveAway.ms);
+      giveAway.fn();
+    }
+    studio.reactions.settle();
+    assert.equal(task().state, "ready");
+    assert.equal(studio.tables.lease.get(leaseId).ended, null);
+  });
+}
+
+test("hub reboot while peer is offline preserves remote lease silence deadline on real SQLite file", async t => {
+  const file = path.join(root, "lease-reboot.sqlite");
+  const boot = async now => {
+    const hub = kernel(t, file);
+    hub.now = () => now;
+    hub.clock.steady = () => 0;
+    await hub.start();
+    return hub;
+  };
+  const at = Date.UTC(2026, 11, 31, 14, 40);
+  const first = await boot(at), leaseId = "lease-remote-reboot";
+  await first.do("zone.open", { words: ["core"] });
+  const task = await first.do("task.add", { words: ["Urgent remote task"], options: { zone: "core" } });
+  const epoch = [1, 1];
+  first.tx(() => {
+    first.tables.task.set(task.id, { priority: 0, state: "doing", owner: "remote-agent", epoch, given: { work: epoch } });
+    first.tables.lease.add({ id: leaseId, node: "peer-b", what: "work", request: { what: "work" }, digest: "d1",
+      takes: { "peer-b": { cores: 1 } }, person: "user", zone: "core", private: 0, task: task.id,
+      session: "remote-agent", epoch, state: "held", ahead: at, asked: at, began: at });
+  });
+  first.modules.resource.disconnected(first, "peer-b");
+  assert.equal(first.dueAt("lease.lapse/peer-b"), at + 90_000);
+  await stop(first);
+  const home = await boot(at + 30_000);
+  assert.equal(home.dueAt("lease.lapse/peer-b"), at + 90_000);
+  home.clock.advance(60_000);
+  home.reactions.settle();
+  assert.equal(home.tables.lease.get(leaseId).state, "lapsed");
+  assert.equal(home.tables.task.get(task.id).state, "ready");
 });
 
 test("re-arming lapsed leases on restart restores giveAway timer", async t => {

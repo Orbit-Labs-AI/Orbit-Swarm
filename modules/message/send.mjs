@@ -470,7 +470,9 @@ export function send(hub, input, { review, forwarded, explicit } = {}) {
     row = hub.tables.message.get(id);
   } else row = dispatch(hub, draft, from, resolved);
   record(hub, verdict, { thing: "message:" + row.id, zone: row.zone, words: payload(row), due: row.due });
-  const warnings = [...resolved.found.flatMap(r => r.fallback ?? []), ...(guestNote ? [guestNote.say] : [])];
+  const holdNotice = held && (verdict.forced === "rate" || verdict.forced === "quarantine")
+    ? [from.lang === "zh" ? (verdict.zh ?? verdict.say) : verdict.say] : [];
+  const warnings = [...resolved.found.flatMap(r => r.fallback ?? []), ...(guestNote ? [guestNote.say] : []), ...holdNotice];
   const response = result(hub, row, warnings);
   if (guestNote) response.replaced = guestNote.replaced;
   if (verdict.action !== "pass") response.guard = { action: verdict.action, say: verdict.say };

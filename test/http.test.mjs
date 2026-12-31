@@ -199,8 +199,12 @@ test("only an unproxied local page has the owner view", async t => {
   const { request } = await serve(t, true);
   assert.equal(JSON.parse((await request("/api/boot")).text).owner, true);
   assert.equal((await request("/api/boot", "other.test")).status, 403);
-  assert.equal((await request("/healthz", "localhost", "HEAD")).status, 200);
-  assert.equal(isAtHome({ headers: { host: "localhost", forwarded: "proxy" }, socket: { remoteAddress: "127.0.0.1" } }), false);
+  assert.equal((await request("/healthz", undefined, "HEAD")).status, 200);
+  assert.equal((await request("/api/boot", "localhost")).status, 403);
+  assert.equal((await request("/healthz", "localhost", "HEAD")).status, 403);
+  assert.equal(isAtHome({ headers: { host: "localhost" }, socket: { remoteAddress: "127.0.0.1", localPort: 80 } }), true);
+  assert.equal(isAtHome({ headers: { host: "localhost" }, socket: { remoteAddress: "127.0.0.1", localPort: 4724 } }), false);
+  assert.equal(isAtHome({ headers: { host: "localhost", forwarded: "proxy" }, socket: { remoteAddress: "127.0.0.1", localPort: 80 } }), false);
 });
 
 test("J4 the home page uses the same table and JSON actions, never a browser's self-asserted identity", async t => {

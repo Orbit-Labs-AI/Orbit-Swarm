@@ -188,7 +188,7 @@ function readCommand(fn, args) {
     if (p.many === "?") words.push("--" + (value ? "" : "no-") + key);
     else for (const item of [value].flat()) {
       if (p.option) words.push("--" + key);
-      words.push(quote(item));
+      words.push(quote(p.kinds?.includes("local") && item && typeof item === "object" && typeof item.name === "string" ? item.name : item));
     }
   }
   return words.join(" ");
@@ -248,9 +248,10 @@ function resultOf(hub, who, fn, args, body, result, notes, res, valid) {
     ? { id: "R" + result.id, say: (!res.headersSent && result.output ? result.output.trimEnd() + "\n" : "") + "R" + result.id + " " + result.summary }
     : result;
   const kind = descriptor.looks || fn.name.endsWith(".list") ? "read" : fn.kind;
+  const more = typeof descriptor.more === "function" ? descriptor.more(result, args) : undefined;
   const { text, emitted } = format({ ...descriptor, name: fn.name, kind }, shown, {
     json: !words, lang, dry: body.dry, as: who.as, limit: args.limit, room: form.room, tty: form.tty, remarks: notes,
-    cursorAfter: descriptor.cursorAfter,
+    cursorAfter: descriptor.cursorAfter, ...(more && { more }),
     ...(words && fn.kind === "read" && {
       scope: digest([windowId(hub, who), fn.name, args]), command: readCommand(descriptor, args),
       page: form.page, backend: args.page
@@ -416,7 +417,7 @@ export function routes(hub, security) {
         ...(hub.live.memberClient && { line: hub.live.memberClient.lineStatus() }),
         ...(!hub.live.memberClient && hub.store.value("SELECT value FROM setting WHERE name='node.left'") === "true" &&
           !hub.store.value("SELECT 1 FROM zone LIMIT 1") && { nodeLeft: true }),
-        ...copyStatus(hub.live.copied)
+        ...hub.modules.watch?.operationStatus(hub), ...copyStatus(hub.live.copied)
       });
       const routeKey = req.method + " " + path;
       const declared = Object.values(hub.modules).find(m => Object.hasOwn(m.routes ?? {}, routeKey))?.routes[routeKey];

@@ -1,7 +1,7 @@
 #!/usr/bin/env -S node --disable-warning=ExperimentalWarning
 import fs from "node:fs";
 import path from "node:path";
-import { fail, exitCode } from "../core/answer.mjs";
+import { errorBody, fail, exitCode, isDiskFull } from "../core/answer.mjs";
 import { languageOf } from "../core/words.mjs";
 import { checkStop, CODE, DB, PORT, SOCKET, STATE } from "../core/paths.mjs";
 import { some, span, split } from "../core/text.mjs";
@@ -24,6 +24,7 @@ const session = assigned || env.SWARM_SESSION || env.ORBIT_SESSION || env.SWARM_
 const abort = new AbortController();
 
 async function server(action, ...rest) {
+  const { accessReviewAdvice } = await import("../core/restore.mjs");
   const { stopBoard, keeperOwner, replacement, socketListening, status } = await import("../core/keep-control.mjs");
   if (action) {
     const { ROOT, STATE, DB } = await import("../core/paths.mjs");
@@ -48,18 +49,20 @@ async function server(action, ...rest) {
       const res = await restoreBackup(target, { targetRoot: ROOT, erasedFile: options.erased,
         ackGap: Boolean(options["ack-gap"]), skipBoot: false });
       if (json) return res;
-      const next = res.accessReviewRequired ? " Before reopening, check " + res.review.join(", ") + ". Never repeat an external action without checking its receipt." : "";
-      return `Restored ${target} into ${ROOT} (life ${res.life}; access review ${res.accessReviewRequired ? "pending" : "clear"}).` + next;
+      const restored = zh ? `已将 ${target} 恢复到 ${ROOT}（第 ${res.life} 代）。` : `Restored ${target} into ${ROOT} (life ${res.life}).`;
+      if (!res.accessReviewRequired) return restored;
+      const check = zh ? "请先核对备份后的变更和外部操作回执，避免重复执行。" : "Check later changes and external action receipts before repeating work.";
+      return [restored, check, accessReviewAdvice(lang)].join("\n");
     }
     if (action === "access-review") {
       const { isAccessReviewPending, completeAccessReview } = await import("../core/restore.mjs");
       if (options.approve) {
         if (session) throw new Error("only the local owner in person may approve post-restore access review");
         const res = completeAccessReview(STATE, { reviewedBy: "user" });
-        return json ? res : "post-restore access review approved; external ingress may resume";
+        return json ? res : (zh ? "已确认恢复后的访问权限，其他设备可以重新接入。" : "Post-restore access review approved. Other devices can reconnect.");
       }
       const pending = isAccessReviewPending(STATE);
-      return json ? { pending } : (pending ? "access review pending; run swarm server access-review --approve" : "no access review pending");
+      return json ? { pending } : pending ? accessReviewAdvice(lang) : zh ? "没有待核对的访问权限。" : "No access review pending.";
     }
     if (action === "backup-key") {
       if (session) throw new Error("only the local owner in person may manage the backup recovery key");
@@ -140,8 +143,8 @@ async function server(action, ...rest) {
     }
     if (action === "backup" && !rest.length) {
       const { backup } = await import("../core/backup.mjs");
-      const { name, manifest } = await backup({ root: ROOT });
-      return json ? { ok: true, id: name, file: path.join(STATE, "backups", name), bytes: manifest.bytes, tried: manifest.tried.ok } : (zh ? "已校验备份 " + name : "Verified backup " + name);
+      const { name, manifest, dir } = await backup({ root: ROOT });
+      return json ? { ok: true, id: name, file: dir, bytes: manifest.bytes, tried: manifest.tried.ok } : (zh ? "已校验备份 " + dir : "Verified backup " + dir);
     }
     if (["rest", "key", "move", "backup"].includes(action)) fail("state", "start the hub with swarm up");
     fail("usage", "swarm help server");
@@ -159,6 +162,7 @@ async function server(action, ...rest) {
       s.page && `网页：${s.page}（${s.readers} 个打开页）`,
       s.activity && `${s.activity.sessions} 个活跃会话，${s.activity.jobs} 个任务`,
       s.copyAdviceZh ?? s.copyAdvice,
+      s.accessReviewPending && accessReviewAdvice(lang),
       s.recovery,
       !s.error && "日志：" + s.log
     ].filter(Boolean).join("\n");
@@ -172,6 +176,7 @@ async function server(action, ...rest) {
     s.page && `page: ${s.page} (${some(s.readers, "reader")})`,
     s.activity && `${some(s.activity.sessions, "open session")}, ${some(s.activity.jobs, "job")}`,
     s.copyAdvice,
+    s.accessReviewPending && accessReviewAdvice(lang),
     s.recovery,
     !s.error && "log: " + s.log
   ].filter(Boolean).join("\n");
@@ -233,8 +238,13 @@ async function main([first, ...rest], { signal = abort.signal, key } = {}) {
       await (await import("../core/keep.mjs")).up({ explicit: true });
       const info = await (await import("../core/keep-control.mjs")).status();
       const notice = !json && !info.line ? await (await import("../surface/program.mjs")).showTerminalTelemetryNotice(env) : null;
-      const withNotice = text => notice ? text + "\n\n" + notice : text;
-      if (info.copyAdvice) return withNotice(zh ? (info.copyAdviceZh ?? info.copyAdvice) : info.copyAdvice);
+      const review = info.accessReviewPending && (await import("../core/restore.mjs")).accessReviewAdvice(lang);
+      const withNotice = text => [text, review, notice].filter(Boolean).join("\n\n");
+      if (info.copyAdvice) fail("state", zh ? info.copyAdviceZh : info.copyAdvice);
+      if (info.blockedBy) {
+        const { blockedAdvice } = await import("../core/watch-policy.mjs");
+        fail(info.blockedBy === "full" ? "full" : info.blockedBy === "read" ? "broken" : "state", blockedAdvice(info.blockedBy, lang));
+      }
       if (!info.ok) fail("broken", info.error ?? "the hub did not start");
       const url = info.page ?? `http://127.0.0.1:${PORT}/`;
       if (info.line?.state === "cut") {
@@ -393,7 +403,7 @@ try {
   if (value !== undefined && value !== "") console.log(typeof value === "string" ? value : JSON.stringify(value));
 } catch (error) {
   if (!abort.signal.aborted) {
-    const details = typeof error?.toJSON === "function" ? error.toJSON()
+    const details = isDiskFull(error) ? errorBody(error, lang) : typeof error?.toJSON === "function" ? error.toJSON()
       : error?.error ? { ...error, say: error.say ?? error.message } : { error: "broken", status: 500, say: error.message };
     console.error(json ? JSON.stringify(details) : (zh ? zhError(details) : details.say));
     process.exitCode = error.exitCode ?? exitCode(details);

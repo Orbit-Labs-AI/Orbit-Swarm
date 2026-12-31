@@ -297,6 +297,7 @@ export async function keep({ silence = 25000, pause = 1000, grace = 1200, downGr
         return stop("SIGHUP");
       }
       if (message === "ready") {
+        state.mode = modeOf();
         clearTimeout(readiness);
         ready = known = true;
         progress = steady();

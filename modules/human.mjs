@@ -14,12 +14,12 @@ import {
   awayOff, awayOn, dropStanding, isCompleteStructuredPermission, listStanding, permissionDigest,
   STANDING_SQL
 } from "./human/standing.mjs";
-import { announceRaised, expireNotices, listNotices, NOTICE_SQL, save, shortNotice, showNotice, startNotices } from "./human/notice.mjs";
+import { announce, announceRaised, expireNotices, listNotices, NOTICE_SQL, save, shortNotice, showNotice, startNotices } from "./human/notice.mjs";
 import { carry, carried, haltHome, withdrawn, workHome } from "./human/conditions.mjs";
 import { registerNoticeSource } from "./human/notice-actions.mjs";
 import { noticeBack, noticeSeen, resumeFromBack, returnDelegatedNotices, tickNoticeWake, resumeDeputies, deputyChanged } from "./human/followup.mjs";
 import { raiseNotice, grantJob, joinGrants } from "./human/raise.mjs";
-import { fail, levels, may } from "../core/rights.mjs";
+import { access, fail, levels, may } from "../core/rights.mjs";
 import { clock, money } from "../core/text.mjs";
 import { beginTouch, settleNotice } from "./human/answer.mjs";
 import { PASSKEY_SQL } from "./human/passkey.mjs";
@@ -42,11 +42,13 @@ const SQL = [wipeSQL,
   POINT_SQL, NOTICE_SQL, STANDING_SQL, HALT_SQL, BELL_SQL, AWAY_SQL, FIGURES_SQL, PROOF_SQL, PASSKEY_SQL
 ].join("\n");
 
-const seesNotice = `NOT (SELECT guest FROM meta) AND (zone IS NULL OR zone IN (SELECT zone FROM reach)) AND (
+const seesNotice = `CASE WHEN type = 'access-reply' THEN
+        NOT (SELECT guest FROM meta) AND EXISTS(SELECT 1 FROM json_each([to]) JOIN me ON me.name=value)
+      ELSE NOT (SELECT guest FROM meta) AND (zone IS NULL OR zone IN (SELECT zone FROM reach)) AND (
         (form IN ('decide','review') AND (zone IS NOT NULL OR (SELECT global_see FROM meta)))
         OR (zone IS NULL AND (SELECT admin_all FROM meta)) OR zone IN (SELECT zone FROM reach WHERE level>=4)
         OR [by] IN (SELECT name FROM me) OR lies IN (SELECT name FROM me)
-        OR EXISTS(SELECT 1 FROM json_each([to]) JOIN me ON me.name=value))`;
+        OR EXISTS(SELECT 1 FROM json_each([to]) JOIN me ON me.name=value)) END`;
 
 const personal = (_, caller) => ({ person: caller.person });
 
@@ -124,11 +126,19 @@ function requestAccess(hub, { right, zone }, caller) {
   const level = levels.indexOf(right);
   if (level < 1) throw fail(400, "choose see, say, work, lead or admin");
   const person = caller.person;
+  const zh = caller.lang === "zh";
+  const scope = access(hub, caller);
+  const held = scope.all ? levels.length - 1 : Math.max(scope.global ?? 0, scope.reach.get(zone) ?? 0);
+  if (held >= level) {
+    throw fail(409, zh
+      ? `你在 ${zone} 已经拥有 ${levels[held]} 权限。`
+      : `you already hold ${levels[held]} in ${zone}`);
+  }
   const prior = grantSnapshot(hub, person, zone);
-  const zh = hub.setting("userLanguage") === "zh";
+  const hubZh = hub.setting("userLanguage") === "zh";
   const options = [
-    { key: "allow", text: zh ? `授予 ${person} 在 ${zone} 的 ${right} 权限` : `Grant ${right} in ${zone} to ${person}` },
-    { key: "refuse", text: zh ? "拒绝此申请" : "Refuse this request" }
+    { key: "allow", text: hubZh ? `授予 ${person} 在 ${zone} 的 ${right} 权限` : `Grant ${right} in ${zone} to ${person}` },
+    { key: "refuse", text: hubZh ? "拒绝此申请" : "Refuse this request" }
   ];
   const admins = [
     ...(hub.owner ? ["user"] : []),
@@ -141,25 +151,46 @@ function requestAccess(hub, { right, zone }, caller) {
     cause
   );
   if (existing) {
-    const title = zh ? `${person}申请${zone}的${right}权限` : `${person} asks for ${right} in ${zone}`;
-    const why = zh ? `决定是否授予${person}在${zone}的${right}权限。` : `Decide whether ${person} may hold ${right} in ${zone}.`;
-    const data = { who: person, right, level, prior };
+    if (existing.data?.level === level && existing.data?.prior === prior) {
+      return {
+        notice: existing.id, person, zone, right, alreadyOpen: true,
+        say: zh
+          ? `你在 ${zone} 申请 ${right} 权限的请求（N${existing.id}）已在等待审批；答复会出现在“待你处理”。`
+          : `Your request for ${right} in ${zone} (N${existing.id}) is already waiting for approval; the answer will appear in For you.`
+      };
+    }
+    const title = hubZh ? `${person}申请${zone}的${right}权限` : `${person} asks for ${right} in ${zone}`;
+    const why = hubZh ? `决定是否授予${person}在${zone}的${right}权限。` : `Decide whether ${person} may hold ${right} in ${zone}.`;
+    const data = { who: person, right, level, place: zone, prior };
     const row = save(hub, existing, {
       title, why, data,
       ...(admins.length && { to: admins, person: admins[0] }),
       body: { ...existing.body, options },
       answers: [], rev: existing.rev + 1, changed: hub.now()
     });
-    announceRaised(hub, row, "notice.revised");
-    return { notice: row.id, person, zone, right };
+    announce(hub, "changed", row, person);
+    return {
+      notice: row.id, person, zone, right,
+      say: zh
+        ? `已更新你在 ${zone} 的权限申请为 ${right}（N${row.id}）；答复会出现在“待你处理”。`
+        : `Updated your access request for ${right} in ${zone} (N${row.id}); the answer will appear in For you.`
+    };
   }
   const result = raiseNotice(hub, {
     type: "access", zone, requiredRight: "admin", source: "person/" + person, cause,
     ...(admins.length && { to: admins }),
-    data: { who: person, right, level, prior },
+    data: { who: person, right, level, place: zone, prior },
     options
   });
-  return { notice: result.id, person, zone, right };
+  if (result.dropped || result.id == null) {
+    throw fail(409, zh ? `你在 ${zone} 已满足 ${right} 权限或申请不再有效。` : `you already hold ${right} in ${zone} or the request is no longer valid`);
+  }
+  return {
+    notice: result.id, person, zone, right,
+    say: zh
+      ? `已申请 ${zone} 的 ${right} 权限（N${result.id}）；答复会出现在“待你处理”。`
+      : `Requested ${right} in ${zone} (N${result.id}); the answer will appear in For you.`
+  };
 }
 
 export const human = {

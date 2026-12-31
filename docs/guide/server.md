@@ -52,6 +52,8 @@ swarm set memoryMost 1024
 swarm set diskMarks '[20, 10, 2]'
 ```
 
+After a power cut, start the original board with `swarm up`. If it cannot work, the command returns an error. Read `swarm server show` and run `swarm doctor`. Free disk space if needed; the next disk check clears the block. Confirm what was saved before retrying. If saved history is behind the last heartbeat, work pauses. Compare the board with other devices and receipts for external actions. Only after resolving any discrepancy or repeated startup failure should you run `swarm server rest --off`. For a damaged database, preserve the folder and restore a verified backup as described in section 4.
+
 `swarm doctor` only looks. `swarm doctor --install --fix` repairs what is safe to repair, such as a missing link to the program. On the page the same stands under **Operations**, **Server** — including the **Telemetry** line, where release installations show anonymous daily counts enabled by default (after the first notice and a 24-hour wait), display the exact next report before it leaves, and offer a one-click **Switch off** button (or run `swarm telemetry show` / `swarm telemetry off`, or set `DO_NOT_TRACK=1` or `SWARM_TELEMETRY=0`):
 
 <p align="center">
@@ -96,7 +98,13 @@ swarm server restore /Volumes/Backup/orbit-swarm/2026-12-31
 swarm up
 ```
 
-The second line asks for the recovery key. The way in for others stays closed until you have looked through their devices and rights; `swarm server access-review --approve` opens it again.
+The second line asks for the recovery key. Other devices cannot connect until you review devices, invitations and rights. `swarm state` and `swarm server show` remind you while access is closed. After checking what changed since the backup, run `swarm server access-review --approve` at the local terminal.
+
+A backup keeps the work recorded on the board, not running agents or their working folders. **For you** lists work paused during the restore. Run `swarm task list --state held`, compare each task with work done since the backup and check receipts before repeating any external action. Use `swarm task free T1` with the actual task number to return it for assignment. Other pauses still apply.
+
+**Time Machine or a disk image.** A copied board is paused to prevent two writers. `swarm up` and refused commands exit with an error. Use `swarm server show` to see why. Stop the original and use the newest verified backup in `state/backups` or your second location. If another linked computer has newer work, recover from that computer instead.
+
+If only an image of a standalone board remains, keep the image intact and work on a separate copy of the complete folder. Point `SWARM_ROOT` at that copy, run `swarm down`, then `swarm server backup`. Only if verification succeeds, follow the restore steps above with a new empty folder and the backup path it printed. Skip the key import for a local, unencrypted backup. If verification fails, preserve the files and use a different verified backup.
 
 ## 5. Update
 

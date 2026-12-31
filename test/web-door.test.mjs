@@ -100,6 +100,57 @@ test("S132 WebAuthn at a signed-in page binds a single answer, choice, actor, or
   const fresh = prove(await begin(again), { count: 2 });
   hub.tables.notice.set(next.id, { rev: 2 });
   assert.notEqual((await post("settle", { ...again, rev: 2 }, fresh)).status, 200);
+
+  // Bare Host: localhost (no port) + Origin: http://localhost on a non-80 port must be refused (403)
+  const bareCookie = await signIn(hub, origin);
+  const bareToken = await (await fetch(origin + "/identity", { headers: { cookie: bareCookie } })).text();
+  const bareRes = await new Promise((resolve, reject) => {
+    const req = http.request({
+      host: "127.0.0.1", port: httpd.address().port, method: "POST", path: "/do/passkey.begin",
+      headers: { host: "localhost", origin: "http://localhost", cookie: bareCookie, "content-type": "application/json", "x-swarm-token": bareToken }
+    }, res => {
+      let body = "";
+      res.on("data", c => body += c).on("end", () => resolve({ status: res.statusCode, body }));
+    });
+    req.on("error", reject).end(JSON.stringify({ key: randomBytes(12).toString("hex"), args: { id: again.id, operation: again } }));
+  });
+  assert.equal(bareRes.status, 403, "bare Host: localhost on non-80 port must be rejected");
+  assert.equal(hub.tables.human_passkey.count(), 1);
+
+  // A second local port on the same hub reuses the enrolled localhost passkey and never issues a create challenge
+  const httpd2 = http.createServer(webDoor(hub, (req, res, caller) => req.url === "/identity"
+    ? res.end(caller.csrf) : route(req, res, caller)));
+  await once(httpd2.listen(0, "127.0.0.1"), "listening");
+  t.after(() => { httpd2.closeAllConnections(); httpd2.close(); });
+  const origin2 = "http://localhost:" + httpd2.address().port;
+  const cookie2 = await signIn(hub, origin2);
+  const token2 = await (await fetch(origin2 + "/identity", { headers: { cookie: cookie2 } })).text();
+  const begin2Res = await fetch(origin2 + "/do/passkey.begin", {
+    method: "POST", signal: AbortSignal.timeout(3000),
+    headers: { origin: origin2, cookie: cookie2, "content-type": "application/json", "x-swarm-token": token2 },
+    body: JSON.stringify({ key: randomBytes(12).toString("hex"), args: { id: again.id, operation: { ...again, rev: 2 } } })
+  });
+  const begin2 = await begin2Res.json();
+  assert.equal(begin2Res.status, 200);
+  assert.equal(begin2.credential, credential, "different localhost port must reuse enrolled passkey");
+  assert.equal(begin2.create, undefined, "different localhost port must not allow registering a new software passkey");
+  assert.equal(hub.tables.human_passkey.count(), 1);
+
+  // Legacy 0.1.0 exact-origin passkey row still resolves without forcing re-enrollment
+  const { digest } = await import("../core/call.mjs");
+  const legacyOrigin = "http://localhost:" + httpd2.address().port;
+  const legacyRow = hub.tables.human_passkey.all()[0];
+  hub.tables.human_passkey.drop(legacyRow.id);
+  hub.tables.human_passkey.add({ ...legacyRow, id: digest([legacyOrigin, "user", undefined]) });
+  const beginLegacyRes = await fetch(origin2 + "/do/passkey.begin", {
+    method: "POST", signal: AbortSignal.timeout(3000),
+    headers: { origin: origin2, cookie: cookie2, "content-type": "application/json", "x-swarm-token": token2 },
+    body: JSON.stringify({ key: randomBytes(12).toString("hex"), args: { id: again.id, operation: { ...again, rev: 2 } } })
+  });
+  const beginLegacy = await beginLegacyRes.json();
+  assert.equal(beginLegacyRes.status, 200);
+  assert.equal(beginLegacy.credential, credential);
+  assert.equal(beginLegacy.create, undefined);
 });
 
 test("K10 a browser login expires at the absolute deadline", t => {
@@ -151,8 +202,9 @@ test("G9.1 only the local owner's page may answer harness requests, never perfor
   for (const external of [false, true]) {
     const { ask, url } = await server(t, h, external);
     const { cookie } = await ask("/enter", null, { code: login(h, local, { external }) });
-    const headers = { cookie: cookie.split(";")[0], host: external ? "board.example" : "localhost" };
-    const caller = await admit(h, { headers, method: "GET", socket: { remoteAddress: "127.0.0.1", localPort: Number(new URL(url).port) } },
+    const port = Number(new URL(url).port);
+    const headers = { cookie: cookie.split(";")[0], host: external ? "board.example" : "localhost:" + port };
+    const caller = await admit(h, { headers, method: "GET", socket: { remoteAddress: "127.0.0.1", localPort: port } },
       { external, host: headers.host, pages: true });
     assert.equal(atTerminal(caller), false);
     if (external) assert.throws(() => localOwner(caller), { status: 403 });

@@ -45,12 +45,22 @@ export const playPlaces = () => process.env.SWARM_DEMO_CREW === "1" ? 14 : 8;
 function accountWidth(old, row) {
   if (row.kind !== "account") return { have: row.have, width: old?.width ?? row.width };
   const target = row.have?.jobs ?? 4;
-  if (!old?.width) return { have: { ...row.have, jobs: row.width?.places ?? target }, width: row.width ? { places: target, base: target, ...row.width } : { places: target, base: target } };
+  const hardMost = row.hardMost;
+  if (!old?.width) {
+    const basePlaces = row.width?.places ?? target;
+    const places = hardMost != null ? Math.min(basePlaces, hardMost) : basePlaces;
+    return {
+      have: { ...row.have, jobs: places },
+      width: row.width ? { base: target, ...row.width, places } : { places, base: target }
+    };
+  }
   const backedOff = old.width.refused != null || old.width.ceiling != null || old.width.until != null;
-  const lowered = old.width.base != null && target < old.width.base;
-  const places = backedOff ? Math.min(old.width.places, target)
+  const prevBase = old.width.base ?? old.width.places;
+  const lowered = prevBase != null && target < prevBase;
+  let places = backedOff ? Math.min(old.width.places, target)
     : target > old.width.places ? target
     : lowered ? Math.min(old.width.places, target) : old.width.places;
+  if (hardMost != null) places = Math.min(places, hardMost);
   const width = places === old.width.places && old.width.base === target
     ? old.width : { ...old.width, places, base: target };
   return { have: { ...row.have, jobs: places }, width };
@@ -153,6 +163,7 @@ function harnessSupplies(hub, node, machineHas) {
     const jobs = h?.most ?? (account === "play" && machineHas?.includes("play") ? demo : 4);
     byId.set(node + "/" + account, {
       id: node + "/" + account, kind: "account", have: { jobs }, has: [account],
+      ...(h?.most != null && { hardMost: h.most }),
       state: off || until > hub.now() ? "shut" : "ready",
       windows: windows.map(({ window: name, used, resets, at }) => ({
         name, span: span(name), used, resets, at
@@ -171,8 +182,10 @@ function harnessSupplies(hub, node, machineHas) {
       const id = node + "/" + account.id;
       const prev = byId.get(id);
       const has = [...new Set([...(prev?.has ?? []), account.id, h.id, ...models.map(m => m.id)])];
+      const hardMost = h.most != null && prev?.hardMost != null ? Math.min(h.most, prev.hardMost) : (h.most ?? prev?.hardMost ?? null);
       byId.set(id, {
         ...prev, id, kind: "account", have: { jobs }, has,
+        ...(hardMost != null && { hardMost }),
         same: prev?.same ?? account.same ?? null,
         state: prev?.state === "shut" || off.includes(account.id) ? "shut" : "ready"
       });
@@ -213,7 +226,8 @@ export function syncSupplies(hub) {
       const old = table.get(row.id);
       if (old && (old.kind !== row.kind || old.person !== person || old.node !== node)) continue;
       const sized = accountWidth(old, row);
-      table.put({ has: [], ...row, node, person, n, seen,
+      const { hardMost: _hm, ...cleanRow } = row;
+      table.put({ has: [], ...cleanRow, node, person, n, seen,
         have: sized.have, width: sized.width,
         state: old?.state === "off" ? "off" : row.state ?? "ready",
         most: old?.most ?? {}, same: old?.same ?? row.same, off: old?.off ?? null, why: old?.why ?? null });
@@ -237,9 +251,10 @@ function accountFor(hub, offer) {
   const current = hub.tables.resource.get(id);
   if (current) return current;
   const slots = playPlaces();
-  const jobs = offer.harness === "play" && hub.tables.resource.get(node)?.has?.includes("play") ? slots : 4;
+  const h = hub.tables.harness?.get(offer.harness);
+  const jobs = h?.most ?? (offer.harness === "play" && hub.tables.resource.get(node)?.has?.includes("play") ? slots : 4);
   return { id, node, kind: "account", person: owner(hub),
-    have: { jobs }, width: { places: jobs }, most: {}, has: [offer.harness, offer.model], state: "ready", seen: hub.now() };
+    have: { jobs }, width: { places: jobs, base: jobs }, most: {}, has: [offer.harness, offer.model], state: "ready", seen: hub.now() };
 }
 
 function provide(hub, offer) {
@@ -278,7 +293,8 @@ export async function report(hub, look, supplies) {
       if (old && (old.kind !== row.kind || old.person !== person || old.node !== node))
         throw Error("resource identity changed: " + row.id);
       const sized = accountWidth(old, row);
-      table.put({ has: [], ...row, node, person, n, seen,
+      const { hardMost: _hm, ...cleanRow } = row;
+      table.put({ has: [], ...cleanRow, node, person, n, seen,
         have: sized.have, width: sized.width,
         state: old?.state === "off" ? "off" : row.state ?? "ready",
         most: old?.most ?? {}, same: old?.same ?? row.same, off: old?.off ?? null, why: old?.why ?? row.why ?? null });
@@ -321,6 +337,7 @@ export function usable(hub, claim) {
     if (resource.person !== claim.person && !share) continue;
     let { most, free } = capacityOf(resource);
     for (const lease of live) if (lease.takes[resource.id]) free = minus(free, lease.takes[resource.id]);
+    for (const [k, v] of Object.entries(free)) if (Number.isFinite(v) && v < 0) free[k] = 0;
     if (share) {
       const baseMost = most, baseFree = free;
       most = {}; free = {};
@@ -332,7 +349,7 @@ export function usable(hub, claim) {
       for (const [k, n] of Object.entries(share.most ?? {})) {
         most[k] = Object.hasOwn(baseMost, k) ? Math.min(baseMost[k], n) : n;
         const avail = Object.hasOwn(share.available ?? {}, k) ? share.available[k] : n;
-        free[k] = Math.min(most[k], Object.hasOwn(baseFree, k) ? Math.min(baseFree[k], avail) : avail);
+        free[k] = Math.max(0, Math.min(most[k], Object.hasOwn(baseFree, k) ? Math.min(baseFree[k], avail) : avail));
       }
     }
     rows.push({ resource, free, most, share });
@@ -352,11 +369,34 @@ export function filtered(records, args) {
   return page(rows.slice(next + 1), { limit: args.limit, cursorAfter: cursor });
 }
 
+function projectMachineFree(hub, r) {
+  if (r?.kind !== "machine" || !r.have || !r.free) return r;
+  const leases = hub.tables.lease.all("WHERE ended IS NULL AND state != 'waits' AND node = ?", r.node);
+  if (!leases.length) return r;
+  const booked = {};
+  for (const l of leases) {
+    const takes = l.takes?.[r.id];
+    if (!takes) continue;
+    for (const [k, v] of Object.entries(takes)) {
+      if (Number.isFinite(v) && v > 0) booked[k] = (booked[k] ?? 0) + v;
+    }
+  }
+  if (!Object.keys(booked).length) return r;
+  const free = { ...r.free };
+  for (const [k, taken] of Object.entries(booked)) {
+    if (!Number.isFinite(r.have[k])) continue;
+    const base = Math.min(r.have[k], (r.free[k] ?? r.have[k]) + (r.load?.measured?.[k] ?? 0));
+    free[k] = Number(Math.max(0, Math.min(r.have[k], base - taken)).toFixed(2));
+  }
+  return { ...r, free };
+}
+
 function list(hub, args, view) {
   const { person, free, zone } = args;
   const me = ownView(hub, view);
   const rows = [];
-  for (const r of hub.tables.resource.all()) {
+  for (const raw of hub.tables.resource.all()) {
+    const r = projectMachineFree(hub, raw);
     if (args.id && args.id !== r.id || zone && r.zone && r.zone !== zone || person && person !== r.person || free && r.state !== "ready") continue;
     if (r.person === me) {
       const human = !hub.access || hub.access.human;
@@ -393,7 +433,7 @@ function resourceWords(r) {
 }
 
 function show(hub, { id }, view) {
-  const row = hub.tables.resource.get(id);
+  const row = projectMachineFree(hub, hub.tables.resource.get(id));
   const me = ownView(hub, view);
   if (row && row.person !== me && !(!hub.access && view?.owner)) {
     const loan = list(hub, { id }, view).rows.find(r => r.id === id);
@@ -481,7 +521,7 @@ export const resource = {
   },
   sql: wireSQL + `CREATE TABLE IF NOT EXISTS lease (id TEXT PRIMARY KEY, node TEXT NOT NULL, what TEXT NOT NULL, request TEXT NOT NULL, digest TEXT NOT NULL, takes TEXT NOT NULL, ports TEXT, allot TEXT, used TEXT,
   person TEXT NOT NULL, zone TEXT, private INTEGER NOT NULL DEFAULT 0, task TEXT, run INTEGER, session TEXT, parent TEXT, trace TEXT, share TEXT, epoch TEXT NOT NULL,
-  state TEXT NOT NULL, ahead INTEGER NOT NULL, asked INTEGER NOT NULL, start INTEGER, began INTEGER, until INTEGER, ended INTEGER, why TEXT, boot TEXT, final TEXT, acked INTEGER) WITHOUT ROWID;
+  state TEXT NOT NULL, ahead INTEGER NOT NULL, asked INTEGER NOT NULL, start INTEGER, began INTEGER, until INTEGER, ended INTEGER, why TEXT, boot TEXT, final TEXT, acked INTEGER, silentAt INTEGER) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS lease_open ON lease(node, state) WHERE ended IS NULL;
 CREATE INDEX IF NOT EXISTS lease_task ON lease(task) WHERE task IS NOT NULL;
 CREATE INDEX IF NOT EXISTS lease_unacked ON lease(node, id) WHERE final IS NOT NULL AND acked IS NULL;

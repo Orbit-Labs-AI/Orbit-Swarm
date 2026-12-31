@@ -161,6 +161,20 @@ function replay(state, file, restoreId) {
   } finally { db.close(); }
 }
 
+// A backup has the reports already received, but no live processes, output streams or working folders.
+function retireWorkers(db, here, life, now) {
+  if (!db.tableInfo("session").length) return;
+  const workers = `SELECT name FROM session WHERE machine=? AND origin IN ('hub','own') AND ended IS NULL`;
+  db.run(`UPDATE shift SET state='closed', ended=coalesce(ended,?), released=?, why='restore'
+    WHERE ended IS NULL OR released IS NULL`, now, now);
+  db.run(`UPDATE zone SET chief=NULL WHERE chief IN (${workers})`, here);
+  db.run(`UPDATE session_budget SET settled=? WHERE settled IS NULL AND name IN (${workers})`, now, here);
+  const retired = db.all(`UPDATE session SET state='closed', ended=?, why='restore'
+    WHERE name IN (${workers}) RETURNING name`, now, here);
+  const interrupted = value(db, "restore.paused")?.workers ?? [];
+  if (retired.length || interrupted.length) save(db, "restore.paused", { life, workers: interrupted.concat(retired.map(r => r.name)) });
+}
+
 function recoverBoard(file, opt, journal, encrypted, erased) {
   const db = new Store(file);
   try {
@@ -191,6 +205,7 @@ function recoverBoard(file, opt, journal, encrypted, erased) {
       }
       const peerRow = db.tableInfo("identity").length && db.get("SELECT own FROM identity WHERE id=1");
       const peerOwn = peerRow && { ...JSON.parse(peerRow.own), ...(rotateIdentity ? identity() : {}), generation: { board, life, incarnation: next.incarnation } };
+      retireWorkers(db, peerOwn?.id ?? "here", life, now);
       if (peerOwn) {
         db.run("UPDATE identity SET own=? WHERE id=1", JSON.stringify(peerOwn));
         if (db.tableInfo("ballot").length) db.run("DELETE FROM ballot");
@@ -286,6 +301,12 @@ export async function restoreBackup(backupDir, opt = {}) {
     publish(scratch, state, targetDb, metadata, journal.entries);
     return { ...metadata, ok: true, reused: false, db: targetDb };
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
+}
+
+export function accessReviewAdvice(lang) {
+  return lang === "zh"
+    ? "恢复后尚未核对访问权限，其他设备暂时无法接入。请核对设备、邀请和权限，再运行 swarm server access-review --approve。"
+    : "Access review pending after restore. Other devices cannot connect. Check devices, invitations and permissions, then run swarm server access-review --approve.";
 }
 
 export function isAccessReviewPending(stateDir = STATE) {

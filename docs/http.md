@@ -742,7 +742,7 @@ Use GET or HEAD on /file/REF for a file, and HEAD, PUT or PATCH on /object/DIGES
 ## `POST /do/note`
 
     one line on what you are doing now; it stands beside your name on the board
-    <text:text...>
+    <text:text...> --zone:zone
 
 ## `POST /do/notice.back`
 

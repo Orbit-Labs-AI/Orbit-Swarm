@@ -160,9 +160,33 @@ function memberProgram(hub, who) {
 
 const BOUNDED = Symbol("orbit.bounded.scope");
 
-export function bindBoundedScope(caller, scope) {
-  const token = { ...caller, proof: null, external: true, outside: true, trust: "outside" };
-  const entry = Object.freeze({ ...scope, caller: Object.freeze({ ...token }) });
+export const isBoundedScope = who => Boolean(who?.[BOUNDED]);
+
+export function bindBoundedScope(caller, scope, actor = {}) {
+  const name = typeof actor?.name === "string" && actor.name.trim() ? actor.name.trim() : "ext:program";
+  const token = {
+    name,
+    person: caller?.person ?? null,
+    role: "program",
+    trust: "outside",
+    proof: null,
+    external: true,
+    outside: true,
+    ...(actor?.extension ? { programExtension: actor.extension } : {}),
+    ...(caller?.lang ? { lang: caller.lang } : {})
+  };
+  const entry = Object.freeze({
+    ...scope,
+    all: false,
+    human: false,
+    global: 0,
+    shelf: false,
+    names: new Set([name]),
+    canFinish: () => false,
+    rootPlan: null,
+    rootLead: false,
+    caller: token
+  });
   Object.defineProperty(token, BOUNDED, { value: entry, enumerable: true });
   return Object.freeze(token);
 }

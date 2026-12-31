@@ -251,7 +251,32 @@ export function applySourceAction(hub, n, a, type, caller, ctx) {
     }
     case "device": throw fail("usage", "Confirm the waiting device with its six digits using swarm member allow.");
     case "access": {
+      const notifyRequester = granted => {
+        const requester = hub.tables.person.get(data.who);
+        if (requester?.state !== "open" || !n.zone) return;
+        hub.modules.human?.raise?.(hub, {
+          type: "access-reply",
+          zone: null,
+          by: "hub",
+          to: [data.who],
+          requiredRight: "see",
+          source: "access-reply/" + n.id,
+          data: {
+            request: String(n.id),
+            who: data.who,
+            right: data.right,
+            place: n.zone,
+            decision: a.choice,
+            outcome_en: granted ? "granted" : "refused",
+            outcome_zh: granted ? "已获批准" : "未获批准",
+            verb_zh: granted ? "已批准" : "未批准",
+            by: a.by,
+            note: a.text ? " " + a.text : ""
+          }
+        });
+      };
       if (a.choice === "refuse") {
+        notifyRequester(false);
         result.action = "member.refuse";
         break;
       }
@@ -269,7 +294,12 @@ export function applySourceAction(hub, n, a, type, caller, ctx) {
         throw fail("right", `${a.by} cannot grant ${data.right} in ${n.zone}`);
       }
       setGrant(hub, data.who, n.zone, data.level, null, a.by);
+      notifyRequester(true);
       result.action = "member.grant";
+      break;
+    }
+    case "access-reply": {
+      result.action = "access-reply.seen";
       break;
     }
     case "load": {
@@ -339,7 +369,7 @@ export function applySourceAction(hub, n, a, type, caller, ctx) {
 }
 
 export function sendAnswerLetter(hub, n, a, { ready = [], entryId = null } = {}) {
-  if (n.form === "read") return null;
+  if (n.form === "read" || n.type === "access") return null;
   let recipient = n.by;
   const session = recipient && hub.tables.session.get(recipient);
   if (!session || session.ended != null || session.after) {

@@ -408,6 +408,19 @@ test("declare() adds bell_state.away_from automatically and supports the documen
     assert.equal(store.value("SELECT new_name FROM sample_mig WHERE id = 1"), "alpha");
     assert.ok(store.tableInfo("sample_mig").every(c => c.name !== "old_name"));
     store.declare(nextSql);
+
+    // Additive upgrade keeps _schema_columns at baseline so an older release can still roll back
+    store.declare("CREATE TABLE IF NOT EXISTS rev_mig (id INTEGER PRIMARY KEY, a TEXT)");
+    store.declare("CREATE TABLE IF NOT EXISTS rev_mig (id INTEGER PRIMARY KEY, a TEXT, b INTEGER NOT NULL DEFAULT 0, c TEXT)");
+    assert.ok(store.tableInfo("rev_mig").some(c => c.name === "b") && store.tableInfo("rev_mig").some(c => c.name === "c"));
+    assert.deepEqual(JSON.parse(store.value("SELECT cols FROM _schema_columns WHERE tbl = ?", "rev_mig")), ["id", "a"]);
+    // Older release re-declaring baseline schema succeeds (reverse trial / rollback)
+    store.declare("CREATE TABLE IF NOT EXISTS rev_mig (id INTEGER PRIMARY KEY, a TEXT)");
+    // Dropping a baseline column is still refused
+    assert.throws(
+      () => store.declare("CREATE TABLE IF NOT EXISTS rev_mig (id INTEGER PRIMARY KEY, b INTEGER NOT NULL DEFAULT 0)"),
+      /cannot be dropped or renamed/
+    );
   } finally {
     store.close();
   }

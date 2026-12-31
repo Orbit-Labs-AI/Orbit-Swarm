@@ -132,9 +132,22 @@ describe("K8 §4.9 operational failure drills (Drills 1–5)", { timeout: 25_000
     const data = JSON.parse(started.data);
     assert.equal(data.after, "crash");
     assert.equal(data.gap, 7, "must report exact missing event count between last heartbeat and durable DB head");
+    assert.equal(run2.hub.mode, "rest");
+    assert.equal(run2.hub.read("state").blockedBy, "history");
+    assert.match(run2.hub.reads.get("health").words(run2.hub.read("health"), "en"), /heartbeat.*swarm server rest --off/);
+    assert.equal(fs.existsSync(path.join(stateDir, "rest")), true);
     // Only durable records exist; zero fabricated events for the lost gap.
     const notes = run2.hub.store.all("SELECT text FROM event WHERE kind = 'note'").map(r => r.text);
     assert.deepEqual(notes, ["durable before cut"]);
+    const latest = run2.hub.boardMeta();
+    await run2.end();
+    fs.writeFileSync(path.join(stateDir, "keeper.json"), JSON.stringify({ ...latest, pid: 0 }));
+    const next = await begin({ db: dbFile, socket: sock, port: null, mode: "rest" });
+    t.after(() => next.end());
+    assert.equal(next.hub.read("health").blockedBy, "history", "a new heartbeat cannot approve recovery");
+    await next.hub.do("server.rest", { options: { off: true } });
+    assert.equal(fs.existsSync(path.join(stateDir, "rest")), false);
+    assert.equal(next.hub.read("health").blockedBy, undefined);
   });
 
   test("Drill 3 (S44): full disk triggers all three scaled thresholds, refuses false commit on SQLITE_FULL, releases and replenishes spare", async t => {

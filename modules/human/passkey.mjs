@@ -19,8 +19,14 @@ function page(hub, caller) {
   const { origin, hostname, protocol } = new URL(proof.origin);
   if (origin !== proof.origin || (protocol !== "https:" && !(hostname === "localhost" && protocol === "http:")))
     fail("person", "Open this notice on localhost or the public HTTPS page to use your passkey.");
-  const id = digest([origin, caller.person, hub.tables.person.get(caller.person)?.salt]);
-  return { id, origin, rpId: hostname, credential: hub.tables.human_passkey.get(id) };
+  const salt = hub.tables.person.get(caller.person)?.salt;
+  const legacyId = digest([origin, caller.person, salt]);
+  const canonicalId = hostname === "localhost" && protocol === "http:"
+    ? digest(["http://localhost", caller.person, salt])
+    : legacyId;
+  const credential = hub.tables.human_passkey.get(canonicalId)
+    ?? (canonicalId !== legacyId ? hub.tables.human_passkey.get(legacyId) : undefined);
+  return { id: credential ? credential.id : canonicalId, origin, rpId: hostname, credential };
 }
 
 function binding(n, a, caller) {

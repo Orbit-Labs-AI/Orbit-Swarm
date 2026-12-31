@@ -99,7 +99,11 @@ export function save(hub, n, patch) {
 
 export function announce(hub, kind, n, by, withWhom = n.lies) {
   const { type, form, to, v, rev } = n;
-  hub.emit("notice." + kind, { by, ref: "notice/" + n.id, zone: n.zone, data: { type, form, to, with: withWhom, v, rev } });
+  hub.emit("notice." + kind, {
+    by, ref: "notice/" + n.id, zone: n.zone,
+    ...(type === "access" && { class: "access" }),
+    data: { type, form, to, with: withWhom, v, rev }
+  });
 }
 
 export function announceRaised(hub, row, caller) {
@@ -123,7 +127,11 @@ export function expireOne(hub, n, why) {
   for (const { task } of hub.store.all("SELECT task FROM edge WHERE needs=?", ref)) {
     hub.modules.task.wake(hub, ref, task);
   }
-  hub.emit("notice.gone", { ref: "notice/" + n.id, zone: n.zone, by: "hub", data: { why } });
+  hub.emit("notice.gone", {
+    ref: "notice/" + n.id, zone: n.zone, by: "hub",
+    ...(n.type === "access" && { class: "access" }),
+    data: { type: n.type, to: n.to, why }
+  });
   hub.count("human.gone");
   return { id: n.id, state: "gone", why };
 }
@@ -238,7 +246,7 @@ export function listNotices(hub, filters = {}, view = { owner: hub.owner }) {
     where.push(condition);
     values.push(...params);
   }
-  if (zone) add("zone=?", zone);
+  if (zone) add("(zone=? OR (type='access-reply' AND json_extract(data,'$.place')=?))", zone, zone);
   if (type) {
     const exact = new Set(), bare = [];
     for (const raw of strings(type)) {

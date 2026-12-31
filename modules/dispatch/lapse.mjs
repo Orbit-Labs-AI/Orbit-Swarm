@@ -75,13 +75,14 @@ export function onLeaseLapsed(hub, event) {
   if (!task || task.era || !localZone(hub, task.zone)) return;
   const lapseMs = hub.setting("lapse");
   const giveAwayMs = hub.setting("giveAway");
-  const waitMs = Math.max(0, giveAwayMs - lapseMs);
+  const now = hub.now();
+  const since = row.silentAt ?? event.data?.since ?? (now - lapseMs);
+  const until = since + giveAwayMs;
+  const waitMs = Math.max(0, Math.min(giveAwayMs - lapseMs, until - now));
   if (waitMs === 0 || urgentOrDue(hub, task, waitMs)) {
     if (giveBackLease(hub, row.id)) hub.modules.dispatch?.soon?.(hub);
     return;
   }
-  const since = event.data?.since ?? (hub.now() - lapseMs);
-  const until = since + giveAwayMs;
   const tz = hub.setting("tz");
   const say = `${row.node} has been away since ${moment(since, tz)}; its work is waited for until ${moment(until, tz)}`;
   hub.modules.task.waits(hub, task, { for: "away", say });

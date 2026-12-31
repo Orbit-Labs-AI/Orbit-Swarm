@@ -6,7 +6,7 @@ import { admitTraceAttempt, decide, RECURRENCE_REPAIR_AT, utcDay } from "./retry
 import { planRelease, active, nameOf, upstream } from "./behind.mjs";
 import { BURST_WINDOW_MS, freshGate, gateClaimProbe, gateDue, gateFail, gateWake } from "./gate.mjs";
 import { ExpectRegistry } from "./expect.mjs";
-import { EffortTracker } from "./effort.mjs";
+import { EffortTracker, diagnostic } from "./effort.mjs";
 import { roomForRepair, shouldEscalateRepair } from "./repair.mjs";
 import { titleZh } from "./views.mjs";
 
@@ -60,16 +60,26 @@ export function watchEffort(hub, session, facts) {
     if (state.escalated) continue;
     hub.emit("session.stuck", { ref: "session/" + s.name, by: "hub", zone: s.zone, text, level: 1,
       data: { who: s.name, code, task: s.task, review: !signal.confirmed } });
+    const progress = state.lastAdvanceAt;
+    const current = () => {
+      if (hub.closing || !state.warned.has(code) || state.lastAdvanceAt !== progress || !tracker.has(s.name) || tracker.state(s.name) !== state) return false;
+      const live = hub.tables.session.get(s.name);
+      const work = s.task && hub.tables.task.get(s.task);
+      return live && !live.ended && !live.held && live.shift === s.shift && live.task === s.task && live.person === s.person &&
+        (!task || work && !work.private && !work.held && work.epoch === task.epoch && work.state === task.state && work.owner === task.owner);
+    };
     hub.after(async () => {
-      const diag = hub.tables.harness?.first("WHERE state='good' AND use=1 AND id!='play'");
-      const ask = hub.live.effortAsk ?? (diag && hub.modules.harness?.ask
-        ? req => hub.modules.harness.ask(hub, { ...req, harness: diag.id }) : undefined);
-      const hasModel = Boolean(ask);
-      const hasBudget = !hub.modules.stats?.held?.(hub, s.zone);
+      if (!current()) return;
+      const ask = signal.confirmed ? undefined : diagnostic(hub, s, task);
       const decision = await tracker.evaluate(s.name, signal, {
-        now, taskId, sheet: task?.why ?? task?.title ?? "", hasModel, hasBudget, hasRights: true, ask
+        now, taskId, sheet: task?.why || task?.title || "", hasModel: Boolean(ask), ask, current
       });
-      if (decision.action === "nudge") await hub.hand(s, decision.message);
+      if (!current()) return;
+      if (decision.action === "nudge") {
+        const next = code === "circle" ? "请说明卡在哪里，或换个办法。" : code === "adrift"
+          ? "请用一句话说明原因，或回到任务范围内。" : "请用一句话说明还缺什么。";
+        await hub.hand(s, zh ? text + next : decision.message);
+      }
       if (decision.action === "coordinator") notifyChief(hub, s, s.name + ": " + text + " " + decision.commands.join("; "));
     });
   }

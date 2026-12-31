@@ -13,6 +13,8 @@ function namesSchema(query) {
   return /\b(?:main|temp)\s*\./i.test(bare);
 }
 const eventSees = hasReceipt => `CASE WHEN kind='away.seen' THEN [by]=(SELECT self FROM meta)
+    WHEN kind LIKE 'notice.%' AND json_extract(event.data,'$.type')='access-reply' THEN
+      NOT (SELECT guest FROM meta) AND EXISTS (SELECT 1 FROM json_each(event.data,'$.to') t JOIN me ON me.name = t.value)
     WHEN class='access' THEN (
       (zone IS NULL AND (SELECT admin_all FROM meta) OR zone IN (SELECT zone FROM reach WHERE level=5))
       AND NOT EXISTS (SELECT 1 FROM json_each(event.data,'$.zones') z WHERE

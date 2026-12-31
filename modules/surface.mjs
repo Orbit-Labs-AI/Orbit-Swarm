@@ -9,6 +9,8 @@ import { login } from "../core/door.mjs";
 import { rememberRevokedPin } from "../core/browser.mjs";
 import { PORT } from "../core/paths.mjs";
 import { fail } from "../core/answer.mjs";
+import { accessReviewAdvice } from "../core/restore.mjs";
+import { blockedAdvice } from "../core/watch-policy.mjs";
 import { levels, may } from "../core/rights.mjs";
 import { observe, misses, missSQL } from "./surface/misses.mjs";
 export { observe };
@@ -231,16 +233,16 @@ export const surface = {
       say: "Work, people, machines and decisions in this window", eg: ["swarm state", "swarm state --zone core"],
       run(view, args, caller) {
         checkFilters(view, view.reads.get("state"), args);
-        const { counts, zones: visible, tasks, sessions, machines, talk, queue, notices } = view.read("boot", args, caller);
+        const { counts, zones: visible, tasks, sessions, machines, talk, queue, notices, accessReviewPending, blockedBy } = view.read("boot", args, caller);
         const reach = view.access?.reach;
         const zones = reach ? visible.filter(z => reach.has(z.id)) : visible;
         if (reach && !args.zone && !args.machine) {
           for (const { id, state } of view.leadZones()) zones.push({ id, state });
         }
-        return { counts, zones, sessions, machines, talk, queue, notices,
+        return { counts, zones, sessions, machines, talk, queue, notices, ...(accessReviewPending && { accessReviewPending }), ...(blockedBy && { blockedBy }),
           tasks: tasks.map(({ id, number, zone, title, state, owner, type }) => ({ id, number, zone, title, state, owner, type })) };
       },
-      words({ counts, zones, sessions, machines, notices, tasks }, lang) {
+      words({ counts, zones, sessions, machines, notices, tasks, accessReviewPending, blockedBy }, lang) {
         const zh = lang === "zh";
         const { open, ...states } = counts.tasks;
         const openRequests = (tasks ?? []).filter(t => t.type === "request").length;
@@ -255,6 +257,8 @@ export const surface = {
             : (zh ? "尚无打开的分区" : "no zone is open"),
           ...zones.filter(z => z.title == null && z.state).map(z => z.id + ": " + z.state),
           taskLine,
+          ...(blockedBy ? [blockedAdvice(blockedBy, lang)] : []),
+          ...(accessReviewPending ? [accessReviewAdvice(lang)] : []),
           zh
             ? `${counts.questions} 个待答问题，${counts.notices} 条待处理通知，${counts.errors} 个错误`
             : counts.questions + " questions without an answer, " + counts.notices +

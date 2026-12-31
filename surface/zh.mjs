@@ -103,6 +103,8 @@ export function zhError(details) {
     [/^there is no task (.+?)(?: \(swarm task list\))?$/, (_, id) => `没有任务 ${id}（运行 swarm task list 查看）。`],
     [/^there is no session (.+?)(?: \(swarm agent list --all\))?$/, (_, who) => `没有会话 ${who}（运行 swarm agent list --all 查看）。`],
     [/^there is no notice (.+)$/, (_, id) => `没有通知 ${id}。`],
+    [/^only the hub may raise (.+) notices; use swarm need decide, act or read$/, (_, type) => `只有调度服务可以发起 ${type} 通知；请改用 swarm need decide、act 或 read。`],
+    [/^(.+) asks to (decide|act|read): swarm need (decide|act|read)$/, (_, type, form) => `${type} 属于 ${form} 类型，请改用：swarm need ${form}。`],
     [/^there is no person (.+)$/, (_, name) => `没有成员 ${name}。`],
     [/^(.+) has no option --(.+); to include it in the text put -- before it$/, (_, cmd, opt) => `${cmd} 不支持选项 --${opt}；若作为正文内容，请在其前加 --。`],
     [/^--(.+) needs a value$/, (_, opt) => `选项 --${opt} 需要提供参数值。`],
@@ -112,7 +114,8 @@ export function zhError(details) {
     [/^this is a defect of ours, kept as trouble (\d+)$/, (_, id) => `这是程序内部缺陷，已记录为故障 #${id}。`],
     [/^unknown service action: (.+) \(use show, on, or off\)$/, (_, act) => `未知的服务操作：${act}（可用 show、on 或 off）。`],
     [/^point ([^ ]+) of (T\d+) was already accepted; send it back for changes with (swarm point reopen .+?), or add a new point with (swarm order .+)$/, (_, n, ref, reopenCmd, orderCmd) => `${ref} 的第 ${n} 条要求已验收，不能静默改写；请用 ${reopenCmd} 退回修改，或用 ${orderCmd} 新增一条要求。`],
-    [/^point ([^ ]+) of (T\d+) was already accepted; reopen it with (swarm point reopen .+?)(?:, or revert landed work with (swarm repo revert T\d+))?$/, (_, n, ref, reopenCmd, revertCmd) => `${ref} 的第 ${n} 条要求已验收，不能直接划掉；请用 ${reopenCmd} 退回修改${revertCmd ? `，或用 ${revertCmd} 回退已合入的改动` : ""}。`]
+    [/^point ([^ ]+) of (T\d+) was already accepted; reopen it with (swarm point reopen .+?)(?:, or revert landed work with (swarm repo revert T\d+))?$/, (_, n, ref, reopenCmd, revertCmd) => `${ref} 的第 ${n} 条要求已验收，不能直接划掉；请用 ${reopenCmd} 退回修改${revertCmd ? `，或用 ${revertCmd} 回退已合入的改动` : ""}。`],
+    [/^(T\d+) has no committed changes to hand in\. Commit your changes in the assigned checkout and run swarm task hand T\d+ again, or if no repository change is needed, tell your lead \(or mark the point already \/ drop the task\)\.$/, (_, ref) => `${ref} 没有可提交的代码改动。请先在分配的工作目录提交变更后再运行 swarm task hand ${ref}；如无需改动代码，请告知负责人（或将对应要点标记为 already / 取消任务）。`]
   ];
   for (const [re, format] of rules) {
     const m = re.exec(say);

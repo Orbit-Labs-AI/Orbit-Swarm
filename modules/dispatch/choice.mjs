@@ -25,6 +25,7 @@ export function offersFor(hub, claim) {
   const machines = supplies.filter(x => x.resource.kind === "machine");
   const machineIds = new Set(machines.map(x => x.resource.node));
   const models = claim.agent ? harnessOffers(hub, { person: claim.person, zone: claim.zone, machines: machineIds }) : null;
+  const here = hub.modules.resource.here(hub);
   return machines.flatMap(({ resource: r, free, most, share }) => {
     const sandboxes = supplies.filter(x => x.resource.kind === "sandbox" && x.resource.node === r.node).flatMap(x => x.resource.has ?? []);
     const walls = sandboxes.length ? [...new Set([...(r.has ?? []), ...sandboxes])] : r.has;
@@ -38,8 +39,12 @@ export function offersFor(hub, claim) {
       const account = supplies.find(x => x.resource.id === r.node + "/" + o.account);
       const row = accountSupply(hub, o, account);
       const quota = allowance(row, hub.now(), claim);
+      const harnessBusy = o.room != null
+        ? (r.node === here ? running(hub, "harness = ?", o.harness)
+          : hub.store.value(`SELECT count(*) FROM session WHERE ${RUNNING} AND machine = ? AND harness = ?`, r.node, o.harness))
+        : 0;
       return { ...place, ...o, denied: r.person !== claim.person && !account,
-        taken: account?.free.jobs <= 0, gate: row.gate, rests: quota.places === 0,
+        taken: account?.free.jobs <= 0 || (o.room != null && harnessBusy >= o.room), gate: row.gate, rests: quota.places === 0,
         until: quota.until ?? row.gate?.until ?? row.off?.until ?? place.until };
     });
   });
@@ -169,6 +174,7 @@ export function select(hub, model, { role = "build", not, only, apart, order, re
     const prefix = remote ? o.machine + ":" : "";
     const cap = modelLimit(most, o, o.harness === "play" && isPlay(hub) ? (hub.modules.resource?.playPlaces?.() ?? 8) : 4);
     if (onHost("model = ?", key) + (reserved?.get(prefix + key) ?? 0) >= cap) continue;
+    if (o.room != null && onHost("harness = ?", o.harness) + (reserved?.get(prefix + "harness:" + o.harness) ?? 0) >= o.room) continue;
     if (Object.hasOwn(most, o.family) && onHost("family = ?", o.family) +
         (reserved?.get(prefix + o.family) ?? 0) >= most[o.family]) continue;
     const week = remote ? 0 : hub.store.value(`SELECT max(used) FROM allowance WHERE account = ?
@@ -198,9 +204,16 @@ export function launchOffer(hub, offer) {
 }
 
 export function full(hub) {
-  const most = places(hub), now = running(hub, "role != 'lead'");
   if (hub.live.helm && !hub.live.helm.state.share) return "waiting for the first share from the lead";
-  return now >= most ? `all ${most} places are taken` : room(hub);
+  const node = hub.ledger?.id ?? "here", row = hub.tables.resource.get(node);
+  if (row?.state === "off") return "this machine takes no new work";
+  if (row?.state === "away") return "the machine is offline";
+  if (row?.load?.battery < 0.2) return "battery is low";
+  const pressure = room(hub);
+  if (pressure) return pressure;
+  const most = places(hub), now = running(hub, "role != 'lead'");
+  if (most <= 0) return hub.live.helm ? "waiting for the first share from the lead" : "the machine has no room";
+  return now >= most ? `all ${most} places are taken` : "";
 }
 
 /** Each ready pack needs a separate set of files, a place on the machine and an available model. */
@@ -248,8 +261,10 @@ export function width(hub, zone, work) {
     const remote = Boolean(chosenOffer.machine && chosenOffer.machine !== here);
     if (!remote && localAdded >= free) continue;
     const prefix = remote ? chosenOffer.machine + ":" : "";
-    for (const key of new Set([prefix + chosenOffer.model, prefix + chosenOffer.family,
-      remote ? chosenOffer.machine + "/" + chosenOffer.account : chosenOffer.account]))
+    const keys = [prefix + chosenOffer.model, prefix + chosenOffer.family,
+      remote ? chosenOffer.machine + "/" + chosenOffer.account : chosenOffer.account];
+    if (chosenOffer.room != null) keys.push(prefix + "harness:" + chosenOffer.harness);
+    for (const key of new Set(keys))
       reserved.set(key, (reserved.get(key) ?? 0) + 1);
     if (!remote) localAdded++;
     chosen.push(...pack);
@@ -288,10 +303,10 @@ export function describe(hub, { id }, view) {
   if (!owner && !hub.access) fail("missing", "no such task");
   if (!id) {
     const rows = hub.tables.task.all("WHERE era IS NULL AND state IN ('ready','waiting','verify') ORDER BY priority,number LIMIT 100");
-    return { rows: rows.map(t => ({ id: t.id, number: t.number, title: t.title, state: t.state, waits: t.waits, lacks: t.lacks })) };
+    return { rows: rows.map(t => ({ id: t.id, number: t.number, title: t.title, state: t.state, person: t.person || "user", waits: t.waits, lacks: t.lacks })) };
   }
   const task = hub.modules.task.resolve(hub, id);
-  const summary = { id: task.id, number: task.number, title: task.title, state: task.state, model: task.model };
+  const summary = { id: task.id, number: task.number, title: task.title, state: task.state, person: task.person || "user", model: task.model };
   if (!owner) return { ...summary, waits: task.waits, lacks: task.lacks, offers: [] };
   const est = history(hub);
   const { request, options, levels, failure } = assessTask(hub, task, { estimates: est });
@@ -315,9 +330,13 @@ export function choiceWords(task, lang) {
   const tier = o => !o.blocked ? 0 : o.blocked.lasting ? 2 : 1;
   const ordered = task.offers.toSorted((a, b) => tier(a) - tier(b) || a.hours - b.hours);
   const best = [...Map.groupBy(ordered, o => JSON.stringify([o.model, o.machine])).values()].map(group => group[0]);
-  const lines = [["T" + task.number, task.title, task.state, task.model].filter(Boolean).join(" ")];
+  const who = task.person && task.person !== "user" ? "@" + task.person : null;
+  const lines = [["T" + task.number, task.title, task.state, who, task.model].filter(Boolean).join(" ")];
   if (task.waits) lines.push(zh && task.waits.for === "signin" && !task.offers.length
-    ? "尚未登录任何代理程序。请运行 swarm connect。" : task.waits.say ?? task.waits);
+    ? (task.person && task.person !== "user"
+      ? `尚未为 ${task.person} 登录任何 Agent 程序。请由 ${task.person} 运行 swarm connect。`
+      : "尚未登录任何 Agent 程序。请运行 swarm connect。")
+    : task.waits.say ?? task.waits);
   for (const o of best.slice(0, 4)) lines.push([o.model, o.machine, o.hours.toFixed(2) + " h",
     Math.round(100 * o.pass) + (zh ? "% 首次通过" : "% first pass"),
     o.dollars == null ? (zh ? "价格未知" : "price unknown") : "USD " + o.dollars.toFixed(2),

@@ -50,6 +50,8 @@ swarm up
 
 What was written after the backup is gone, unless another computer of yours has a copy of the record. Before the way in is opened again, you go through the devices and rights once and confirm them with `swarm server access-review --approve`, because somebody may have been cut off after the backup was made. If the old computer was stolen, `swarm server key --now` makes its key worthless.
 
+A Time Machine restore or disk image may change a file's identity. If `swarm up` reports a copy, do not run both boards. Stop the old one and restore a verified backup into a new, empty folder. If the image is all that remains of a standalone board, the [server guide](../guide/server.md) shows how to make and verify a backup offline. Check interrupted tasks in **For you** before using `swarm task free` with each task number.
+
 ## Updates
 
 An update is never taken by itself. It is checked by its signature, tried on a copy of every board, and then switched to; for ten minutes the old version stands ready to come back by itself. `swarm update --bundle ./offline` makes a folder with everything for a computer without a network, and `sh install.sh --from ./offline` installs from it.

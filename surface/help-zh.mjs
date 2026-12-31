@@ -668,7 +668,7 @@ export const CMD_ZH = Object.freeze({
   need: {
     say: "发起或更新一条请人做决定、执行操作或阅读的通知",
     about: {
-      type: "通知类型",
+      type: "允许手动发起的通知类型（question、step、news 或其自定义子类型；许可与验收类由调度服务自动发起）",
       about: "相关的任务、文件、Agent、运行记录或分区",
       steps: "列出编号操作步骤的本地文件",
       parts: "要展示的结构化分块列表 JSON",
@@ -677,7 +677,10 @@ export const CMD_ZH = Object.freeze({
     }
   },
   next: { say: "等待所在分区最多三条就绪任务；用 task take 认领其中一项" },
-  note: { say: "记下一行你此刻正在做的事，会显示在看板你的名字旁边" },
+  note: {
+    say: "记下一行你此刻正在做的事，会显示在看板你的名字旁边",
+    about: { zone: "正在工作的分区（会话已绑定分区时可省略）" }
+  },
   "notice.back": { say: "向提问者追问一个问题并等待更多细节" },
   "notice.drop": { say: "撤回一条不再需要的通知" },
   "notice.figures": { say: "查看提问质量统计与 S134 信号" },

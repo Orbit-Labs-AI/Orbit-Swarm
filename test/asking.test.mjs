@@ -28,6 +28,9 @@ globalThis.EventSource = class {
   close() { this.readyState = 2; clearInterval(this.beats); }
 };
 mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_800_000_000_000 });
+/** The pauses have chance in them, here the same each time. */
+let seed = 25;
+Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 /** Lets MS go by, and all that happens in them. */
 const pass = async (ms, step = 50) => { for (let gone = 0; gone < ms; gone += step) { mock.timers.tick(step); for (let i = 0; i < 4; i++) await new Promise((done) => setImmediate(done)); } };
 const { ask, load, state, use } = await import("../web/store.js"), { restAfter, returnsAfter } = await import("../web/gate.js"), { bar, standstill } = await import("../web/bar.js"), { wordsIn, speak } = await import("./browser.mjs");
@@ -200,6 +203,34 @@ test("a line that doesn't get through keeps nobody else waiting: as long as othe
   assert.equal(said, "");
   assert.ok(slowest <= 1100, "a question had to wait " + slowest + " ms");
   assert.ok(asked.filter(({ address }) => address.startsWith("/api/boot")).length >= 2, "the page doesn't stay as it was");
+});
+
+test("what somebody presses gets through also where the line never does, and that ends the word of a cut", async () => {
+  onLine = () => {};
+  device("online");
+  await pass(12_000);
+  assert.match(wordsIn(bar()), /Cut off/, "nothing was answered so far");
+  let isThere = false;
+  const from = Date.now();
+  void ask("pressed").then(() => { isThere = true; });
+  for (let left = 400; left && !isThere; left--) await pass(50);
+  assert.ok(isThere && Date.now() - from <= 13_000, "after " + (Date.now() - from) + " ms");
+  await pass(9000);
+  assert.equal(wordsIn(bar()), "");
+});
+
+test("a line that a proxy refuses while the hub is away leaves the pauses as they are, and the page goes on with a line and not with questions as soon as it is back", async () => {
+  onLine = (line) => { line.readyState = 2; line.onerror(); };
+  answers = away(502);
+  device("offline");
+  await pass(30_000, 100);
+  const tries = [...asked, ...lines].length;
+  assert.ok(tries <= 14, "in thirty seconds " + tries + " tries");
+  assert.match(wordsIn(bar()), /Cut off/);
+  onLine = undefined;
+  answers = well;
+  await pass(9000, 100);
+  assert.deepEqual([state.live, wordsIn(bar()), /once=1/.test(lines.at(-1).address)], [true, "", false]);
 });
 
 test("where a network holds back what streams the page asks for what is new every ten seconds, says nothing about it, and tries a line again now and then", async () => {

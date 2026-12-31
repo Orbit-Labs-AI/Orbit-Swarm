@@ -113,7 +113,7 @@ export async function status() {
     mode,
     rest: mode === "rest",
     accessReviewPending,
-    recovery: recovery ?? (accessReviewPending ? "access review pending after restore; run swarm server access-review --approve" : null),
+    recovery,
     db: DB,
     bytes,
     backup: backupFile,

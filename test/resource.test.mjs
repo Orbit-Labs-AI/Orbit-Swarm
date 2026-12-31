@@ -141,3 +141,82 @@ test("Obs4 agents see their person's resources without private load/windows/shar
   const preview = { ...local, as: "alice" };
   assert.deepEqual(accessRead(hub, "resources", {}, preview).rows, []);
 });
+
+test("S5-07(3) harness set --most lowers account width even when old width lacked base and preserves backoff", async t => {
+  const hub = kernel(t);
+  await report(hub, { ...sample, has: ["play", "git"] });
+  hub.tables.harness.put({
+    id: "play", version: "1", state: "good", good: { version: "1" }, use: 1,
+    accounts: ["play"], models: [{ id: "play", family: "play", account: "play" }]
+  });
+  // Simulate a legacy/accountFor row with width.places=8 and no width.base
+  hub.tables.resource.put({
+    id: "here/play", node: "here", kind: "account", person: "user",
+    have: { jobs: 8 }, width: { places: 8 }, most: {}, has: ["play"], state: "ready", seen: hub.now()
+  });
+  await hub.do("harness.set", { words: ["play"], options: { most: 2 } });
+  const lowered = hub.tables.resource.get("here/play");
+  assert.equal(lowered.have.jobs, 2);
+  assert.equal(lowered.width.places, 2);
+  assert.equal(lowered.width.base, 2);
+
+  // Backoff stays clamped below target even when --most is raised
+  hub.tables.resource.set("here/play", { width: { places: 1, base: 2, refused: hub.now() } });
+  await hub.do("harness.set", { words: ["play"], options: { most: 5 } });
+  const backed = hub.tables.resource.get("here/play");
+  assert.equal(backed.width.places, 1);
+  assert.equal(backed.width.base, 5);
+});
+
+test("S4-04 resource list/show projects live booked leases without double-counting measured or --most; demoLook reports measured", async t => {
+  const { demoLook } = await import("../modules/machine.mjs");
+  const { full, places } = await import("../modules/dispatch/choice.mjs");
+  const hub = kernel(t);
+  await report(hub, { cores: 12, cpu: 0, memory: 64, free: 60, disk: 80, totalDisk: 100, has: ["play"] });
+  await hub.do("resource.set", { words: ["here"], options: { most: "cores=6" } });
+  // Without live leases, --most cap does NOT appear as used cores
+  assert.equal(hub.read("resource", { id: "here" }).free.cores, 12);
+
+  // Add 14 active 1-core leases (like demo crew at t=0): list() and show() report 0 free (12 / 12 used), never 12 free (0 / 12 used)
+  for (let i = 1; i <= 14; i++) {
+    hub.tables.lease.add({
+      id: "demo-" + i, node: "here", what: "work", person: "user", state: "held", digest: "dd-" + i,
+      request: { cores: 1, memory: 2 }, takes: { here: { cores: 1, memory: 2 } }, epoch: [1, 1], ahead: i, asked: i
+    });
+  }
+  const shown = hub.read("resource", { id: "here" });
+  const listed = hub.read("resources", {}).rows.find(r => r.id === "here");
+  assert.equal(shown.free.cores, 0);
+  assert.equal(listed.free.cores, 0);
+  assert.equal(shown.free.memory, 32);
+
+  // demoLook reports measured so machineRow does not assign swarm CPU to load.others or drive places() to 0
+  const prevDemo = process.env.SWARM_DEMO, prevCrew = process.env.SWARM_DEMO_CREW;
+  process.env.SWARM_DEMO = "1";
+  process.env.SWARM_DEMO_CREW = "1";
+  try {
+    const look = demoLook(hub);
+    assert.ok(look.measured.cores > 0, "demoLook must report measured cores");
+    await report(hub, look);
+    const machineRow = hub.tables.resource.get("here");
+    assert.ok((machineRow.load.others.cores ?? 0) < 0.1, "swarm CPU must not be charged to load.others");
+    hub.tables.resource.set("here", { most: {} });
+    assert.ok(places(hub) > 0, "places() must stay positive on healthy crew demo");
+  } finally {
+    if (prevDemo == null) delete process.env.SWARM_DEMO; else process.env.SWARM_DEMO = prevDemo;
+    if (prevCrew == null) delete process.env.SWARM_DEMO_CREW; else process.env.SWARM_DEMO_CREW = prevCrew;
+  }
+
+  // full(hub) never prints "all 0 places are taken"
+  hub.tables.resource.set("here", { state: "off" });
+  assert.equal(full(hub), "this machine takes no new work");
+  hub.tables.resource.set("here", { state: "away" });
+  assert.equal(full(hub), "the machine is offline");
+  hub.tables.resource.set("here", { state: "ready", load: { ...hub.tables.resource.get("here").load, battery: 0.1 } });
+  assert.equal(full(hub), "battery is low");
+  hub.tables.resource.set("here", { state: "ready", load: { ...hub.tables.resource.get("here").load, battery: 1 } });
+  hub.setTo("most", 0);
+  const zeroSay = full(hub);
+  assert.equal(zeroSay, "the machine has no room");
+  assert.doesNotMatch(zeroSay, /all 0 places/);
+});

@@ -243,6 +243,11 @@ test("J8, S64, Book 26 Service Worker: strict cache allowlist, HTTP refusal != o
   const refused = await runEvent("fetch", { request: { url: base + "/", method: "GET", mode: "navigate" } });
   assert.equal(refused.status, 403);
   assert.equal(await refused.text(), "forbidden");
+  for (const [status, kept] of [[500, true], [503, true], [502, false], [504, false], [530, false]]) { // but where only a proxy speaks because the hub restarts, the page waits for it instead of the proxy's own page
+    fetchImpl = async () => new Response("proxy", { status });
+    const shown = await runEvent("fetch", { request: { url: base + "/", method: "GET", mode: "navigate" } });
+    assert.deepEqual([status, shown.status, /id='boot'>null/.test(await shown.clone().text())], [status, kept ? status : 200, !kept]);
+  }
 
   // 4. Network error on navigate falls back to cached /w/<ver>/shell.html (empty boot)
   fetchImpl = async () => { throw new TypeError("Failed to fetch"); };

@@ -114,11 +114,11 @@ export const extension = {
     "extension.back": { keep: "year", data: "step:text missed:int" }
   },
   verbs: {
-    "extension.add": { ...admin, at: "here", say: "inspects or confirms an external program extension by folder digest",
+    "extension.add": { right: "own", place: "*", at: "here", say: "inspects or confirms an external program extension by folder digest",
       args: "<folder:text> --digest:text",
       eg: ["swarm extension add ./jira", "swarm extension add ./jira --digest 0123456789abcdef"],
       run: (hub, args, caller) => addProgramExtension(hub, args, caller) },
-    "extension.drop": { ...admin, at: "here", say: "removes a confirmed external program extension and its commands",
+    "extension.drop": { right: "own", place: "*", at: "here", say: "removes a confirmed external program extension and its commands",
       args: "<name:text>",
       eg: ["swarm extension drop jira"],
       run: (hub, args, caller) => dropProgramExtension(hub, args, caller) },

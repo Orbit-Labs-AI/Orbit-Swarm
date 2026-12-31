@@ -1,0 +1,73 @@
+{
+  "board": "notice",
+  "id": "access-reply",
+  "base": "read",
+  "title": "Access request answered",
+  "zh": "权限申请答复",
+  "about": "The answer to your access request.",
+  "differs": "Visible only to the person who asked for access.",
+  "fields": {
+    "request": {
+      "type": "text",
+      "must": true
+    },
+    "who": {
+      "type": "text",
+      "must": true
+    },
+    "right": {
+      "type": "text",
+      "must": true
+    },
+    "place": {
+      "type": "text",
+      "must": true
+    },
+    "decision": {
+      "type": "text",
+      "must": true
+    },
+    "outcome_en": {
+      "type": "text",
+      "must": true
+    },
+    "outcome_zh": {
+      "type": "text",
+      "must": true
+    },
+    "verb_zh": {
+      "type": "text",
+      "must": true
+    },
+    "by": {
+      "type": "text",
+      "must": true
+    },
+    "note": {
+      "type": "text"
+    }
+  },
+  "rules": {
+    "to": [
+      "order"
+    ],
+    "cause": "access-reply:{request}:{decision}",
+    "group": "access-reply:{place}",
+    "silence": "wait",
+    "keep": "no",
+    "proof": "terminal",
+    "voices": 1,
+    "climbs": false,
+    "agent": false,
+    "says": {
+      "en": {
+        "title": "Your request for {right} in {place} was {outcome_en}",
+        "why": "{by} {outcome_en} your request for {right} in {place}.{note}"
+      },
+      "zh": {
+        "title": "你在{place}申请的{right}权限{outcome_zh}",
+        "why": "{by}{verb_zh}你在{place}的{right}权限申请。{note}"
+      }
+    }
+  }
+}

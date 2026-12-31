@@ -454,7 +454,11 @@ export async function receive(hub, hand, caller, { preview = false } = {}) {
   const store = storeOf(hub, await currentRepo(hub, row));
   const replaces = hand.sequence == null && task.state === "verify" && task.spec?.proof;
   if (replaces && hand.commit === work.head) throw problemOf("state", "This commit is already under review.");
-  const io = { ...transport(hub, row, task, { snapshot: hand.sequence != null }), preview, replaces, live: attempt =>
+  const requireChangeFrom = !preview && hand.sequence == null ? (sibling ? branch.head : hand.base) : null;
+  const noChangeError = () => problemOf("state",
+    `T${task.number} has no committed changes to hand in. Commit your changes in the assigned checkout and run swarm task hand T${task.number} again, or if no repository change is needed, tell your lead (or mark the point already / drop the task).`);
+  if (requireChangeFrom && hand.commit === requireChangeFrom) throw noChangeError();
+  const io = { ...transport(hub, row, task, { snapshot: hand.sequence != null }), preview, replaces, requireChangeFrom, noChangeError, live: attempt =>
     (!replaces || hub.tables.task.get(task.id)?.spec?.proof === replaces) &&
     (!sibling || shared(hub, branch, hub.tables.task.get(task.id))) && current(hub, { ...work, session: task.owner }, attempt) };
   if (hub.modules.task.target(hub, task)) {

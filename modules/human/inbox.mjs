@@ -67,7 +67,7 @@ export function noticeContent(hub, id, view) {
 export const inboxVerbs = {
   need: { at: workHome, later: true,
     right: "work", say: "opens or updates a notice asking a person to decide, act or read",
-    about: { type: "Notice type", about: "Related task, file, agent, run, or zone", steps: "Local file listing numbered action steps", parts: "JSON list of structured parts to display", again: "Reason for asking again after a prior answer", urgent: "Reason this needs immediate attention" },
+    about: { type: "Agent-allowed notice type (question, step, news, or a custom subtype; allow and review types are raised by the hub)", about: "Related task, file, agent, run, or zone", steps: "Local file listing numbered action steps", parts: "JSON list of structured parts to display", again: "Reason for asking again after a prior answer", urgent: "Reason this needs immediate attention" },
     boards: { type: "notice" },
     args: "<form:(decide,act,read)> <title:text...> --type:type --why:text --option:text* --recommend --because:text --propose:text --silence=wait --due:time " +
       "--for:task, --about:task|file|agent|run|zone* --to:person, --file:file* --link:text --steps:local --parts:json --detail:text --urgent:text --again:text --update:notice --zone:zone",

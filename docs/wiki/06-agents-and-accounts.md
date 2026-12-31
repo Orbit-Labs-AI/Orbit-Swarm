@@ -24,6 +24,12 @@ swarm prefer list
 
 Rules can look at the type, the zone, the tags and the priority of a task. The one who checks is never the one who built, and is of another make if you have one.
 
+## When work stops moving
+
+When an agent repeats the same call and gets the same result without changing a file, the server asks the agent what is blocking it. This needs no model.
+
+Edits outside the task or unusually high time and cost are less conclusive. If the task permits it and the budget covers it, the server can ask a model through a connected harness on the same machine. The model gets a screened, masked excerpt, no tools and no access to the checkout. The task pays for the check. An uncertain answer leaves the agent alone. If the model confirms a detour, the agent gets a reminder first. Three failed checks pause further questions to that model until the harness is checked again.
+
 ## What an account runs out of
 
 A subscription has a window of some hours and one of a week; an API key has money. The server reads what the program reports, shows it under **Operations**, and stops handing out work before a window is empty, so that something is left for you. When it is empty, the tasks go to other agents or wait until the time the provider named. An agent that is in the middle of a task keeps its conversation.
@@ -38,7 +44,7 @@ swarm price list
 swarm stats show usage --by zone
 ```
 
-There is a limit for the day, for a task, for a group and for each agent together with all its helpers. Each new agent session starts with the default `ceiling` setting — `$20`, `300` turns, and `8` hours of active working time (idle waits and laptop sleep are not charged; inspect with `swarm setting list`). At 80 percent its leader hears of it; at 100 percent the session and its active task pause and a notice appears under **For you**. Double the ceiling and continue with `swarm agent go NAME --more 2`, or end it with `swarm agent close NAME`. Prices come from the lists of the providers; where one is missing, the figures say “unknown” and don't guess. With a subscription, the amount shows what the same work would cost through the API.
+There is a limit for the day, for a task, for a group and for each agent together with all its helpers. Each new agent session starts with the default `ceiling` setting — `$20`, `300` turns, and `8` hours of active working time (idle waits and laptop sleep are not charged; inspect with `swarm setting list ceiling`). At 80 percent its leader hears of it; at 100 percent the session and its active task pause and a notice appears under **For you**. Double the ceiling and continue with `swarm agent go NAME --more 2`, or end it with `swarm agent close NAME`. Prices come from the lists of the providers; where one is missing, the figures say “unknown” and don't guess. With a subscription, the amount shows what the same work would cost through the API.
 
 ## What an agent may do
 

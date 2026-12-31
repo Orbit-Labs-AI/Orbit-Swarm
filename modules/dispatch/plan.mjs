@@ -138,8 +138,15 @@ function noticeCopy(hub, group) {
     return { title, why, detail: why };
   }
   if (group.kind === "signin") {
-    const title = zh ? "工作已暂停：尚未登录任何 Agent 程序" : "Work paused: no agent program is signed in";
-    const why = zh ? `尚未连接可用的 Agent 程序。${wait}请运行 swarm connect 登录并试用。` : `${failure.say} ${wait}`;
+    const other = group.person && group.person !== "user" ? group.person : null;
+    const title = zh
+      ? (other ? `工作已暂停：${other} 尚未登录任何 Agent 程序` : "工作已暂停：尚未登录任何 Agent 程序")
+      : (other ? `Work paused: no agent program is signed in for ${other}` : "Work paused: no agent program is signed in");
+    const why = zh
+      ? (other
+        ? `${other} 尚未连接可用的 Agent 程序。${wait}请由 ${other} 运行 swarm connect 登录并试用。`
+        : `尚未连接可用的 Agent 程序。${wait}请运行 swarm connect 登录并试用。`)
+      : `${failure.say} ${wait}`;
     return { title, why, detail: why };
   }
   const single = group.tasks.length === 1;

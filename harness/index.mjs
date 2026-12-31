@@ -79,6 +79,10 @@ export function settings(hub, id, opts, caller) {
   }
   hub.tables.harness.put(row);
   hub.modules.resource?.syncSupplies?.(hub);
+  if (opts.most != null) {
+    const openCount = hub.tables.session?.count("era IS NULL AND ended IS NULL AND after IS NULL AND origin='hub' AND harness=?", id) ?? 0;
+    if (openCount > opts.most) hub.modules.dispatch?.reclaimIdle?.(hub, openCount - opts.most, { harness: id, includeAsleep: true });
+  }
   return { id };
 }
 

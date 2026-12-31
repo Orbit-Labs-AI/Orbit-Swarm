@@ -161,13 +161,13 @@ swarm connect
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/layers-zh-dark.svg">
-    <img src="docs/assets/diagrams/layers-zh-light.svg" alt="四层像行星的圈层，从外到里是入口、业务、公共机制和记录。蓝线：命令 swarm send vote 到达，权限确认可以发给手机应用分区，guard 没有发现密钥，消息记为 33 号，投递写下七张回执，网页显示四票选一个文件。金线：在网页粘贴三条需求，任务与规划拆成 34 个任务，调度选定模型、账户和机器，Harness 适配启动 Claude Code，检查逐条测试，代码库把成果合入主线。" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/architecture-zh-dark.svg">
+    <img src="docs/assets/diagrams/architecture-zh-light.svg" alt="同一个进程由上到下分三部分。入口：命令行、HTTP、MCP、其他程序、手机和网页。模块逐个列出名称：任务与规划、Agent 与调度、检查与合入、消息、分区与成员、故障与守护、上下文与资料库、计算机、统计、扩展。公共机制：模块声明、权限、guard、事务、账本、事件、时钟、类型、规则语言、租约、文件内容、后台作业。蓝线：一次写入从命令 swarm send 经过权限、guard、事务、账本和事件到达网页。金线：swarm order 经过 human、task、dispatch、session、check 和 repo 变成合入的代码。下方：守护进程启动调度服务，调度服务启动辅助进程和 Agent，Agent 在系统的隔离中运行；检出、文件内容、备份和 board.db 在磁盘上。外部：成员的计算机、GitHub、通知、遥测和模型服务商。黑线：你的第二台计算机保存全部记录，第三台参与投票。" width="100%">
   </picture><br>
-  <em>四层，每一层只依靠下面的层：蓝线是一次投票，金线是一份需求变成代码。</em>
+  <em>Orbit Swarm 全貌：所有模块在一个进程里，共用一套机制，下面是它运行的计算机。</em>
 </p>
 
-上层调用下层，下层从不调用上层。最下面只有一个进程写一个 SQLite 文件，每个改动先保存，再通知别人。能写成规则的事由服务器做，需要判断的事由 Agent 或你来做。程序用 Node 26 编写，安装时会一起带上，不依赖任何 npm 包。更多内容见 [Wiki 第 1 章](docs/wiki/01-structure.zh-CN.md)。
+入口调用模块，模块调用公共机制，从不反过来。只有一个进程写一个 SQLite 文件，每个改动先保存，再通知别人。能写成规则的事由服务器做，需要判断的事由 Agent 或你来做。程序用 Node 26 编写，安装时会一起带上，不依赖任何 npm 包。更多内容见 [Wiki 第 1 章](docs/wiki/01-structure.zh-CN.md)。
 
 <details>
 <summary>增加一个命令只需要一个文件</summary>

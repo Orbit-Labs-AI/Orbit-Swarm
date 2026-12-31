@@ -150,9 +150,25 @@ export async function begin({
   }
   if (!readOnly && mode !== "trial" && !checkFile(hub)) hub.log(copiedMessage(hub.live.copied));
   if (hub.rest && mode === "normal") mode = "rest";
-  applyMode(hub, { mode, skip });
-
   const meta = readOrInitBoardMeta(hub, readOnly || Boolean(hub.live.copied));
+  let hw;
+  if (db !== ":memory:" && !readOnly && mode !== "trial" && !hub.live.copied) {
+    const prev = kept(path.join(stateDir, "keeper.json"));
+    hw = checkHighWater({
+      boardId: meta.boardId, life: meta.life, durableSeq: meta.durableSeq,
+      lastHeartbeat: prev.seq != null ? { board: prev.board, seq: prev.seq, life: prev.life ?? 1 } : null
+    });
+    // Opening jobs must not advance the cursor past an unreviewed gap.
+    const marker = path.join(stateDir, "rest"), history = "history\n";
+    const gap = hw.status === "gap" && prev.board === meta.boardId;
+    const prior = (gap || mode === "rest") && fs.lstatSync(marker, { throwIfNoEntry: false });
+    if (gap && !prior) fs.writeFileSync(marker, history, { flag: "wx", mode: 0o600, flush: true });
+    if (gap || prior && prior.isFile() && prior.size === history.length && fs.readFileSync(marker, "utf8") === history) {
+      hub.live.reviewHistory = true;
+      mode = "rest";
+    }
+  }
+  applyMode(hub, { mode, skip });
   const bumpHighWater = createHighWaterFlusher(hub);
   hub.boardMeta = () => {
     const seq = Math.max(hub.seq, meta.durableSeq);
@@ -231,16 +247,7 @@ export async function begin({
     await hub.modules.session?.restore?.(hub, { rest: true });
   }
 
-  // Compare durable high-water mark against last flushed heartbeat for the same board & generation.
-  if (db !== ":memory:" && !readOnly && mode !== "trial" && !hub.live.copied) {
-    const prev = kept(path.join(stateDir, "keeper.json"));
-    const hw = checkHighWater({
-      boardId: meta.boardId,
-      life: meta.life,
-      durableSeq: meta.durableSeq,
-      maxEventSeq: hub.seq,
-      lastHeartbeat: prev.seq != null ? { board: prev.board, seq: prev.seq, life: prev.life ?? 1 } : null
-    });
+  if (hw) {
     if (hw.status === "different_board") {
       hub.emit("hub.started", {
         by: "hub",
@@ -292,7 +299,7 @@ if (import.meta.main) {
         heapMb: Math.round(mem.heapUsed / 1048576)
       });
     };
-    if (mode !== "normal") hub.clock.start();
+    if (hub.rest) hub.clock.start();
     const customBeat = Number(process.env.SWARM_BEAT_MS);
     if (Number.isFinite(customBeat) && customBeat >= 50 && customBeat < 10_000) {
       const pulseBeat = () => {

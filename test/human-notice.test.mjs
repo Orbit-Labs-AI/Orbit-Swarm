@@ -1409,3 +1409,51 @@ test("S4-02 queued 8s notice answers keep exact authority across local page, own
   assert.equal(restartSent[0].choice, "once");
   assert.equal(h2.tables.notice.get(nQuestR.id).state, "settled", "question queued on phone must settle after hub restart");
 });
+
+test("S5-02 swarm need refuses hub-only notice types cleanly without recommending non-existent swarm need allow", async t => {
+  const { help } = await import("../surface/help.mjs");
+  const { zhError } = await import("../surface/zh.mjs");
+  const { MODULES } = await import("../core/modules.mjs");
+  const { declared } = await import("../core/frame.mjs");
+  const hub = kernel(t);
+  await hub.start();
+  hub.setTo("userLanguage", "en");
+  openZone(hub, "core");
+  const worker = speaker(hub, person(hub, "ada", { role: "build", zone: "core" }));
+  const lead = speaker(hub, person(hub, "cap", { role: "lead", zone: "core" }));
+
+  // Hub-only types (permission, spend, send, held, finished, allow, review, plan) refuse with right + valid alternatives
+  for (const noticeType of ["permission", "spend", "send", "held", "finished", "allow", "review", "plan"]) {
+    for (const form of ["decide", "act", "read"]) {
+      for (const caller of [worker, lead, USER_TERM]) {
+        await assert.rejects(
+          hub.do("need", { words: [form, "Check action"], options: { type: noticeType, zone: "core", why: "Need approval.", propose: "Allow." } }, caller),
+          err => {
+            assert.equal(err.code, "right", `${noticeType}/${form} should refuse with right`);
+            assert.match(err.say, new RegExp(`only the hub may raise ${noticeType} notices; use swarm need decide, act or read`));
+            assert.doesNotMatch(err.say, /swarm need (allow|review)/);
+            assert.match(zhError(err), /只有调度服务可以发起.*请改用 swarm need decide、act 或 read/);
+            return true;
+          }
+        );
+      }
+    }
+  }
+
+  // Agent-allowed type with mismatched form still points to the real matching form
+  await assert.rejects(
+    hub.do("need", { words: ["decide", "Run migration"], options: { type: "step", zone: "core", why: "Manual step.", propose: "Run it." } }, lead),
+    err => err.code === "usage" && /step asks to act: swarm need act/.test(err.say)
+  );
+
+  // Valid agent-allowed calls succeed
+  const q = await hub.do("need", { words: ["decide", "Which parser?"], options: { type: "question", zone: "core", why: "Need a choice.", propose: "Small." } }, worker);
+  assert.ok(q.id);
+  const s = await hub.do("need", { words: ["act", "Restart proxy"], options: { type: "step", zone: "core", why: "Needs owner hand." } }, lead);
+  assert.ok(s.id);
+
+  // Help in EN and ZH documents the agent-allowed types clearly
+  const table = declared(MODULES);
+  assert.match(help(table, ["need"], { lang: "en" }), /--type\s+Agent-allowed notice type/);
+  assert.match(help(table, ["need"], { lang: "zh" }), /--type\s+允许手动发起的通知类型/);
+});

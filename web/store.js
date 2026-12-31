@@ -218,7 +218,7 @@ function lose({ isVain = false } = {}) {
 let dumb = 0, asks = false, rounds = 0;
 const TAB = Math.random().toString(36).slice(2), ROUNDS = 30;
 /** How long a try may stay without a greeting. One that hangs lies on a connection that the browser keeps although it is dead, and the next try gets another; every now and then one has time enough for a very slow network. */
-const PATIENT = [4000, 4000, 4000, 8000, 20_000];
+const PATIENT = [4000, 4000, 4000, 8000, 12_000];
 export function listen() {
   source?.close();
   clearTimeout(again);
@@ -238,6 +238,7 @@ export function listen() {
   /** Nothing came of it. Where other questions were answered meanwhile nobody is cut off, and they don't wait behind this one; where not even the question for what is new gets through, a whole picture does. */
   function silent() {
     const isAlone = lastAnswer() > at;
+    if (isAlone) state.trying = undefined;
     dumb = isAsking || isHeard ? 0 : dumb + 1;
     asks = dumb > 0;
     end({ status: 0, isOwn: isAlone });
@@ -267,7 +268,8 @@ export function listen() {
     line.onerror = () => {
       if (line.readyState !== 2) return fail(listen, 0);
       asks = ++dumb > 1;
-      fail(load, 403); // a line that was refused isn't asked for again: the first answer says why
+      end(); // a browser doesn't tell with which answer a line was refused, so this neither opens the gate nor shuts it
+      cut(load, { isVain: true }); // it isn't asked for again: the first picture says why
     };
     for (const [kind, hear] of Object.entries({
       hello: ({ data }) => { const { version, table } = JSON.parse(data); isGreeted = true; Object.assign(state, { table, isOld: Boolean(version) && !import.meta.url.includes(version), live: true, lost: undefined, trying: undefined }); for (const view of views.values()) view.rests = 0; changed(); },
@@ -277,7 +279,7 @@ export function listen() {
       translations: ({ data }) => { for (const pair of JSON.parse(data)) translations.set(pair.text, pair); changed(); }
     })) line.addEventListener(kind, heard(hear));
   };
-  void through(() => new Promise(open), { isFirst: true, tries: 1, isHurried: true });
+  void through(() => new Promise(open), { isFirst: (state.trying?.failed ?? 0) < 2, tries: 1, isHurried: true }); // twice it goes before all other questions; then what he has pressed may get through where the line doesn't, and shows as well that somebody answers
 }
 /** A question that got no answer at all says so sooner than the missing beat. The line is begun anew, and that shows whether there is one. */
 onVain((status) => { if (!status && state.live && !isPast()) { lose(); listen(); } });

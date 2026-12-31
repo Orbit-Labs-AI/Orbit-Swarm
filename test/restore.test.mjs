@@ -295,6 +295,71 @@ describe("K4 isolated try, cold restore, S46 generations and S45 single-item fet
     assert.equal(merged.gap, true);
   });
 
+  test("S46 access review stays visible to the owner until approval, without restarting the hub", async t => {
+    const { hub, stateDir, end } = await createLiveBoard("review");
+    t.after(() => end());
+    fs.writeFileSync(path.join(stateDir, "access-review.json"), JSON.stringify({ required: true }));
+    assert.equal(hub.read("boot").accessReviewPending, true);
+    assert.equal(hub.read("boot", {}, { owner: false }).accessReviewPending, undefined);
+    for (const key of ["state", "health"]) {
+      const data = hub.read(key);
+      assert.equal(data.accessReviewPending, true);
+      const words = hub.reads.get(key).words;
+      assert.match(words(data, "en"), /access review.*swarm server access-review --approve/i);
+      assert.match(words(data, "zh"), /权限.*swarm server access-review --approve/);
+    }
+    completeAccessReview(stateDir);
+    for (const key of ["state", "health"]) {
+      const data = hub.read(key);
+      assert.equal(Boolean(data.accessReviewPending), false);
+      assert.doesNotMatch(hub.reads.get(key).words(data, "en"), /access-review/);
+    }
+  });
+
+  test("S46 interrupted shifts are not resumed from a snapshot, and their work can be freed after review", async t => {
+    const src = await createLiveBoard("in-flight");
+    t.after(() => src.end());
+    const { hub } = src, task = hub.tables.task.first("WHERE number=1");
+    hub.tx(() => {
+      const worker = { role: "build", zone: "core", state: "idle", since: hub.now(), origin: "hub", harness: "play", shift: 1 };
+      hub.tables.session.add({ ...worker, name: "builder", task: task.id, reported: [1, 2] });
+      hub.tables.session.add({ ...worker, name: "other", machine: "another" });
+      hub.tables.task.set(task.id, { state: "doing", owner: "builder", given: { work: [1, 1] } });
+      hub.tables.task.add({ id: "earlier", number: 2, zone: "core", kind: task.kind, title: "Already on hold",
+        state: "held", owner: "builder", back: "doing", created: hub.now(), changed: hub.now() });
+      hub.store.run(`INSERT INTO shift(session,n,kind,state,harness,writer,began,lease,task)
+        VALUES ('builder',1,'program','open','play','builder',?,'work-1',?)`, hub.now(), task.id);
+      hub.tables.lease.add({ id: "work-1", node: "here", session: "builder", task: task.id, what: "work", request: {},
+        digest: "work-1", takes: {}, person: "user", epoch: [1, 1], state: "held", ahead: 0, asked: hub.now() });
+    });
+    const snap = await backup({ hub, root: src.dir, stateDir: src.stateDir, dbFile: src.dbFile, skipBoot: true });
+    const dir = fs.mkdtempSync(path.join(root, "recovered-"));
+    const { db } = await restoreBackup(snap.dir, { targetRoot: dir, skipBoot: true });
+    for (const restart of [false, true]) {
+      const live = await begin({ db, socket: socketAt("hub", dir, root), port: null, mode: "normal" });
+      t.after(() => live.end());
+      const h = live.hub, paused = h.tables.task.get(task.id);
+      assert.equal(paused.state, "held");
+      assert.equal(paused.owner, null);
+      assert.deepEqual(paused.given, {});
+      assert.equal(h.tables.session.get("builder").state, "closed");
+      assert.deepEqual(h.tables.session.get("builder").reported, [1, 2]);
+      assert.equal(h.tables.session.get("other").state, "idle");
+      assert.equal(h.tables.task.get("earlier").back, "doing");
+      assert.equal(h.store.value("SELECT count(*) FROM shift WHERE ended IS NULL OR released IS NULL"), 0);
+      assert.equal(h.tables.lease.get("work-1").state, "ended");
+      assert.equal(h.read("notices").rows.filter(n => /swarm task free T1\b/.test(n.why)).length, 1);
+      assert.equal(h.store.value("SELECT count(*) FROM trouble WHERE solved IS NULL"), 0);
+      if (restart) {
+        completeAccessReview(path.dirname(db));
+        await h.do("task.free", { words: ["T1"] });
+        assert.equal(h.tables.task.get(task.id).state, "ready");
+      }
+      await live.end();
+    }
+    assert.equal(hub.tables.task.get(task.id).state, "doing");
+  });
+
   test("K4 review regressions: S46 real allocators advance past reserved floors and restoreId retry replays receipt", async t => {
     const { kernel } = await import("./kernel.mjs");
     const { addTask } = await import("../modules/task.mjs");
@@ -411,6 +476,11 @@ describe("K4 isolated try, cold restore, S46 generations and S45 single-item fet
     assert.equal(restored.accessReviewRequired, true);
     const revBefore = JSON.parse((await runCli(["server", "access-review", "--json"], { rootDir: dstRoot })).stdout);
     assert.equal(revBefore.pending, true);
+    const chinese = { rootDir: dstRoot, extraEnv: { LANG: "zh_CN.UTF-8", LC_ALL: "zh_CN.UTF-8" } };
+    for (const action of ["access-review", "show"]) {
+      const message = (await runCli(["server", action], chinese)).stdout;
+      assert.match(message, /访问权限.*swarm server access-review --approve/);
+    }
     await assert.rejects(
       runCli(["server", "access-review", "--approve"], { rootDir: dstRoot, extraEnv: { PI_CODING_AGENT: "1" } }),
       e => /only the local owner/i.test(e.stderr)

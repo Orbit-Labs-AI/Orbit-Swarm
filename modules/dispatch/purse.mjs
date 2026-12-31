@@ -63,11 +63,6 @@ const cleanModel = name => name && /^[a-z0-9][a-z0-9_.:/-]*$/i.test(name) ? name
 
 /** Why nothing fits. NEEDS is what each offer would cost: where one fits without the line of the day, that is the line to raise, and it ends by itself at midnight. */
 export function budgetWait(hub, claim, levels, needs, offers = []) {
-  if (levels.some(l => l.daily && l.unknown?.dollars)) {
-    const model = cleanModel(unpricedModel(hub, claim));
-    const name = model ? " " + model : "";
-    return { for: "price", model, lasting: false, say: "Earlier usage is unpriced. Set its rate with swarm price set" + name + "." };
-  }
   const dayLevels = levels.filter(l => l.daily || l.slice);
   const zeroDay = dayLevels.find(l => value(l.limit, "dollars") === 0 || value(l.limit, "tokens") === 0);
   if (zeroDay) {
@@ -79,6 +74,11 @@ export function budgetWait(hub, claim, levels, needs, offers = []) {
         ? "the day's budget is 0 tokens; raise it with swarm set dayBudget '5M tokens'"
         : "the day's budget is $0; raise it with swarm set dayBudget '$20'"
     };
+  }
+  if (levels.some(l => l.daily && l.unknown?.dollars)) {
+    const model = cleanModel(unpricedModel(hub, claim));
+    const name = model ? " " + model : "";
+    return { for: "price", model, lasting: false, say: "Earlier usage is unpriced. Set its rate with swarm price set" + name + "." };
   }
   const own = levels.filter(l => !l.daily && !l.slice);
   const hasDailyDollarRoom = dayLevels.some(l => value(l.limit, "dollars") != null && remaining(l, "dollars", claim) > 0n);

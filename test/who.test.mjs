@@ -128,3 +128,27 @@ test("M4 partial share merges share caps onto non-opt-in capacity in usable()/ma
   assert.equal(may(hub, { ...req, gpu: 2 })?.lasting, false);
   await release(hub, ownerGpu.id, { clean: true });
 });
+
+test("S4-04 usable() clamps negative cores to 0 and reason() formats IEEE-754 floats cleanly without rounding up to needed", async t => {
+  const hub = kernel(t);
+  await report(hub, { cores: 12, cpu: 80, memory: 64, free: 40, disk: 80, totalDisk: 100, has: ["play"] }, []);
+  // Book more cores than free.cores (2.4) to reproduce negative IEEE-754 remainder (-3.6000000000000005)
+  for (let i = 1; i <= 6; i++) {
+    hub.tables.lease.add({
+      id: "l-" + i, node: "here", what: "agent", person: "user", state: "held", digest: "d-" + i,
+      request: { cores: 1, memory: 1 }, takes: { here: { cores: 1, memory: 1 } }, epoch: [1, 1], ahead: i, asked: i
+    });
+  }
+  const usableRows = hub.modules.resource.usable(hub, { person: "user" });
+  const hereRow = usableRows.find(r => r.resource.id === "here");
+  assert.equal(hereRow.free.cores, 0, "usable free.cores must clamp to 0, never negative");
+
+  const rNeg = reason({ person: "alice", cores: 0.5, memory: 1 }, [{ ...base, free: { cores: -3.6000000000000005, memory: 10 } }]);
+  assert.equal(rNeg.say, "the machine has 0 cores free, 0.5 are needed");
+
+  const rFloat = reason({ person: "alice", cores: 0.5, memory: 1 }, [{ ...base, free: { cores: 0.46000000000000085, memory: 10 } }]);
+  assert.equal(rFloat.say, "the machine has 0.4 cores free, 0.5 are needed");
+
+  const rTiny = reason({ person: "alice", cores: 0.05, memory: 1 }, [{ ...base, free: { cores: 0.041, memory: 10 } }]);
+  assert.equal(rTiny.say, "the machine has 0.04 cores free, 0.05 are needed");
+});

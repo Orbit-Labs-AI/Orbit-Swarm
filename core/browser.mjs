@@ -6,8 +6,8 @@ export const pageProof = Symbol("signed-in page");
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]), PROXIED = ["cf-ray", "cf-connecting-ip", "x-forwarded-for", "forwarded"];
 /** Whether somebody sits at this Mac. What comes through a tunnel or under another name doesn't, whatever it says. */
 export function isAtHome(request) {
-  const host = request.headers.host?.toLowerCase();
-  const local = ["localhost", "127.0.0.1"].some(name => host === name || host === `${name}:${request.socket.localPort}`);
+  const host = request.headers.host?.toLowerCase(), port = request.socket.localPort;
+  const local = ["localhost", "127.0.0.1"].some(name => host === `${name}:${port}` || port === 80 && host === name);
   return local && LOOPBACK.has(request.socket.remoteAddress) && !PROXIED.some(name => name in request.headers);
 }
 

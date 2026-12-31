@@ -4,6 +4,7 @@ import { builtIn, find } from "./guard-rules.mjs";
 import { citation, clean, fingerprint, sentences } from "./guard-text.mjs";
 import { language, words } from "./guard-words.mjs";
 import { knownHost } from "./origin.mjs";
+import { clock } from "./text.mjs";
 
 const keepers = new Map();
 const guards = new WeakMap();
@@ -122,8 +123,22 @@ function score(answer, set, forced) {
   if (answer.class) [answer.say, answer.zh] = set.labels[answer.class];
   if (forced) {
     answer.forced = forced;
-    answer.say = "this text needs review";
-    answer.zh = "这段文字需要审核";
+    if (forced === "rate") {
+      const n = answer.rate?.count ?? 3;
+      const until = answer.rate?.ends ? clock(answer.rate.ends) : null;
+      answer.say = until
+        ? `${n} texts were held in the last hour; new texts are held until ${until} (review with swarm guard list)`
+        : `${n} texts were held in the last hour; new texts need review (review with swarm guard list)`;
+      answer.zh = until
+        ? `过去一小时内已有 ${n} 段文字被扣留；新内容将暂扣至 ${until}（可用 swarm guard list 审核）`
+        : `过去一小时内已有 ${n} 段文字被扣留；新内容需要审核（可用 swarm guard list 审核）`;
+    } else if (forced === "quarantine") {
+      answer.say = "this source is held by the guard (review with swarm guard holds)";
+      answer.zh = "此来源已被防护扣留（可用 swarm guard holds 查看）";
+    } else {
+      answer.say = "this text needs review";
+      answer.zh = "这段文字需要审核";
+    }
   }
   if (answer.origin === 0) {
     const source = answer.source && /^[a-z]+:[\w./#-]{1,160}$/i.test(answer.source) ? " (" + answer.source + ")" : "";

@@ -13,7 +13,7 @@ export { lineFor } from "./log.mjs";
 
 export const board = {
   name: "board", skill: "swarm-start",
-  needs: ["stats", "task", "zone", "session", "context", "message", "run", "human", "trouble", "search", "usage", "machine", "allowance", "dispatch"],
+  needs: ["stats", "task", "zone", "session", "context", "message", "run", "human", "trouble", "search", "usage", "machine", "allowance", "dispatch", "watch"],
   counters: ["chapter.closed", "chapter.reopened"],
   ...chapterBoard, links,
   settings: {

@@ -366,6 +366,22 @@ describe("K5 watch module integration (P4 health, S44 pruning/disk, S147 WAL, M7
     assert.equal(hub.live.uploads.size, 0);
   });
 
+  test("S44 owner status explains a disk stop and clears it on the next successful probe", async t => {
+    const hub = kernel(t);
+    for (const freeBytes of [0, 40 * 1024 ** 3]) {
+      await checkDisk(hub, { freeBytes, stateBytes: 1 });
+      for (const name of ["health", "state"]) {
+        const status = hub.read(name), words = hub.reads.get(name).words;
+        assert.equal(status.blockedBy, freeBytes ? undefined : "full");
+        if (freeBytes) assert.doesNotMatch(words(status, "en"), /[Ff]ree some space/);
+        else {
+          assert.match(words(status, "en"), /[Ff]ree some space/);
+          assert.match(words(status, "zh"), /清理磁盘/);
+        }
+      }
+    }
+  });
+
   test("S44 disk reserve blocks member writes with full; batched pruning honors zone retention & protects audit/trouble/unread/crash", async t => {
     const dir = fs.mkdtempSync(path.join(root, "watch-s44-"));
     const stateDir = path.join(dir, "state");

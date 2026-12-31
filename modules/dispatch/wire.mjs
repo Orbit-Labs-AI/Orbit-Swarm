@@ -189,29 +189,35 @@ export async function publish(hub, target, followUp = false) {
   return answer;
 }
 
+function armSilence(hub, node, force = false) {
+  const key = "lease.lapse/" + node;
+  if (!force && hub.dueAt(key) != null) return;
+  const since = hub.store.value("SELECT min(silentAt) FROM lease WHERE node=? AND state='silent' AND ended IS NULL", node);
+  if (since == null) return;
+  const lapse = hub.setting("lapse");
+  hub.later(key, Math.max(0, lapse - Math.max(0, hub.now() - since)), () => hub.tx(() => {
+    for (const row of hub.tables.lease.all("WHERE node=? AND state='silent' AND silentAt=? AND ended IS NULL", node, since)) {
+      hub.tables.lease.set(row.id, { state: "lapsed" });
+      away(hub, row);
+      hub.count?.("lease.lapsed");
+      hub.emit("lease.lapsed", { ref: "lease/" + row.id, by: "hub", zone: row.private ? null : row.zone,
+        data: { lease: row.id, epoch: row.epoch, machine: node, since } });
+    }
+    armSilence(hub, node, true);
+  }));
+}
+
 export function disconnected(hub, node) {
   if (hub.closing) return;
-  const key = "lease.lapse/" + node;
   hub.tx(() => {
     for (const r of hub.tables.resource.all("WHERE node=? AND state NOT IN ('off','away')", node)) {
       hub.tables.resource.set(r.id, { state: "away" });
       hub.emit("resource.away", { ref: "resource/" + r.id, by: "hub" });
     }
     if (hub.tables.device?.get(node)?.state === "cut") hub.live.remoteHarnesses?.delete(node);
-    const { changes } = hub.store.run("UPDATE lease SET state='silent' WHERE node=? AND state='held' AND ended IS NULL", node);
-    if (!changes || hub.dueAt(key) != null) return;
-    const silent = hub.live.silentSince ??= new Map();
-    const since = silent.get(node) ?? hub.now();
-    silent.set(node, since);
-    hub.later(key, hub.setting("lapse"), () => hub.tx(() => {
-      for (const row of hub.tables.lease.all("WHERE node=? AND state='silent' AND ended IS NULL", node)) {
-        hub.tables.lease.set(row.id, { state: "lapsed" });
-        away(hub, row);
-        hub.count?.("lease.lapsed");
-        hub.emit("lease.lapsed", { ref: "lease/" + row.id, by: "hub", zone: row.private ? null : row.zone,
-          data: { lease: row.id, epoch: row.epoch, machine: node, since } });
-      }
-    }));
+    hub.store.run(`UPDATE lease SET state='silent', silentAt=coalesce(silentAt,?)
+      WHERE node=? AND state IN ('held','silent') AND ended IS NULL`, hub.now(), node);
+    armSilence(hub, node);
   });
 }
 
@@ -229,7 +235,7 @@ async function restore(hub, node) {
     const answer = await retry(hub, node, packet, hub.signal);
     if (answer.held || answer.wait) {
       if (!same(answer.epoch, row.epoch)) throw Error("stale recovery reply");
-      hub.store.run("UPDATE lease SET state=?,ports=? WHERE id=? AND ended IS NULL",
+      hub.store.run("UPDATE lease SET state=?,ports=?,silentAt=NULL WHERE id=? AND ended IS NULL",
         answer.held ? "held" : "waits", JSON.stringify(answer.ports ?? null), id);
     }
   }
@@ -270,6 +276,8 @@ export function start(hub) {
   hub.tx(() => {
     for (const r of hub.tables.resource.all("WHERE node!=? AND state NOT IN ('off','away')", node))
       hub.tables.resource.set(r.id, { state: "away" });
+    for (const remote of hub.store.all("SELECT DISTINCT node FROM lease WHERE node!=? AND state IN ('held','silent') AND ended IS NULL", node))
+      disconnected(hub, remote.node);
     for (const r of hub.tables.lease.all("WHERE node=? AND ended IS NULL", node)) {
       if (r.boot && r.boot !== hub.live.resourceBoot)
         hub.tables.lease.set(r.id, { state: "ended", why: "boot", ended: hub.now(), final: { ended: true, why: "boot" } });

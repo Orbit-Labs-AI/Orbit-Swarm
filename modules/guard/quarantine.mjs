@@ -1,5 +1,11 @@
 import { may } from "../../core/rights.mjs";
-import { digest, fail, isolated, machine, nameOf } from "./common.mjs";
+import { clock } from "../../core/text.mjs";
+import { DAY, digest, fail, isolated, machine, nameOf } from "./common.mjs";
+
+const HOUR = DAY / 24;
+export const RATE_LIMIT = 3;
+export const FULL_LIMIT = 20;
+const PENDING = new Set(["held", "asking"]);
 
 function matches(who, by, source) {
   if (who.startsWith("@")) return by === who.slice(1) || by?.startsWith(who.slice(1) + "/");
@@ -12,19 +18,96 @@ export function quarantined(hub, by, source) {
     .some(r => matches(r.who, by, source));
 }
 
-export function listHeld(hub, { zone, machine: node, since, until, outside, limit = 60 } = {}, caller) {
-  return hub.store.all(
+export function rateStatus(hub, scope, key, now = hub.now()) {
+  const rows = hub.tables.hold.all(
+    "WHERE hub=? AND scope=? AND kind='text' AND coalesce(source,by)=? AND (at>? OR state IN ('held','asking')) ORDER BY at DESC",
+    machine(hub), scope, key, now - HOUR
+  );
+  const pending = rows.filter(r => PENDING.has(r.state));
+  if (pending.length >= FULL_LIMIT) {
+    return { kind: "full", count: pending.length, at: pending[0].at, ends: null };
+  }
+  const recent = rows.filter(r => r.at > now - HOUR);
+  if (recent.length >= RATE_LIMIT) {
+    return { kind: "rate", count: recent.length, at: recent[0].at, ends: recent[RATE_LIMIT - 1].at + HOUR };
+  }
+  return null;
+}
+
+function sourceLabel(hub, by, source) {
+  if (source) return source;
+  if (!by) return "outside";
+  if (by === "user" || hub.tables.person?.get(by)) return "@" + by;
+  return by;
+}
+
+function autoHolds(hub, { zone, machine: node, since, until, outside } = {}, caller) {
+  const now = hub.now();
+  const rows = hub.store.all(
+    "SELECT hub,scope,zone,by,source,state,at FROM hold WHERE kind='text' AND (at>? OR state IN ('held','asking')) ORDER BY at DESC",
+    now - HOUR
+  );
+  const groups = new Map();
+  for (const row of rows) {
+    const key = row.source || row.by || "outside";
+    const id = row.hub + "\0" + row.scope + "\0" + key;
+    let group = groups.get(id);
+    if (!group) {
+      group = { hub: row.hub, scope: row.scope, zone: row.zone ?? null, by: row.by, source: row.source, pending: [], recent: [] };
+      groups.set(id, group);
+    }
+    if (PENDING.has(row.state)) group.pending.push(row);
+    if (row.at > now - HOUR) group.recent.push(row);
+  }
+  const active = [];
+  for (const g of groups.values()) {
+    const full = g.pending.length >= FULL_LIMIT;
+    const rate = !full && g.recent.length >= RATE_LIMIT;
+    if (!full && !rate) continue;
+    const kind = full ? "full" : "rate";
+    const count = full ? g.pending.length : g.recent.length;
+    const at = full ? g.pending[0].at : g.recent[0].at;
+    const ends = rate ? g.recent[RATE_LIMIT - 1].at + HOUR : null;
+    if (zone && g.zone !== zone) continue;
+    if (node && g.hub !== node) continue;
+    if (outside && isolated(hub, g.zone)) continue;
+    if (since != null && at < since) continue;
+    if (until != null && at > until) continue;
+    if (!(g.zone ? may(hub, caller, "lead", g.zone) : may(hub, caller, "admin", "*"))) continue;
+    const who = sourceLabel(hub, g.by, g.source);
+    const why = full
+      ? `automatic hold: ${count} texts waiting for review (swarm guard list)`
+      : `automatic rate hold: ${count} texts held in the last hour (swarm guard list)`;
+    active.push({ who, zone: g.zone, by: "guard", at, why, ends, kind, count });
+  }
+  return active;
+}
+
+export function listHeld(hub, filters = {}, caller) {
+  const { zone, machine: node, since, until, outside, limit = 60 } = filters;
+  const manual = hub.store.all(
     "SELECT who,hub,zone,by,at,why,ends FROM quarantine WHERE lifted IS NULL AND (ends IS NULL OR ends>?) ORDER BY at DESC",
     hub.now()
   ).filter(row => (!zone || row.zone === zone) && (!node || row.hub === node) && (!outside || !isolated(hub, row.zone)) &&
     (since == null || row.at >= since) && (until == null || row.at <= until) &&
     (row.zone ? may(hub, caller, "lead", row.zone) : may(hub, caller, "admin", "*")))
-    .slice(0, limit)
-    .map(({ who, zone, by, at, why, ends }) => ({ who, zone, by, at, why, ends }));
+    .map(({ who, zone: z, by, at, why, ends }) => ({ who, zone: z, by, at, why, ends }));
+  const automatic = autoHolds(hub, filters, caller);
+  return [...manual, ...automatic].sort((a, b) => b.at - a.at).slice(0, limit);
 }
 
-export function heldWords(rows) {
-  return rows.map(r => [r.who, r.zone ?? "*", r.by, r.why].filter(Boolean).join("  ")).join("\n") || "No sources are held.";
+export function heldWords(rows, lang) {
+  const zh = lang === "zh";
+  if (!rows.length) return zh ? "当前没有被扣留的来源。" : "No sources are held.";
+  return rows.map(r => {
+    const why = zh && r.kind === "rate"
+      ? `自动限流扣留：过去一小时内已有 ${r.count ?? RATE_LIMIT} 段文字被扣留（可用 swarm guard list 审核）`
+      : zh && r.kind === "full"
+        ? `自动扣留：已有 ${r.count ?? FULL_LIMIT} 段文字等待审核（可用 swarm guard list 审核）`
+        : r.why;
+    const until = r.ends ? (zh ? "至 " : "until ") + clock(r.ends) : null;
+    return [r.who, r.zone ?? "*", r.by, why, until].filter(Boolean).join("  ");
+  }).join("\n");
 }
 
 export function quarantine(hub, { who, why, ends }, caller, free = false) {

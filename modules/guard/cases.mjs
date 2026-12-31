@@ -7,9 +7,8 @@ import { body, count, DAY, digest, fail, isolated, lookup, machine, pending, res
 import { allowed, noteStages } from "./stages.mjs";
 import { mark } from "./sets.mjs";
 import { frequency, judgement } from "./alarms.mjs";
-import { quarantined } from "./quarantine.mjs";
-
-const HOUR = DAY / 24;
+import { quarantined, rateStatus } from "./quarantine.mjs";
+const HOUR = 3_600_000;
 const pendingSQL = "state IN ('held','asking')";
 const group = (hub, item) => pending(item) && item.kind === "text" ?
   hub.tables.hold.all("WHERE first=? AND hub=? AND " + pendingSQL + " ORDER BY id", item.first, item.hub) : [item];
@@ -27,14 +26,17 @@ export function signals(hub, answer, input) {
   const { by = "outside", source, print } = answer;
   const key = sender(by, source);
   const origin = typeof from?.origin === "object" && from.origin || of(hub, by);
-  const candidates = hub.tables.hold.all("WHERE hub=? AND scope=? AND kind='text' AND coalesce(source,by)=? AND (at>? OR " + pendingSQL + ")",
-    machine(hub), scope, key, hub.now() - HOUR);
   details.set(answer, { zone, scope, readers, person: from?.person, origin, policy: input.policy ?? answer.strict });
   if (quarantined(hub, by, source)) return "quarantine";
   if (ownWords(hub, input, answer.strict)) return;
   const review = input.where === "guard.review" && from?.name === from?.person && ["terminal", "device"].includes(from?.proof);
-  if (!review && candidates.filter(pending).length >= 20) return "full";
-  if (!review && candidates.filter(row => row.at > hub.now() - HOUR).length >= 3) return "rate";
+  if (!review) {
+    const auto = rateStatus(hub, scope, key);
+    if (auto) {
+      answer.rate = { count: auto.count, ends: auto.ends };
+      return auto.kind;
+    }
+  }
   const size = answer.text.length;
   const held = hub.store.all("SELECT print,size FROM hold WHERE scope=? AND at>? AND kind='text' AND state IN ('held','asking','dropped')", scope, hub.now() - DAY);
   if (held.some(row => similar(row, { print, size }))) return "previous";

@@ -36,10 +36,10 @@ function assertFullCoverage(text, { points, headings }, label) {
   }
 }
 
-test("types: all 5 forms and 16 built-in sources load cleanly and obey narrowing rules", () => {
+test("types: all 5 forms and 17 built-in sources load cleanly and obey narrowing rules", () => {
   assert.equal(FORMS.length, 5);
-  assert.equal(SOURCES.length, 16);
-  assert.equal(BUILTIN_NOTICE_TYPES.size, 21);
+  assert.equal(SOURCES.length, 17);
+  assert.equal(BUILTIN_NOTICE_TYPES.size, 22);
   for (const form of FORMS) {
     const t = BUILTIN_NOTICE_TYPES.get(form);
     assert.ok(t?.abstract, `form ${form} should be abstract`);

@@ -92,7 +92,7 @@ export const trouble = {
     }
   } },
   skill: "swarm-trouble", digests: ["trouble.patch"],
-  needs: ["log", "human", "task", "message", "zone", "post", "type", "session", "dispatch", "allowance", "member"],
+  needs: ["log", "human", "task", "message", "zone", "post", "type", "session", "dispatch", "allowance", "member", "usage"],
   handles: { trouble: (window, id) => window.tables.trouble.get(Number(id)) },
   events: Object.fromEntries(["reported", "opened", "open", "retrying", "behind", "quiet", "human", "helped", "watched", "left", "solved"]
     .map(name => ["trouble." + name, { keep: "year" }])),
@@ -265,6 +265,7 @@ export const trouble = {
   stop(hub) {
     delete hub.live.sessionFacts;
     hub.live.effortTracker?.clear();
+    delete hub.live.effortFailures;
     for (const cleanup of hub.live.codeCleanups ?? []) cleanup();
     delete hub.live.codeCleanups;
   },

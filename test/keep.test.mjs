@@ -774,7 +774,7 @@ describe("K1 locks, crash collection, modes, fallback page and doctor", () => {
       SWARM_DEMO: "1", NO_COLOR: "1", LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8", ...extra
     });
     const runSwarm = (dir, port, args, extra = {}) => execFileSync(process.execPath, ["bin/swarm", ...args], {
-      env: envFor(dir, port, extra), encoding: "utf8", timeout: 15000
+      env: envFor(dir, port, extra), encoding: "utf8", stdio: "pipe", timeout: 15000
     }).trim();
 
     t.after(() => {
@@ -817,14 +817,16 @@ describe("K1 locks, crash collection, modes, fallback page and doctor", () => {
     assert.match(doc.answers.find(a => a.id === "service").say, /copied board/);
 
     // 5. swarm up in copyUp starts its OWN keeper/hub in gated rest mode, answers /healthz on copyUpPort, and prints copy advice.
-    const upCopyEn = runSwarm(copyUp, copyUpPort, ["up"]);
-    assert.match(upCopyEn, /This is a copy of the board file: restore a verified backup with swarm server restore/);
+    assert.throws(() => runSwarm(copyUp, copyUpPort, ["up"]),
+      { status: 5, stderr: /This is a copy of the board file.*swarm server restore.*swarm server backup/ });
     const copyKeeper = kept(path.join(copyUp, "state", "keeper.json"));
     assert.notEqual(copyKeeper.pid, origKeeper.pid, "copy must run its own keeper");
     assert.notEqual(copyKeeper.hub, origKeeper.hub, "copy must run its own hub");
     assert.equal((await fetch(`http://127.0.0.1:${copyUpPort}/healthz`)).status, 200);
-    const upCopyZh = runSwarm(copyUp, copyUpPort, ["up"], { LANG: "zh_CN.UTF-8", LC_ALL: "zh_CN.UTF-8" });
-    assert.match(upCopyZh, /副本/);
+    const zh = { LANG: "zh_CN.UTF-8", LC_ALL: "zh_CN.UTF-8" };
+    for (const cmd of [["up"], ["state"]]) {
+      assert.throws(() => runSwarm(copyUp, copyUpPort, cmd, zh), { status: 5, stderr: /副本.*swarm server restore/ });
+    }
     const showCopy = JSON.parse(runSwarm(copyUp, copyUpPort, ["server", "show", "--json"]));
     assert.equal(showCopy.copied, true);
     assert.match(showCopy.copyAdvice, /swarm server restore/);

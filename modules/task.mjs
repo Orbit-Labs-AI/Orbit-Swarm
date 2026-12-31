@@ -16,7 +16,7 @@ import { meets, order, rank, withinArea } from "./task/graph.mjs";
 import { check, CLASSES, MAX_MODULE_DEPTH, parse, reasoned, report, SIZES } from "./task/plan.mjs";
 import { checkOpenLimit, OPEN_TASK_LIMIT, taskDepth } from "./task/limits.mjs";
 import { booked, budget, settle } from "./task/budget.mjs";
-import { activity, readyWhen } from "./task/watch.mjs";
+import { activity, pauseRestored, readyWhen } from "./task/watch.mjs";
 import { current, faultSignature, nextEpoch, outcome, reset, roundEvent, roundsOf, target } from "./task/round.mjs";
 import { connectEdges, reconcile } from "./task/edges.mjs";
 import { rivals, splitHands } from "./task/hands.mjs";
@@ -147,7 +147,7 @@ export function move(hub, id, state, by, { text, story, pause, level = 0, ...cha
     const { startFailures: _sf, ...cleanSpec } = change.spec ?? task.spec;
     change.spec = cleanSpec;
   }
-  if (state === "held" && task.state !== state) change.back = task.state;
+  if (state === "held" && task.state !== state) change.back ??= task.state;
   const ownerRow = change.owner ? hub.tables.session.get(change.owner) : null;
   hub.tables.task.set(id, {
     machine: change.owner ? (ownerRow?.origin === "program" ? hub.ledger?.id ?? "here" : machineOf(hub, change.owner)) : undefined,
@@ -603,7 +603,7 @@ function releaseSlot(hub, id, slot, why) {
     hub.emit("task.verify", { ref: "task/" + t.id, zone: t.zone, by: "hub", data: { title: t.title, why } });
   } else if (slot === "land") {
     hub.tables.task.set(t.id, { given, waits: null, lacks: null, changed: hub.now() });
-    hub.emit("task.changed", { ref: "task/" + t.id, zone: t.zone, by: "hub", data: { title: t.title, what: why } });
+    hub.emit("task.landing", { ref: "task/" + t.id, zone: t.zone, by: "hub", data: { title: t.title, why } });
   }
 }
 
@@ -1078,6 +1078,12 @@ export const task = {
       place: ({ book }) => book.text == null ? undefined : parse(book.text).zones.map(zone => zone.id),
       about: { request: "Request task this plan belongs to" },
       args: "<book:local> --request:task --base:int", eg: ["swarm plan load book.md --request T5"],
+      more(result, args) {
+        const text = typeof result === "string" ? result : result?.say;
+        const ref = /^T(\d+)\b/.exec(text ?? "")?.[0]
+          ?? (typeof args?.request === "string" && /^T\d+$/i.test(args.request) ? args.request.toUpperCase() : null);
+        return ref ? `swarm task list --module ${ref}` : "swarm task list";
+      },
       async run(hub, { book, request: wanted, base }, caller) {
         const { name } = caller;
         const text = book?.text;
@@ -1277,6 +1283,7 @@ export const task = {
   reads: taskReads(startable),
   start(hub) {
     if (hub.live.helm) hub.after(() => reconcile(hub));
+    hub.tx(() => pauseRestored(hub));
     for (const { id } of hub.store.all("SELECT id FROM task WHERE state='doing' AND owner IS NOT NULL AND era IS NULL")) activity(hub, id);
     hub.tx(() => {
       for (const { id } of hub.store.all("SELECT id FROM task WHERE kind='module' AND state='doing' AND json_extract(spec,'$.limits.hands.best')"))

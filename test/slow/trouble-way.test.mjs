@@ -323,7 +323,12 @@ test("Ch23 whole-way wired: G2(2)+G4+P11 harness fault routing, S106 adrift/frui
   hub.hand = async () => { nudges++; return true; };
   hub.modules.dispatch.usual = () => ({ hours: 1, dollars: 1 });
   const asked = [];
-  hub.live.effortAsk = async req => { asked.push(req); return "no"; };
+  hub.tables.harness.put({ id: "pi", state: "good", use: 1, version: "1", good: { version: "1" },
+    accounts: ["local"], models: [{ id: "local/small", family: "local" }] });
+  hub.live.adapters = [{ id: "pi", can: { ask: true }, question(req) {
+    asked.push(req);
+    return { argv: [process.execPath, "-e", "process.stdin.resume()"], read: () => ({ text: "no" }) };
+  } }];
   const drifter = person(hub, "drifter", { zone: "core", task: "core-1" });
   const worker = person(hub, "worker", { zone: "core", task: "core-1" });
   for (let i = 0; i < 45; i++) {
@@ -335,7 +340,7 @@ test("Ch23 whole-way wired: G2(2)+G4+P11 harness fault routing, S106 adrift/frui
     hub.live.sessionFacts(worker, [{ kind: "used", cost: 0.2 }, { kind: "ended" }]);
     now += 5 * 60_000;
   }
-  await new Promise(r => setImmediate(r));
-  assert.ok(asked.length >= 2, `S106: wired watchEffort invokes evaluate() ask for adrift and fruitless (got ${asked.length})`);
+  assert.equal(asked.length, 2, "S106: one question per agent");
+  await waitUntil(() => nudges >= 2, { timeout: 3000, label: "both diagnostic results" });
   assert.ok(nudges >= 2, `S106: confirmed off-track/fruitless triggers nudges (got ${nudges})`);
 });

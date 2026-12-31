@@ -39,12 +39,14 @@ export function copiedMessage(copied, lang = "en") {
     if (copied?.id) return "这是 " + copied.id + " 的副本。如果两者都要继续运行，请给当前副本起一个新名字：swarm link rename <名称>。如果要替代 " + copied.id +
       "，请先停掉原机器，再把最新备份恢复到空目录：SWARM_ROOT=<目录> swarm server restore <备份目录>";
     if (copied?.node) return "此电脑必须重新加入：看板文件已被复制，请向邀请人索取新的邀请码。";
-    return "这是看板文件的副本：请使用 swarm server restore 恢复已校验的备份。";
+    return "这是看板文件的副本，已暂停工作。请停止原看板，把最新的已校验备份恢复到空目录：SWARM_ROOT=新目录 swarm server restore 备份目录。" +
+      "如果只剩这份磁盘镜像，请先保留原件，在副本中运行 swarm down，再运行 swarm server backup，校验成功后使用显示的备份目录。";
   }
   if (copied?.id) return "This is a copy of " + copied.id + ". If both go on, give this one a name of its own: swarm link rename NAME. If it takes the place of " + copied.id +
     ", switch that one off and restore its newest backup into an empty folder: SWARM_ROOT=FOLDER swarm server restore BACKUP";
   if (copied?.node) return "This computer must re-join: the board file was copied; ask for a new invitation code";
-  return "This is a copy of the board file: restore a verified backup with swarm server restore";
+  return "This is a copy of the board file. Work is paused. Stop the original and restore the latest verified backup into an empty folder: SWARM_ROOT=FOLDER swarm server restore BACKUP. " +
+    "If only a disk image remains, preserve it. In a copy, run swarm down, then swarm server backup. Use the folder it prints only if verification succeeds.";
 }
 
 function canonicalDir(dir) {

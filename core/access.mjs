@@ -186,7 +186,7 @@ function principal({ scope, presentation }) {
 }
 
 export function read(hub, name, args = {}, who) {
-  if (hub.live?.copied && !copiedReads.has(name)) throw fail(409, copiedMessage(hub.live.copied));
+  if (hub.live?.copied && !copiedReads.has(name)) throw fail(409, copiedMessage(hub.live.copied, who?.lang));
   const fn = hub.reads.get(name);
   if (fn?.long && !hub.store.readOnly && !("access" in hub)) {
     const caller = who?.owner === true && !who.name ? local : who ?? local;
@@ -207,7 +207,7 @@ export function read(hub, name, args = {}, who) {
 }
 
 export function row(hub, ref, who) {
-  if (hub.live?.copied) throw fail(409, copiedMessage(hub.live.copied));
+  if (hub.live?.copied) throw fail(409, copiedMessage(hub.live.copied, who?.lang));
   const context = entrance(hub, who, true, false), caller = principal(context);
   const at = ref.indexOf("/"), find = hub.rows.get(ref.slice(0, at));
   return projecting.run({ hub, window: context.window, caller }, () => find?.(context.window, ref.slice(at + 1), caller));
@@ -223,7 +223,7 @@ function prepare(hub, name, given, who, batch) {
   if (hub.readOnly) throw problemOf("broken", "database is in read-only mode (broken); restore a verified backup");
   if (who?.as != null) throw fail(403, "a preview is read-only");
   if (hub.live?.restarting && name !== "lead.take") throw fail(409, "Restart to open the new machine");
-  if (hub.live?.copied && !(hub.live.copied.id && name === "link.rename")) throw fail(409, copiedMessage(hub.live.copied));
+  if (hub.live?.copied && !(hub.live.copied.id && name === "link.rename")) throw fail(409, copiedMessage(hub.live.copied, who?.lang));
   const fn = hub.verbs.get(name);
   const context = entrance(hub, who);
   mode(hub, name, context.scope);
@@ -273,9 +273,13 @@ function* inputs({ fn, args, caller, place, batch, scope, who }) {
         if (who && typeof who === "object") who.unscreened = true;
         answer = { ...answer, action: "pass", hits: [], score: 0, class: null, say: null, zh: null, remark: null, unclear: false, forced: undefined };
       } else if (answer.action === "hold" && (batch || !fn.holds || short)) {
-        const error = fail(422, answer.say ?? "the text needs review");
-        if (batch) error.held = { answer, details: { zone, words: answer.text } };
-        throw error;
+        if (!batch && answer.forced === "rate" && !answer.hits.length) {
+          Object.assign(answer, { action: "pass", forced: undefined, say: null, zh: null, rate: undefined });
+        } else {
+          const error = fail(422, answer.say ?? "the text needs review");
+          if (batch) error.held = { answer, details: { zone, words: answer.text } };
+          throw error;
+        }
       }
       if (command && answer.text !== text) throw fail(422, "the command contains text that cannot be run as given");
       if (!hideGuard) checks.push(answer);

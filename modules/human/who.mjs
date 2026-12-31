@@ -97,9 +97,10 @@ export function eligibleRecipients(hub, type, {
 
   for (const name of unique) {
     if (!canPersonAct(hub, name, { zone, right: requiredRight })) continue;
-    // Check away deputy only when NOT owner-only and NOT admin-only.
+    // Check away deputy only when NOT owner-only, NOT admin-only, and NOT a private access reply.
     const adminOnly = requiredRight === "admin";
-    if (!ownerOnly && !adminOnly && deputyLookup) {
+    const privateReply = type.id === "access-reply" || type.rootType === "access-reply";
+    if (!ownerOnly && !adminOnly && !privateReply && deputyLookup) {
       const deputy = deputyLookup(hub, name, type.form, { zone, ownerOnly, adminOnly, requiredRight });
       if (deputy && deputy !== name && canPersonAct(hub, deputy, { zone, right: requiredRight })) {
         if (!recipients.includes(deputy)) recipients.push(deputy);
@@ -126,6 +127,17 @@ export function canSeeNotice(hub, notice, viewOrCaller) {
   // Public unauthenticated view sees no notices.
   if (viewOrCaller.person === "guest" || viewOrCaller.as === "guest" ||
       viewOrCaller.owner === false && !viewOrCaller.name && !viewOrCaller.person) return false;
+
+  // Private access-request answers are visible strictly to the requester (never owner, other admins, agents, guests, or --as previews).
+  if (notice.type === "access-reply") {
+    if (viewOrCaller.role === "hub") return true;
+    if (viewOrCaller.as != null && viewOrCaller.person !== viewOrCaller.as) return false;
+    const isAgent = Boolean(viewOrCaller.name && viewOrCaller.person && viewOrCaller.name !== viewOrCaller.person);
+    const actorName = isAgent ? null : (viewOrCaller.person ?? viewOrCaller.name ?? (viewOrCaller.owner ? "user" : null));
+    if (!actorName) return false;
+    return Array.isArray(notice.to) && notice.to.includes(actorName);
+  }
+
   if (viewOrCaller.owner === true || viewOrCaller.role === "user" || viewOrCaller.role === "hub") return true;
 
   const actorName = viewOrCaller.person ?? viewOrCaller.name;

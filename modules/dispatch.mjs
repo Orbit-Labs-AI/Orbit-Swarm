@@ -6,7 +6,7 @@ import { localZone } from "./zone.mjs";
 import { bundle, WEIGHT } from "./task/graph.mjs";
 import { claim, reconsider } from "./dispatch/lease.mjs";
 import { dayReport, divideDays } from "./dispatch/day.mjs";
-import { allot, budgetWait, expected, scope } from "./dispatch/purse.mjs";
+import { allot, budgetWait, expected, fits, scope } from "./dispatch/purse.mjs";
 import { ask, reason } from "./dispatch/who.mjs";
 import { giveWay, move as moveLease, resume, asleep, save, restAfterWait, working, idle, reclaimIdle } from "./dispatch/care.mjs";
 import { armLapsedLeases, onLeaseLapsed } from "./dispatch/lapse.mjs";
@@ -158,6 +158,24 @@ function spare(hub, { zone, to }, from) {
   return true;
 }
 
+function diagnosticOffer(hub, task, s, tokens, timeoutMs) {
+  const request = workClaim(hub, task), here = hub.modules.resource.here(hub);
+  if (request.private || request.person !== (s.person ?? "user") || request.person !== hub.modules.resource.owner(hub) ||
+      s.machine && s.machine !== here || hold(hub, request)) return;
+  const limits = scope(hub, request);
+  let best, least = Infinity;
+  for (const o of choices(hub, task, request)) {
+    if (o.machine !== here || o.person !== request.person || !o.can?.ask || ask(request, o)) continue;
+    const price = Math.max(o.price?.input ?? Infinity, o.price?.output ?? Infinity);
+    if (best && price >= least) continue;
+    const dollars = Number.isFinite(price) ? tokens * price / 1e6 : undefined;
+    if (!fits(limits, { tokens, dollars, hours: timeoutMs / 3600000 }, request)) continue;
+    best = o;
+    least = price;
+  }
+  return best;
+}
+
 export function diagnose(hub, task) {
   if (!task || !["ready", "waiting"].includes(task.state) || !localZone(hub, task.zone)) return null;
   if (["request", "decision"].includes(task.kind)) return null;
@@ -189,7 +207,14 @@ export function dispatch(hub) {
   const why = hub.live.queue = new Map(), pause = hub.setting("startGap") * 1000;
   let opened = 0, needRoom = 0;
   const blocked = (remote = false) => (opened ? "one after the other" : remote ? null : full(hub));
+  const trimHarnessCaps = () => {
+    for (const h of hub.tables.harness?.all("WHERE most IS NOT NULL") ?? []) {
+      const openCount = hub.tables.session.count("era IS NULL AND ended IS NULL AND after IS NULL AND origin='hub' AND harness=?", h.id);
+      if (openCount > h.most) reclaimIdle(hub, openCount - h.most, { harness: h.id, includeAsleep: true });
+    }
+  };
   hub.tx(() => {
+    trimHarnessCaps();
     const tests = hub.tables.task.all("WHERE era IS NULL AND state = 'verify' AND verifier IS NULL AND proof = 'agent' ORDER BY priority, changed");
     const local = task => localZone(hub, task.zone);
     const ready = startable(hub).filter(local), seen = new Set();
@@ -291,6 +316,7 @@ export function dispatch(hub) {
     if (!opened && (needRoom > 0 || candidates.length && (full(hub) || [...why.values()].some(w => /full|room|places|resources/i.test(w))))) {
       reclaimIdle(hub, Math.max(1, needRoom || candidates.length));
     }
+    if (opened) trimHarnessCaps();
     syncBlockNotices(hub, blockedEntries);
     for (const rootId of budgetRoots) hub.modules.task.settle(hub, rootId, budgetEstimates);
     for (const task of candidates) if (task.id !== pick?.task?.id)
@@ -344,8 +370,8 @@ export const dispatching = {
       }
     }
   },
-  name: "dispatch", skill: "swarm-resource", claim, may, diagnose, rank, forecast, usual, move: moveLease, queue,
-  account, verify, full, width, assign, borrow, spare, capacity, divide, soon, hasWaiters, wake,
+  name: "dispatch", skill: "swarm-resource", claim, may, diagnose, diagnosticOffer, rank, forecast, usual, move: moveLease, queue,
+  account, verify, full, width, assign, borrow, spare, capacity, divide, soon, hasWaiters, wake, reclaimIdle,
   needs: ["task", "zone", "session", "machine", "allowance", "resource", "share", "learn", "check", "human", "stats"],
   events: {
     "dispatch.chosen": { keep: "year" }, "dispatch.impossible": { keep: "year" },
@@ -373,7 +399,7 @@ export const dispatching = {
   reads: {
     choice: { command: "dispatch.show", right: "see", args: "[id:task]", say: "explain offers and waiting work",
       eg: ["swarm dispatch show T12"], skill: "swarm-resource", run: describe,
-      row: t => ["T" + t.number, t.title, t.state, t.waits].filter(Boolean),
+      row: t => ["T" + t.number, t.title, t.state, t.person && t.person !== "user" ? "@" + t.person : null, t.waits].filter(Boolean),
       words: choiceWords }
   },
   sendAgent,

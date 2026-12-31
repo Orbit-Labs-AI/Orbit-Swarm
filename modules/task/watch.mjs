@@ -53,6 +53,34 @@ export function readyWhen(hub, task, refresh) {
 }
 
 const minute = 60_000;
+export function pauseRestored(hub) {
+  const record = hub.store.value("SELECT value FROM setting WHERE name='restore.paused'");
+  if (!record) return;
+  const { workers, life } = JSON.parse(record);
+  const retired = new Set(workers);
+  const zh = hub.setting("userLanguage") === "zh";
+  const tasks = [];
+  for (const t of hub.tables.task.all("WHERE era IS NULL AND state IN ('doing','verify') ORDER BY number")) {
+    const doing = t.state === "doing";
+    if (!retired.has(doing ? t.owner : t.verifier) || !localZone(hub, t.zone)) continue;
+    hub.modules.task.move(hub, t.id, "held", "hub", {
+      ...(doing && { owner: null, back: "ready" }), waits: null, lacks: null, text: zh ? "恢复备份后已暂停" : "Paused after restore"
+    });
+    tasks.push(t.number);
+  }
+  hub.store.run("DELETE FROM setting WHERE name='restore.paused'");
+  if (!tasks.length) return;
+  const list = tasks.slice(0, 10).map(n => "T" + n).join(zh ? "、" : ", ") + (tasks.length > 10 ? "…" : "");
+  const cause = "restore:" + life;
+  hub.modules.human.raise(hub, {
+    type: "news", source: cause, cause, to: ["own"], requiredRight: "admin",
+    title: zh ? "恢复备份时，已暂停中断的任务：" + list : "Work paused during restore: " + list,
+    why: zh ? `旧的 Agent 已断开。请先核对备份之后的工作和外部操作回执，再逐项重新分配，例如 swarm task free T${tasks[0]}。`
+      : `The old agents are offline. Check later work and receipts for external actions, then release each task, for example: swarm task free T${tasks[0]}.`,
+    detail: "swarm task list --state held"
+  });
+}
+
 function workplace(hub, task) {
   return task.given?.work && hub.tables.place.first("WHERE task=? AND session=? AND role='work' AND state='active'", task.id, task.owner);
 }

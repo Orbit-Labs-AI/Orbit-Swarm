@@ -183,7 +183,17 @@ describe("K3 verified backup, GC coordination, trial verification, erasure barri
     }
     const next = version("next", "CREATE TABLE candidate (n INTEGER)");
     const previous = version("previous", "INSERT INTO candidate VALUES (1)");
-    const result = await trial(next, copy.dir, { phase: "forward", reverseProgram: previous });
+    const nextWithCol = path.join(home, "next-col");
+    fs.mkdirSync(path.join(nextWithCol, "core"), { recursive: true });
+    fs.writeFileSync(path.join(nextWithCol, "core", "main.mjs"), `
+      import { begin } from "${new URL("../core/main.mjs", import.meta.url)}";
+      const { hub, end } = await begin({port:null});
+      hub.store.declare("CREATE TABLE IF NOT EXISTS type_held (id INTEGER PRIMARY KEY, scope TEXT NOT NULL, body TEXT NOT NULL, caller TEXT NOT NULL, at INTEGER NOT NULL, options TEXT, extra_rev TEXT)");
+      hub.store.exec("CREATE TABLE candidate (n INTEGER)");
+      process.once("SIGTERM", async () => { await end(); process.exit(0); });
+      process.send("ready");
+    `);
+    const result = await trial(nextWithCol, copy.dir, { phase: "forward", reverseProgram: previous });
     assert.equal(result.reverse?.ok, true);
     using check = new DatabaseSync(path.join(copy.dir, DB_NAME), { readOnly: true });
     assert.equal(check.prepare("SELECT 1 FROM sqlite_schema WHERE name='candidate'").get(), undefined);

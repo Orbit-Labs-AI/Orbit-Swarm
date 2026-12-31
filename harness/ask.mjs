@@ -87,6 +87,7 @@ export async function ask(hub, {
 } = {}) {
   const pool = adapters ?? hub?.live?.adapters ?? hub?.adapters ?? [claude, pi];
   const adapter = selectAskAdapter(pool, { harness, model });
+  const program = harness && hub?.tables?.harness?.get(harness)?.good?.path;
   const spec = adapter.question({ model, system, input, most });
   if (!spec || !Array.isArray(spec.argv) || !spec.argv.length || typeof spec.read !== "function") {
     throw new Error(`adapter ${adapter.id} returned an invalid question spec`);
@@ -99,7 +100,7 @@ export async function ask(hub, {
   const maxBuffer = Math.max(64 * 1024, Number.isFinite(most) ? most * 8 : 512 * 1024);
   try {
     const { code, out, err } = await run({
-      argv: spec.argv,
+      argv: program ? [program, ...spec.argv.slice(1)] : spec.argv,
       env,
       input: spec.input ?? input,
       cwd: dir,

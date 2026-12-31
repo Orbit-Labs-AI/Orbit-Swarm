@@ -720,12 +720,38 @@ export const session = {
   open, close, change, configure, sleep, hold, go, continuation, spoken, recover, renew, succeed, handoff, confirm, quiesce, visit, register, back, care, putKit, resting, restore, jobs, localAsk,
   verbs: {
     ...controls,
-    note: { at: (hub, _args, who) => callerSession(hub, who)?.hub ?? hub.ledger.name, skill: "swarm-start",
-      eg: ["swarm note checking"], right: "say", later: true,
+    note: {
+      at(hub, args, who) {
+        const s = callerSession(hub, who);
+        if (s?.hub) return s.hub;
+        const zone = args.zone ?? who.zone;
+        if (zone) return hub.live.helm?.writer?.(zone, hub.ledger.vector()) ?? hub.ledger.homeOf(zone)?.hub ?? hub.ledger.name;
+        return hub.ledger.name;
+      },
+      skill: "swarm-start",
+      eg: ["swarm note checking", "swarm note \"checking parser\" --zone core"], right: "say", later: true,
       say: "one line on what you are doing now; it stands beside your name on the board",
-      args: "<text:text...>",
+      about: { zone: "Zone where you are working (optional when your session already has one)" },
+      args: "<text:text...> --zone:zone",
+      place(args, caller, window) {
+        if (args.zone) return args.zone;
+        if (caller.zone) return caller.zone;
+        const reach = window.access?.reach;
+        if (!reach?.size) return undefined;
+        let seen;
+        for (const [zone, level] of reach) {
+          if (zone === "*") continue;
+          if (level >= 2) return zone;
+          seen ??= zone;
+        }
+        return seen;
+      },
       run(hub, { text }, who) {
-        if (!callerSession(hub, who)) return;
+        if (!callerSession(hub, who)) {
+          return { say: who.lang === "zh"
+            ? "已记录。仅活跃的 Agent 会话会在看板名称旁显示状态。"
+            : "Noted. Only active agent sessions show a status line beside their name on the board." };
+        }
         change(hub, who.name, { note: short(text, 200) });
         const monitor = hub.live.effortTracker;
         if (monitor?.has(who.name) && monitor.state(who.name).nudgedAt != null)

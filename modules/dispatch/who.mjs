@@ -57,6 +57,22 @@ export function moment(at, tz) {
 }
 const time = (until, tz) => until == null ? "" : " until " + (typeof until === "number" ? moment(until, tz) : until);
 
+function formatAmount(value) {
+  const n = Math.max(0, Number(value ?? 0));
+  return Number.isFinite(n) ? String(Number(n.toFixed(2))) : "0";
+}
+
+function formatFree(free, need) {
+  const f = Math.max(0, Number(free ?? 0));
+  const n = Math.max(0, Number(need ?? 0));
+  if (!Number.isFinite(f) || f <= 0) return "0";
+  const d1 = Math.floor(f * 10 + 1e-9) / 10;
+  if (d1 > 0 && d1 < n) return String(Number(d1.toFixed(1)));
+  const d2 = Math.floor(f * 100 + 1e-9) / 100;
+  if (d2 > 0 && d2 < n) return String(Number(d2.toFixed(2)));
+  return String(Number(Math.max(0, Math.floor(f * 100) / 100).toFixed(2)));
+}
+
 export function reason(claim, offers, tz) {
   const all = offers.map(o => ({ o, bits: ask(claim, o) }));
   if (all.some(r => !r.bits)) return null;
@@ -75,7 +91,7 @@ export function reason(claim, offers, tz) {
     const requested = a.model || a.family ? "model" : claim.on || claim.has?.length ? "machine" :
       a.harness || a.can?.length ? "harness" : a.effort ? "effort" : null;
     if (!all.length && claim.agent && !requested && !claim.private && claim.person === "user")
-      return { lasting: true, for: "signin", say: "No agent program is signed in. Run swarm connect." };
+      return { lasting: true, for: "signin", person: claim.person, say: "No agent program is signed in. Run swarm connect." };
     const why = key ?? (!all.length && requested || "person");
     return { lasting: true, for: why, say: "nobody can do it: " + wish[why] + hint, without };
   }
@@ -88,15 +104,18 @@ export function reason(claim, offers, tz) {
   const k = large(claim, o.free);
   const narrowed = key ? wish[key] : claim.agent?.model ? wish.model : "";
   if (why === "signin" && o.noAgent) {
-    return { lasting: true, for: "signin", without,
-      say: "No agent program is signed in. Run swarm connect." };
+    const person = claim.person || "user";
+    return { lasting: true, for: "signin", without, person,
+      say: person !== "user"
+        ? `No agent program is signed in for ${person}. Ask ${person} to run swarm connect.`
+        : "No agent program is signed in. Run swarm connect." };
   }
   if (why === "room" && o.away) {
     const label = o.machine ? o.machine + " is offline" : "the machine is offline";
     return { lasting: false, for: "away", until, without, machine: o.machine,
       say: (narrowed ? narrowed + ", and " : "") + label + time(until, tz) + hint };
   }
-  if (k) words.room = "the machine has " + (o.free?.[k] ?? 0) + " " + k + " free, " + claim[k] + " are needed";
+  if (k) words.room = "the machine has " + formatFree(o.free?.[k], claim[k]) + " " + k + " free, " + formatAmount(claim[k]) + " are needed";
   return { lasting: false, for: why, until, without,
     say: (narrowed ? narrowed + ", and " : "") + words[why] + time(until, tz) + hint };
 }

@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { clock, span } from "../core/text.mjs";
 import { duration } from "../core/value.mjs";
-import { fail } from "../core/answer.mjs";
+import { diskAdvice, fail } from "../core/answer.mjs";
 import pkg from "../package.json" with { type: "json" };
 import { listBackups, propagateErasure, readRemoteBackup, recordWipe } from "../core/backup.mjs";
 import { importItem } from "./watch/import.mjs";
@@ -15,8 +15,8 @@ import { atTerminal } from "../core/rights.mjs";
 import { acknowledgeKeyPin, advertiseMove, assertNotFenced, getKeyRotationState, getMoveState,
   machineName, MOVE_SQL, moveServer, rotateServerKey, serveMove,
   stateDirOf } from "../core/move.mjs";
-import { advanceGeneration, BOARD_SQL, fetchItem, generation } from "../core/restore.mjs";
-import { DEFAULT_DISK_MARKS, DEFAULT_WAL_MARKS, HOUR_MS, validateDeadManUrl } from "../core/watch-policy.mjs";
+import { accessReviewAdvice, advanceGeneration, BOARD_SQL, fetchItem, generation, isAccessReviewPending } from "../core/restore.mjs";
+import { blockedAdvice, DEFAULT_DISK_MARKS, DEFAULT_WAL_MARKS, HOUR_MS, validateDeadManUrl } from "../core/watch-policy.mjs";
 import { cacheOf, checkDisk, checkWal, emit } from "./watch/monitor.mjs";
 import { checkDatabase, due, isUpkeepPaused, makeBackup, runProbe, runUpkeep, seedHousekeeping } from "./watch/maintenance.mjs";
 
@@ -34,6 +34,13 @@ CREATE TABLE IF NOT EXISTS housekeeping (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS housekeeping_next ON housekeeping(next_due);
 `;
+
+function operationStatus(hub) {
+  const pause = hub.live.reviewHistory ? "history" : "rest";
+  const blockedBy = hub.live.copied ? null : hub.readOnly ? "read" : hub.rest ? pause : cacheOf(hub).disk.blockWrites ? "full" : null;
+  return { ...(blockedBy && { blockedBy }),
+    ...(isAccessReviewPending(stateDirOf(hub)) && { accessReviewPending: true }) };
+}
 
 function health(hub) {
   if (hub.access) return hub.health();
@@ -85,6 +92,7 @@ function health(hub) {
   return {
     name: machineName(hub), version: pkg.version, mode: hub.mode ?? (hub.rest ? "rest" : "normal"),
     ...copyStatus(hub.live.copied),
+    ...operationStatus(hub),
     up: Math.max(0, Math.floor((now - c.startedAt) / 1000)),
     life: hub.tables.board.first("WHERE life>0 ORDER BY life DESC")?.life ?? 1,
     memory: { rss: Math.round(mem.rss / mb), heap: Math.round(mem.heapUsed / mb), most: hub.setting("memoryMost") },
@@ -104,7 +112,7 @@ function backups(hub, { limit = 30 } = {}) {
   return hub.access ? hub.backups(options) : listBackups(stateDirOf(hub), options);
 }
 
-function rest(hub, { on, off }) {
+function rest(hub, { on, off }, caller) {
   if (on && off) fail("usage", "pass either --on or --off, not both");
   const file = path.join(stateDirOf(hub), "rest");
   if (on || off) {
@@ -118,8 +126,17 @@ function rest(hub, { on, off }) {
       else fs.rmSync(file, { force: true });
       hub.rest = Boolean(on);
       hub.mode = on ? "rest" : "normal";
-      const next = hub.mode;
-      if (process.send) setTimeout(() => { if (process.connected) process.send({ again: next }); }, 25).unref();
+      const next = hub.mode, reviewed = off && hub.live.reviewHistory;
+      if (reviewed) delete hub.live.reviewHistory;
+      if (!process.send) return;
+      const restart = () => {
+        if (!process.connected) return;
+        if (reviewed) hub.beat?.();
+        process.send({ again: next });
+      };
+      // The request signal ends when the response closes, after the verdict has left the hub.
+      if (caller?.signal && !caller.signal.aborted) caller.signal.addEventListener("abort", restart, { once: true });
+      else restart();
     });
   }
   const active = Boolean(on || !off && (hub.rest || fs.existsSync(file)));
@@ -136,7 +153,7 @@ export const watch = {
     server_move: { json: ["transferred_zones", "offline_devices"] }, zone_fence: { key: "zone" },
     server_key_state: { json: ["current_json", "next_json", "pins_json"] }, key_ack: { key: "device" }
   },
-  health, backups, generation, advanceGeneration, fetchItem, importItem,
+  health, operationStatus, backups, generation, advanceGeneration, fetchItem, importItem,
   propagateErasure, recordWipe, moveServer, getMoveState, assertNotFenced, rotateServerKey,
   getKeyRotationState, acknowledgeKeyPin, exportBoard, decommission,
   events: {
@@ -192,8 +209,7 @@ export const watch = {
         "The server is retaining unsynced history. Retry when the copy catches up.");
     }
     if (disk.blockWrites || disk.uploadsPaused && bulk) {
-      fail("full", caller?.lang === "zh" ? "服务器磁盘空间不足，请先清理磁盘。" :
-        "The server is short of disk space. Free some space and try again.", { next: "swarm server show" });
+      fail("full", diskAdvice(caller?.lang), { next: "swarm server show" });
     }
     assertNotFenced(hub, args.zone);
   },
@@ -273,6 +289,9 @@ export const watch = {
             ? (zh ? `公网入口：${h.public.at}` : `Public entrance: ${h.public.at}`)
             : (zh ? "公网入口：未开启" : "Public entrance: closed")
         ];
+        if (h.copied) lines.push(zh ? h.copyAdviceZh : h.copyAdvice);
+        if (h.blockedBy) lines.push(blockedAdvice(h.blockedBy, lang));
+        if (h.accessReviewPending) lines.push(accessReviewAdvice(lang));
         if (h.memberLine) {
           const ml = h.memberLine;
           const st = zh

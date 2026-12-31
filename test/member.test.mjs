@@ -508,3 +508,109 @@ test("M2 member activity flush catches transient away errors and retries without
   assert.equal(retryAt, h.now() + 60000);
   assert.equal(h.events.count("kind='hub.fault'"), 0);
 });
+
+test("S6-02 access-request answers reach only the requester under For you, hide from owner/others/agents/guests, reject same/lower right, and skip duplicate log", async t => {
+  const h = setup(t);
+  await h.do("set", { args: { name: "userLanguage", value: "en" } }, local);
+  const maraDev = join(h, (await invite(h, "mara", "docs", { right: "see" })).code, "desk", "pin-mara");
+  const claireDev = join(h, (await invite(h, "claire", "docs", { right: "work" })).code, "desk", "pin-claire");
+  const noraDev = join(h, (await invite(h, "nora", "docs", { right: "lead" })).code, "desk", "pin-nora");
+  const opsDev = join(h, (await invite(h, "ops", "docs", { right: "admin" })).code, "desk", "pin-ops");
+  const mara = who("mara", maraDev.id);
+  const claire = who("claire", claireDev.id);
+  const nora = who("nora", noraDev.id);
+  const ops = who("ops", opsDev.id);
+  const guest = { name: "guest", person: "guest", trust: "outside" };
+  const adminWeb = { name: "user", person: "user", role: "user", trust: "own", proof: "device" };
+  await call(h, "grant", { person: "guest", zone: ["docs"], right: "see" });
+
+  // Mara's agent session (must never see Mara's private access-reply notice)
+  const maraBot = { name: "mara-bot", person: "mara", role: "build", zone: "docs", trust: "member" };
+  h.tables.session.add({ ...maraBot, state: "idle", since: 1 });
+  h.tables.post.add({ session: maraBot.name, zone: "docs", role: "build", state: "held", since: 1 });
+
+  // 1. Same/lower right is refused with 409 (not silent exit 0)
+  await assert.rejects(call(h, "request", { zone: "docs", right: "see" }, mara), err => err.status === 409 && /already hold see/i.test(err.message));
+
+  // 2. Duplicate identical request does not bump rev or emit extra notice events
+  const r1 = await call(h, "request", { zone: "docs", right: "work" }, mara);
+  const eventsAfterFirst = h.store.value("SELECT count(*) FROM event WHERE ref=?", "notice/" + r1.notice);
+  const r1Again = await call(h, "request", { zone: "docs", right: "work" }, mara);
+  assert.equal(r1Again.notice, r1.notice);
+  assert.equal(r1Again.alreadyOpen, true);
+  assert.equal(h.tables.notice.get(r1.notice).rev, 1);
+  assert.equal(h.store.value("SELECT count(*) FROM event WHERE ref=?", "notice/" + r1.notice), eventsAfterFirst);
+
+  // 3. Refusal delivers a private access-reply notice to Mara, with zero @lead messages and zero guest leaks
+  const msgCountBefore = h.tables.message.count();
+  await h.do("settle", { args: { id: "N" + r1.notice, answer: "refuse Wait until next week.", rev: 1 } }, adminWeb);
+  assert.equal(h.tables.message.count(), msgCountBefore, "settling an access request must not post a zone message");
+
+  const maraNotices = h.read("notices", { state: "open" }, mara);
+  assert.equal(maraNotices.rows.length, 1);
+  const reply = maraNotices.rows[0];
+  assert.equal(reply.type, "access-reply");
+  assert.equal(reply.form, "read");
+  assert.equal(reply.data.place, "docs");
+  assert.equal(reply.data.decision, "refuse");
+  assert.match(reply.title, /work in docs was refused/);
+  assert.match(reply.why, /Wait until next week/);
+
+  // Zone-filtered notice list for Mara still surfaces her access-reply for docs
+  assert.equal(h.read("notices", { state: "open", zone: "docs" }, mara).rows.some(n => n.id === reply.id), true);
+
+  // Strict privacy: owner, View-as-mara, other admin/lead/work members, Mara's agent, and guest see ZERO trace
+  for (const [label, viewer] of [
+    ["owner", local],
+    ["owner --as mara", { ...local, as: "mara" }],
+    ["other admin ops", ops],
+    ["zone lead nora", nora],
+    ["other work claire", claire],
+    ["mara agent", maraBot],
+    ["guest", guest]
+  ]) {
+    assert.equal(h.read("notices", { state: "open" }, viewer).rows.some(n => n.id === reply.id), false, label + " must not list access-reply");
+    assert.throws(() => h.read("notice", { id: "N" + reply.id }, viewer), err => err.status === 404 || err.status === 403, label + " must not show access-reply");
+    const logRows = h.read("log", {}, viewer);
+    assert.equal(Array.isArray(logRows), true);
+    assert.equal(logRows.some(e => e.ref === "notice/" + reply.id), false, label + " must not see access-reply event in log");
+  }
+  // Guests and non-admin members also never see the access request events in /api/log
+  for (const viewer of [guest, claire, nora]) {
+    const logRows = h.read("log", {}, viewer);
+    assert.equal(logRows.some(e => e.ref === "notice/" + r1.notice), false);
+  }
+  // Owner and zone admin DO see the access request event in /api/log
+  assert.equal(h.read("log", {}, local).some(e => e.ref === "notice/" + r1.notice), true);
+  assert.equal(h.read("log", {}, ops).some(e => e.ref === "notice/" + r1.notice), true);
+  // Mara herself sees her access-reply event in log and can settle ("Got it") even with see-only right
+  assert.equal(h.read("log", {}, mara).some(e => e.ref === "notice/" + reply.id), true);
+  assert.ok(h.read("notice", { id: "N" + reply.id }, mara));
+  const seen = await h.do("settle", { args: { id: "N" + reply.id, answer: "seen", rev: 1 } }, mara);
+  assert.equal(seen.state, "settled");
+
+  // 4. Granting also sends an access-reply notice to Mara and upgrades her right
+  const r2 = await call(h, "request", { zone: "docs", right: "work" }, mara);
+  await h.do("settle", { args: { id: "N" + r2.notice, answer: "allow", rev: 1 } }, adminWeb);
+  assert.equal(may(h, mara, "work", "docs"), true);
+  const grantedReply = h.read("notices", { state: "open" }, mara).rows.find(n => n.type === "access-reply");
+  assert.ok(grantedReply);
+  assert.equal(grantedReply.data.decision, "allow");
+  assert.match(grantedReply.title, /work in docs was granted/);
+  // Now requesting see or work (same/lower than held work) is rejected with 409 (EN and ZH)
+  await assert.rejects(call(h, "request", { zone: "docs", right: "work" }, mara), err => err.status === 409 && /already hold work/i.test(err.message));
+  await assert.rejects(call(h, "request", { zone: "docs", right: "see" }, { ...mara, lang: "zh" }), err => err.status === 409 && /已经拥有 work 权限/.test(err.message));
+
+  // 5. Chinese hub language renders localized access and access-reply notices with place in data
+  await h.do("set", { args: { name: "userLanguage", value: "zh" } }, local);
+  const r3 = await call(h, "request", { zone: "docs", right: "lead" }, { ...mara, lang: "zh" });
+  const n3 = h.read("notice", { id: "N" + r3.notice }, local);
+  assert.match(n3.title, /mara申请docs的lead权限/);
+  assert.equal(n3.data.place, "docs");
+  assert.equal(n3.fixed.act, "权限申请");
+  await h.do("settle", { args: { id: "N" + r3.notice, answer: "refuse", rev: 1 } }, adminWeb);
+  const zhReply = h.read("notices", { state: "open" }, mara).rows.find(n => n.type === "access-reply" && n.data.request === String(r3.notice));
+  assert.ok(zhReply);
+  assert.match(zhReply.title, /你在docs申请的lead权限未获批准/);
+  assert.equal(zhReply.fixed.act, "权限申请答复");
+});

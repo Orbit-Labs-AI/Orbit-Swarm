@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { test } from "node:test";
 import { Store } from "../core/store.mjs";
+import { errorBody, exitCode } from "../core/answer.mjs";
 import { begin } from "../core/main.mjs";
 import { book } from "../modules/usage.mjs";
 
@@ -85,6 +86,25 @@ test("SQLite may roll back a full disk itself; the original failure survives and
   assert.equal(hub.events.count("kind = 'lost'"), 0);
   assert.equal(hub.events.count("kind = 'hub.disk'"), 1);
   assert.equal(hub.tables.trouble.count("class = 'machine'"), 1);
+});
+
+test("S44 a full filesystem refuses the transaction, explains recovery and reports a single incident", t => {
+  const hub = kernel(t);
+  for (const code of ["ENOSPC", "SQLITE_FULL"]) {
+    const cause = Object.assign(Error("disk allocation failed"), { code });
+    const reply = errorBody(cause, "zh");
+    assert.equal(reply.status, 507);
+    assert.match(reply.say, /磁盘/);
+    assert.equal(exitCode(reply), 6);
+    assert.throws(() => hub.tx(() => {
+      hub.emit("unsaved");
+      throw cause;
+    }), { code: "full", message: /[Ff]ree some space/ });
+  }
+  hub.emit("saved");
+  assert.equal(hub.events.count("kind='unsaved'"), 0);
+  assert.equal(hub.events.count("kind='saved'"), 1);
+  assert.equal(hub.events.count("kind='hub.disk'"), 1);
 });
 
 test("a setting keeps its declared type even after a failed write", async t => {

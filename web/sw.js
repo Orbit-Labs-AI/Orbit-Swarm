@@ -125,17 +125,14 @@
     const url = new URL(req.url);
     const origin = self.location.origin;
 
-    // Navigation requests: network-first, NEVER cache '/' (carries boot data), NEVER mask HTTP 4xx/5xx refusals
+    // Navigation requests: network-first, NEVER cache '/' (carries boot data), NEVER mask HTTP 4xx/5xx refusals of the hub
     if (req.mode === "navigate" && req.method === "GET" && url.origin === origin) {
       event.respondWith((async () => {
-        try {
-          return await fetch(req);
-        } catch {
-          const cache = await caches.open(cacheName);
-          const fallback = await cache.match(shellPath);
-          if (fallback) return fallback;
-          return new Response("offline", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });
-        }
+        // What stands before the hub says that nobody is there: 502 and 504 a proxy, 520 to 530 the one that keeps a tunnel to it. The hub itself never answers so. The page waits for it and opens by itself; the page of the proxy would stay.
+        const answer = await fetch(req).catch(() => undefined), status = answer?.status;
+        if (answer && status !== 502 && status !== 504 && !(status >= 520 && status <= 530)) return answer;
+        const fallback = await (await caches.open(cacheName)).match(shellPath);
+        return fallback ?? answer ?? new Response("offline", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });
       })());
       return;
     }

@@ -182,12 +182,17 @@ export function describe(t, lang) {
       ? `${t.id}，${t.kind}，${t.state}，优先级 ${t.priority}${t.size ? "，规模 " + t.size : ""}${t.pack ? "，任务包 " + t.pack : ""}${t.branch ? "，分支 " + t.branch : ""}`
       : `${t.id}, ${t.kind}, ${t.state}, priority ${t.priority}${t.size ? ", size " + t.size : ""}${t.pack ? ", pack " + t.pack : ""}${t.branch ? ", branch " + t.branch : ""}`,
     t.checkout && (zh ? "副本目录：" : "Checkout: ") + t.checkout,
-    [t.owner && (zh ? "作者 " : "author ") + t.owner, t.verifier && (zh ? "检验员 " : "tested by ") + t.verifier,
+    [t.person && t.person !== "user" && (zh ? "成员 @" : "for @") + t.person,
+      t.owner && (zh ? "作者 " : "author ") + t.owner, t.verifier && (zh ? "检验员 " : "tested by ") + t.verifier,
       t.tries && (zh ? `退回 ${t.tries} 次` : some(t.tries, "return")),
       t.kind === "request" && (t.read != null
         ? (zh ? (t.readBy ? t.readBy + " 已读" : "已读") : "read" + (t.readBy ? " by " + t.readBy : ""))
         : (zh ? "未读" : "unread"))].filter(Boolean).join(zh ? "，" : ", "),
-    zh && t.lacks === "signin" && t.waits?.includes("swarm connect") ? "尚未登录任何代理程序。请运行 swarm connect。" : t.waits,
+    zh && t.lacks === "signin" && t.waits?.includes("swarm connect")
+      ? (t.person && t.person !== "user"
+        ? `尚未为 ${t.person} 登录任何 Agent 程序。请由 ${t.person} 运行 swarm connect。`
+        : "尚未登录任何 Agent 程序。请运行 swarm connect。")
+      : t.waits,
     t.why && (zh ? "原因：" : "Why: ") + t.why, spec.words && (zh ? "用户原话：\n" : "The user's words:\n") + spec.words,
     list(zh ? "用户补充" : "More from the user", spec.updates?.map(u => u.text)),
     list(zh ? "要点" : "Points", t.points?.length
@@ -424,7 +429,7 @@ export function taskReads(startable) {
     tasks: { command: "task.list", say: "tasks, the most pressing first", right: "see",
       args: "FILTERS --state:text, --tag:type --module:task --chain:task --owner:agent --mine? --all?", eg: ["swarm task list --zone core"],
       boards: { type: "task", tag: tagRef }, query, cursorAfter,
-      row: t => ["T" + t.n, t.state, t.zone, t.title, t.owner].filter(Boolean),
+      row: t => ["T" + t.n, t.state, t.zone, t.title, t.owner || (t.person && t.person !== "user" ? "@" + t.person : null)].filter(Boolean),
       run(hub, { state, all, ...args }, view) {
         return selected(hub, { ...args, state: state ?? (all || args.period ? "all" : "open") }, view, true);
       }

@@ -161,13 +161,13 @@ It writes no plans and judges no code by itself; agents do. What has been merged
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/layers-en-dark.svg">
-    <img src="docs/assets/diagrams/layers-en-light.svg" alt="The layers lie like the shells of a planet: entrances, work, shared ground, record. Blue: the command swarm send vote arrives, rights allow it to go to the app zone, guard finds no secret in it, messages keep it as number 33, delivery writes seven receipts, the page shows four votes for one file. Gold: three points are pasted into the page, tasks and plan make 34 tasks of them, dispatch chooses model, account and machine, the harness adapter starts Claude Code, checks test each condition, the repository joins the result to the main line." width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/architecture-en-dark.svg">
+    <img src="docs/assets/diagrams/architecture-en-light.svg" alt="Three parts of one process lie below each other. Entrances: command line, HTTP, MCP, programs, phone and page. Modules, by name: tasks and plans, agents and dispatch, checks and landing, messages, zones and people, troubles and watch, context and library, machines, figures, extensions. Core: declaration, rights, guard, transaction, ledger, events, clock, types, rule language, leases, objects, jobs. Blue: a write runs from the command swarm send through rights, guard, transaction, ledger and events to the page. Gold: swarm order runs through human, task, dispatch, session, check and repo to merged code. Below: the keeper starts the hub, the hub starts helpers and agents, which run behind the wall of the system; checkouts, contents, backups and board.db lie on the disk. Outside: members' computers, GitHub, notices, telemetry and models. Black: a second computer of your own keeps the whole record, a third one votes." width="100%">
   </picture><br>
-  <em>Four layers, each resting on the one below: blue is the way of a vote, gold the way of a request to landed code.</em>
+  <em>All of Orbit Swarm: every module in one process, the core that they share, and the computers it runs on.</em>
 </p>
 
-A layer calls the ones below it and never one above. At the bottom, one process writes into one SQLite file, and a change is saved before anybody hears of it. What can be a rule is done by the server; what takes judgement is done by an agent or by you. It is written for Node 26, which the installer brings along, and has no npm dependencies. [Chapter 1 of the wiki](docs/wiki/01-structure.md) goes on from here.
+The entrances call the modules and the modules the core, never the other way round. One process writes into one SQLite file, and a change is saved before anybody hears of it. What can be a rule is done by the server; what takes judgement is done by an agent or by you. It is written for Node 26, which the installer brings along, and has no npm dependencies. [Chapter 1 of the wiki](docs/wiki/01-structure.md) goes on from here.
 
 <details>
 <summary>A new command is one file</summary>

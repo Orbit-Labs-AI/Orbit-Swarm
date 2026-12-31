@@ -25,6 +25,10 @@ function sequence(hub, id, view) {
 export function canSeeEvent(hub, row, view = {}) {
   if (!row || view.revoked) return false;
   if (row.kind === "away.seen") return selfPerson(view) === row.by;
+  if (row.kind?.startsWith("notice.") && row.data?.type === "access-reply") {
+    const self = selfPerson(view);
+    return Boolean(self && Array.isArray(row.data.to) && row.data.to.includes(self));
+  }
   if (view.owner) return true;
   if (row.held) return false;
   if (hub.access) return true;
@@ -46,8 +50,13 @@ export function canSeeDetail(row, view = {}, hub) {
 function visible(hub, view, and) {
   if (view.revoked) return and("0");
   const self = selfPerson(view);
-  if (self) and("(kind != 'away.seen' OR [by]=?)", self);
-  else and("kind != 'away.seen'");
+  if (self) {
+    and("(kind != 'away.seen' OR [by]=?)", self);
+    and("(kind NOT LIKE 'notice.%' OR coalesce(json_extract(data,'$.type'),'') != 'access-reply' OR EXISTS (SELECT 1 FROM json_each(data,'$.to') WHERE value=?))", self);
+  } else {
+    and("kind != 'away.seen'");
+    and("(kind NOT LIKE 'notice.%' OR coalesce(json_extract(data,'$.type'),'') != 'access-reply')");
+  }
   if (view.owner) return;
   and("NOT coalesce(held,0)");
   if (hub.access) return;

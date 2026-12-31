@@ -448,3 +448,48 @@ test("S5-01 unpriced cross-zone Play usage, unpriced offers, and dayBudget $0 ra
   assert.equal(privNotices.length, 1);
   assert.deepEqual(privNotices[0].to, ["alice"]);
 });
+
+test("Safety-8: dispatch show, task list and signin notices attribute colleague tasks to their owner person", async t => {
+  const { format } = await import("../core/answer.mjs");
+  const h = kernel(t);
+  await report(h, look);
+  openZone(h, "core", {}, "user");
+  h.tables.person.add({ id: "reader", title: "Reader", state: "open", at: 1, by: "user", salt: "sr" });
+  h.tables.granted.add({ person: "reader", zone: "core", level: 3, by: "user", at: 1 });
+  h.tables.resource.put({
+    id: "reader.mac", kind: "machine", node: "reader.mac", person: "reader", state: "ready",
+    have: { cores: 4, memory: 16, disk: 50 }, free: { cores: 4, memory: 16, disk: 50 },
+    has: ["git"], most: {}, load: { each: { memory: [1, 0], cores: [0.5, 0] }, others: { cores: 0, memory: 0 } },
+    n: 1, seen: h.now()
+  });
+  const tOwner = addTask(h, { id: "core-owner", title: "Owner work", zone: "core", state: "ready" }, "user");
+  const tReader = addTask(h, { id: "core-reader", title: "Reader work", zone: "core", person: "reader", state: "ready" }, "reader");
+  h.setTo("dispatch", true);
+  dispatch(h);
+
+  const list = h.read("choice", {});
+  const ownerRow = list.rows.find(r => r.id === tOwner.id);
+  const readerRow = list.rows.find(r => r.id === tReader.id);
+  assert.equal(ownerRow.person, "user");
+  assert.equal(readerRow.person, "reader");
+  assert.equal(ownerRow.waits, "No agent program is signed in. Run swarm connect.");
+  assert.match(readerRow.waits, /No agent program is signed in for reader.*Ask reader to run swarm connect/);
+
+  const choiceFn = h.reads.get("choice");
+  const listText = format({ ...choiceFn, name: choiceFn.command, read: "choice", kind: "read" }, list).text;
+  assert.match(listText, /@reader/);
+  const single = h.read("choice", { id: tReader.id });
+  assert.equal(single.person, "reader");
+  assert.match(choiceFn.words(single, "en"), /@reader/);
+  assert.match(choiceFn.words(single, "zh"), /reader.*swarm connect/);
+
+  const tasksFn = h.reads.get("tasks");
+  const taskListText = format({ ...tasksFn, name: tasksFn.command, read: "tasks", kind: "read" }, h.read("tasks", { zone: "core" })).text;
+  assert.match(taskListText, /Reader work.*@reader/);
+
+  const readerNotice = h.tables.notice.first("WHERE state='open' AND source='dispatch:signin:reader'");
+  assert.ok(readerNotice);
+  assert.match(readerNotice.title, /reader/);
+  assert.match(readerNotice.why, /reader.*swarm connect/);
+  assert.deepEqual(readerNotice.to.sort(), ["reader", "user"]);
+});

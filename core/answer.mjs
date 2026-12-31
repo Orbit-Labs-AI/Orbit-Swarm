@@ -114,9 +114,19 @@ export function problem(error, { trouble, lang } = {}) {
   return error.answer(lang);
 }
 
+export const isDiskFull = error => error?.code === "ENOSPC" || error?.code === "SQLITE_FULL" || (error?.errcode & 255) === 13;
+
+export function diskAdvice(lang) {
+  return lang === "zh" ? "服务器磁盘空间不足。请清理磁盘，运行 swarm server show 检查空间，重试前先核对上次操作的结果。"
+    : "The server is short of disk space. Free some space, run swarm server show and check the last operation before retrying.";
+}
+
 export function errorBody(error, lang) {
   const codeLang = typeof lang === "object" ? lang?.lang : lang;
   const finish = body => (codeLang === "zh" && body.say ? { ...body, say: translateRefusal(body.say, codeLang) } : body);
+  if (isDiskFull(error) || error.code === "full" && isDiskFull(error.cause)) {
+    return { error: "full", status: errors.full.status, say: diskAdvice(codeLang), next: ["swarm server show"] };
+  }
   const original = problem(error, { lang: codeLang });
   if (original.error !== "broken") {
     if (Number.isInteger(error.line)) {
@@ -345,7 +355,11 @@ function prose(fn, answer, form, room, notes, command) {
   const part = / --part(?:=| )(\d+)-(\d+)/;
   const from = Number(command.match(part)?.[1] ?? 1);
   const more = n => {
-    if (fn.kind === "verb") return "— " + (body.length - n) + " lines left out";
+    if (fn.kind === "verb") {
+      const hint = form.more ?? fn.more?.(answer);
+      if (hint) return zh ? `— 已省略 ${body.length - n} 行；查看：${hint}` : `— ${body.length - n} lines left out; see: ${hint}`;
+      return zh ? `— 已省略 ${body.length - n} 行` : "— " + (body.length - n) + " lines left out";
+    }
     const next = read ? command.replace(part, "") + " --part " + (from + n) + "-" + (from + body.length - 1) : command + " --json";
     return zh ? `— 已省略 ${body.length - n} 行；继续：${next}` : "— " + (body.length - n) + " lines left out; go on: " + next;
   };

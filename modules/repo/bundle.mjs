@@ -3,7 +3,7 @@ import { copyFile, lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promi
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { ancestor, commitTree, exclusive, filePath, git, listTree, oid, raw, readRef, taskRef, update } from "./git.mjs";
-import { change, integrate, only } from "./store.mjs";
+import { change, changed, integrate, only } from "./store.mjs";
 import { forbidden, hasSecret, maxBlob, scan } from "./gate.mjs";
 
 const limit = 50 << 20;
@@ -228,6 +228,9 @@ export function intake(store, hand, io) {
   return exclusive(store.dir, () => quarantine(store, hand, io, async incoming => {
     const stale = { stale: true, bundle: hand.bundle };
     if (!io.live(hand)) return stale;
+    if (io.requireChangeFrom && !(await changed(incoming, io.requireChangeFrom, commit)).length) {
+      throw io.noChangeError();
+    }
     const old = ref && await readRef(store.dir, ref);
     if (old && old !== commit) throw Object.assign(Error("Another head was already accepted for this assignment"), { code: "state" });
     if (!old && incoming.dir !== store.dir) {

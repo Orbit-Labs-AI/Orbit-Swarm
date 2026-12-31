@@ -908,7 +908,7 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
 
     swarm extension add <folder:text> --digest:text
     inspects or confirms an external program extension by folder digest
-    Right: admin
+    Right: own
       --digest  The content digest to match
       --dry  Preview without committing
 
@@ -920,7 +920,7 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
 
     swarm extension drop <name:text>
     removes a confirmed external program extension and its commands
-    Right: admin
+    Right: own
       --dry  Preview without committing
 
     swarm extension drop jira
@@ -2099,7 +2099,7 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
     swarm need <form:(decide,act,read)> <title:text...> --type:type --why:text --option:text* --recommend --because:text --propose:text --silence=wait --due:time --for:task, --about:task|file|agent|run|zone* --to:person, --file:file* --link:text --steps:local --parts:json --detail:text --urgent:text --again:text --update:notice --zone:zone
     opens or updates a notice asking a person to decide, act or read
     Right: work
-      --type  Notice type
+      --type  Agent-allowed notice type (question, step, news, or a custom subtype; allow and review types are raised by the hub)
       --why  Why this change is needed
       --option  One possible answer
       --recommend  Which option you recommend
@@ -2136,12 +2136,14 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
 
 ## `note`
 
-    swarm note <text:text...>
+    swarm note <text:text...> --zone:zone
     one line on what you are doing now; it stands beside your name on the board
     Right: say
+      --zone  Zone where you are working (optional when your session already has one)
       --dry  Preview without committing
 
     swarm note checking
+    swarm note "checking parser" --zone core
     swarm guide swarm-start
 
 ## `notice back`

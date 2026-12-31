@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { test } from "node:test";
+import { MODULES } from "../core/modules.mjs";
 import { words as en } from "../tools/pictures/harbour.en.mjs";
 import { words as zh } from "../tools/pictures/harbour.zh.mjs";
 import { picture } from "../tools/pictures/pen.mjs";
@@ -23,6 +24,13 @@ for (const file of readdirSync(diagrams)) test("the diagram " + file.slice(0, -4
     const drawn = draw(say, colors(ground)), name = file.slice(0, -4) + "-" + language + "-" + ground + ".svg";
     for (const words of [drawn.title, drawn.about]) assert.equal(HAN.test(words), language === "zh", name + ": " + words);
     assert.ok(readFileSync(new URL("diagrams/" + name, assets), "utf8") === picture(drawn, ground, language), name + " is older than what draws it: node tools/pictures/draw.mjs " + file.slice(0, -4));
+  }
+});
+
+test("the architecture shows every installed module by its name, once", () => {
+  for (const form of ["en-light", "en-dark", "zh-light", "zh-dark"]) {
+    const drawn = readFileSync(new URL("diagrams/architecture-" + form + ".svg", assets), "utf8");
+    for (const { name } of MODULES) assert.equal(drawn.split(">" + name + "</text>").length, 2, form + ": " + name + "; its words belong in tools/pictures/diagrams/architecture.mjs");
   }
 });
 

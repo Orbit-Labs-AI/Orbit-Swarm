@@ -2,6 +2,7 @@
 import { scheduler, setTimeout as delay } from "node:timers/promises";
 import pkg from "../package.json" with { type: "json" };
 import { Table } from "./store.mjs";
+import { isDiskFull } from "./answer.mjs";
 import { Reactions } from "./react.mjs";
 import { Clock } from "./clock.mjs";
 import { cut, history, limits, thin, upgraded } from "./thin.mjs";
@@ -475,7 +476,7 @@ export class Hub {
         news.tasks.push(() => this.later("recover disk space", 0, () => this.maintain()));
       }
     } catch (cause) {
-      if (cause.errcode !== 13) throw cause;
+      if (!isDiskFull(cause)) throw cause;
       this.store.releaseSpare();
       const text = "The disk is full: nothing was written. Free some space and retry the command.";
       this.#disk ??= { at: this.now(), level: 3, class: "machine", by: "hub", ref: "machine/here", text, detail: cause.message };

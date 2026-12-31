@@ -1,5 +1,5 @@
 import { leads } from "./hub.mjs";
-import { access, allows, fail, may, placeOf } from "./rights.mjs";
+import { access, allows, fail, isBoundedScope, may, placeOf } from "./rights.mjs";
 
 const words = new Set(["all", "lead", "me", "here", "user", "hub"]);
 const deny = (text, status = 403) => { throw fail(status, text); };
@@ -68,7 +68,7 @@ export function boundary(hub, id) {
 
 export function granted(hub, who, right, place) {
   if (who?.role === "hub") return true;
-  if (hub.access || who?.person && who.trust) return may(hub, who, right, place);
+  if (hub.access || isBoundedScope(who) || who?.person && who.trust) return may(hub, who, right, place);
   return hub.modules.rights?.may?.(hub, who, right, place);
 }
 

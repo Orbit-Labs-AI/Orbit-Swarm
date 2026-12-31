@@ -1,4 +1,4 @@
-import { fail } from "./answer.mjs";
+import { diskAdvice, fail } from "./answer.mjs";
 import { atTerminal } from "./rights.mjs";
 
 export const DAY_MS = 86400000;
@@ -22,6 +22,19 @@ export function forecastDiskFull(samples, freeBytes, now = Date.now()) {
   const fullAt = Math.round(now + freeBytes / rate * DAY_MS);
   return { fullAt, fullMonth: new Date(fullAt).toISOString().slice(0, 7),
     daysLeft: Number((freeBytes / rate).toFixed(1)), dailyGrowthBytes: Math.round(rate) };
+}
+
+export function blockedAdvice(reason, lang) {
+  if (reason === "full") return diskAdvice(lang);
+  if (reason === "read") return lang === "zh"
+    ? "数据库已进入只读诊断模式。请运行 swarm doctor，保留原目录，将已校验的备份恢复到空目录：SWARM_ROOT=新目录 swarm server restore 备份目录。"
+    : "The database is in read-only diagnostic mode. Run swarm doctor, preserve the old folder and restore a verified backup: SWARM_ROOT=EMPTY_FOLDER swarm server restore BACKUP.";
+  if (reason === "history") return lang === "zh"
+    ? "磁盘上的记录落后于上次心跳，已暂停工作。请核对看板目录、其他设备的记录和操作回执。若有缺失，请恢复已校验的备份；确认记录完整后再运行 swarm server rest --off。"
+    : "Saved history is behind the last heartbeat. Work is paused. Check the board folder, other devices and receipts. Restore a verified backup if needed. Only when reconciled, run swarm server rest --off.";
+  if (reason === "rest") return lang === "zh"
+    ? "服务器已暂停工作，可能是手动暂停或多次启动失败。请运行 swarm doctor 检查，排除故障后再运行 swarm server rest --off。"
+    : "The server is resting after a manual pause or repeated failures. Run swarm doctor, then swarm server rest --off once it is safe to resume.";
 }
 
 export function classifyDiskLevel(freeGb, [warn, pause, block] = DEFAULT_DISK_MARKS) {

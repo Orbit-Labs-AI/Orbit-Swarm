@@ -19,6 +19,9 @@
       "type": "number",
       "must": true
     },
+    "place": {
+      "type": "text"
+    },
     "prior": {
       "type": "text"
     }
@@ -41,12 +44,12 @@
     ],
     "says": {
       "en": {
-        "title": "{who} asks for {right} in {zone}",
-        "why": "Decide whether {who} may hold {right} in {zone}."
+        "title": "{who} asks for {right} in {place}",
+        "why": "Decide whether {who} may hold {right} in {place}."
       },
       "zh": {
-        "title": "{who}申请{zone}的{right}权限",
-        "why": "决定是否授予{who}在{zone}的{right}权限。"
+        "title": "{who}申请{place}的{right}权限",
+        "why": "决定是否授予{who}在{place}的{right}权限。"
       }
     }
   }

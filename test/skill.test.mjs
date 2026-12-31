@@ -147,7 +147,7 @@ test("B4 run bundled examples through the play board and check every installed c
     lines.push({
       command: line.slice(6),
       line: fn.name + ".eg:" + (i + 1),
-      ...(fn.name === "lead.show" && { expected: "state" })
+      ...(["lead.show", "member.request"].includes(fn.name) && { expected: "state" })
     });
   }
   await page("commands", lines, "user");

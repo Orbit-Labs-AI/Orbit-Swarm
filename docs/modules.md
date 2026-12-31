@@ -28,7 +28,7 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 `telemetry` | 5 | 2 | 1 | 3 | 0 | 1 | 1
 `stats` | 14 | 3 | 1 | 4 | 0 | 3 | 3
 `allowance` | 2 | 0 | 0 | 9 | 1 | 2 | 1
-`machine` | 1 | 0 | 0 | 15 | 0 | 1 | 0
+`machine` | 1 | 0 | 0 | 15 | 0 | 2 | 0
 `resource` | 13 | 5 | 3 | 7 | 4 | 3 | 2
 `share` | 2 | 2 | 2 | 5 | 2 | 4 | 0
 `run` | 2 | 4 | 3 | 10 | 5 | 8 | 6
@@ -36,9 +36,9 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 `repo` | 11 | 8 | 5 | 21 | 8 | 11 | 6
 `dispatch` | 0 | 6 | 1 | 4 | 11 | 16 | 14
 `search` | 2 | 0 | 1 | 0 | 1 | 1 | 0
-`board` | 6 | 2 | 6 | 4 | 14 | 3 | 5
+`board` | 6 | 2 | 6 | 4 | 15 | 3 | 6
 `human` | 21 | 27 | 9 | 28 | 6 | 8 | 11
-`trouble` | 13 | 9 | 2 | 11 | 11 | 7 | 7
+`trouble` | 13 | 9 | 2 | 11 | 12 | 7 | 6
 `watch` | 7 | 11 | 2 | 15 | 9 | 5 | 8
 `learn` | 0 | 0 | 0 | 0 | 0 | 4 | 1
 `translate` | 1 | 1 | 0 | 1 | 2 | 0 | 0
@@ -248,7 +248,7 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 - **Verbs:** none
 - **Reads:** none
 - **Events:** `machine.clock.jump`, `machine.closed`, `machine.cpu.short`, `machine.disk.short`, `machine.fault`, `machine.free`, `machine.full`, `machine.handles.short`, `machine.leftover`, `machine.memory.short`, `machine.port.taken`, `machine.power.low`, `machine.slept`, `machine.tool.missing`, `machine.watch.short`
-- **Uses of others:** tables: `harness` (session); modules: none
+- **Uses of others:** tables: `harness` (session), `lease` (resource); modules: none
 
 ## `resource`
 - **Files:** `modules/resource.mjs`
@@ -315,12 +315,12 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 
 ## `board`
 - **Files:** `modules/board.mjs` and 5 files under `modules/board/`
-- **Needs:** `stats`, `task`, `zone`, `session`, `context`, `message`, `run`, `human`, `trouble`, `search`, `usage`, `machine`, `allowance`, `dispatch`
+- **Needs:** `stats`, `task`, `zone`, `session`, `context`, `message`, `run`, `human`, `trouble`, `search`, `usage`, `machine`, `allowance`, `dispatch`, `watch`
 - **Tables:** `period`, `period_ack`, `period_job`, `period_skip`, `period_zone`, `span`
 - **Verbs:** `chapter.close`, `chapter.reopen`
 - **Reads:** `chapter.list` (`periods`), `page.boot` (`boot`), `page.counts` (`counts`), `page.names` (`names`), `page.parts` (`pyramid`), `sky.replay` (`replay`)
 - **Events:** `board.cut`, `board.cut.hub`, `board.join`, `board.join.hub`; listens to `board.cut`, `board.cut.hub`, `board.join`, `board.join.hub`
-- **Uses of others:** tables: `device` (member), `post` (post), `session` (session); modules: `allowance`, `dispatch`, `human`, `machine`, `message`
+- **Uses of others:** tables: `device` (member), `post` (post), `session` (session); modules: `allowance`, `dispatch`, `human`, `machine`, `message`, `watch`
 
 ## `human`
 - **Files:** `modules/human.mjs` and 25 files under `modules/human/`
@@ -333,12 +333,12 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 
 ## `trouble`
 - **Files:** `modules/trouble.mjs` and 14 files under `modules/trouble/`
-- **Needs:** `log`, `human`, `task`, `message`, `zone`, `post`, `type`, `session`, `dispatch`, `allowance`, `member`
+- **Needs:** `log`, `human`, `task`, `message`, `zone`, `post`, `type`, `session`, `dispatch`, `allowance`, `member`, `usage`
 - **Tables:** `audit_history`, `expect_deadline`, `gate`, `intake_group`, `intake_receipt`, `intake_sample`, `report_delivery`, `report_preview`, `silence`, `trace_budget`, `trouble`, `trouble_changes`, `trouble_priority`
 - **Verbs:** `trouble.add`, `trouble.close`, `trouble.fix`, `trouble.join`, `trouble.note`, `trouble.part`, `trouble.quiet`, `trouble.retry`, `trouble.send`
 - **Reads:** `trouble.list` (`troubles`), `trouble.show` (`trouble`)
 - **Events:** `trouble.behind`, `trouble.helped`, `trouble.human`, `trouble.left`, `trouble.open`, `trouble.opened`, `trouble.quiet`, `trouble.reported`, `trouble.retrying`, `trouble.solved`, `trouble.watched`; listens to `*`, `machine.level`, `peer.filled`
-- **Uses of others:** tables: `harness` (session), `lease` (resource), `rest` (extension), `run` (run), `session` (session), `task` (task), `zone` (zone); modules: `allowance`, `dispatch`, `harness`, `human`, `repo`, `session`, `stats`
+- **Uses of others:** tables: `harness` (session), `lease` (resource), `rest` (extension), `run` (run), `session` (session), `task` (task), `zone` (zone); modules: `allowance`, `dispatch`, `human`, `repo`, `session`, `usage`
 
 ## `watch`
 - **Files:** `modules/watch.mjs` and 6 files under `modules/watch/`

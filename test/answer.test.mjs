@@ -268,6 +268,12 @@ test("S2-05 write verb prose allows multi-line confirmation and never emits a br
   const tight = format({ name: "plan.load", kind: "verb" }, { say: sevenLines }, { room: 40 });
   assert.match(tight.text, /lines left out$/);
   assert.doesNotMatch(tight.text, /go on:.*--json/);
+  const tightZh = format({ name: "plan.load", kind: "verb" }, { say: sevenLines }, { room: 40, lang: "zh" });
+  assert.match(tightZh.text, /— 已省略 \d+ 行$/);
+  const hinted = format({ name: "plan.load", kind: "verb" }, { say: sevenLines }, { room: 40, more: "swarm task list --module T1" });
+  assert.match(hinted.text, /— \d+ lines left out; see: swarm task list --module T1$/);
+  const hintedZh = format({ name: "plan.load", kind: "verb" }, { say: sevenLines }, { room: 40, lang: "zh", more: "swarm task list --module T1" });
+  assert.match(hintedZh.text, /— 已省略 \d+ 行；查看：swarm task list --module T1$/);
 });
 
 test("rowLimit enforces 1..500 rows with fallback and rejects non-integers, booleans and blanks", () => {

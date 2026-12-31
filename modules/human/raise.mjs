@@ -155,9 +155,13 @@ function raise(hub, input, caller, batch) {
   const now = hub.now(), here = localHubId(hub), fromAgent = manual(input, caller);
   const zone = input.zone ?? caller.zone ?? null, source = input.source ?? null;
   const type = getNoticeType(hub, input.type ?? ({ act: "step", read: "news" }[input.form] ?? "question"), undefined, { zone: zone ?? undefined });
-  if (input.form && input.type && type.form !== input.form)
-    throw fail("usage", `${type.id} asks to ${type.form}: swarm need ${type.form}`);
-  if (fromAgent && !type.agent) throw fail("right", `only the hub may raise notices of type ${type.id}`);
+  if (fromAgent && !type.agent) {
+    throw fail("right", `only the hub may raise ${type.id} notices; use swarm need decide, act or read`);
+  }
+  if (input.form && input.type && type.form !== input.form) {
+    const hint = ["decide", "act", "read"].includes(type.form) ? `: swarm need ${type.form}` : "";
+    throw fail("usage", `${type.id} asks to ${type.form}${hint}`);
+  }
   if (fromAgent && ["act","read"].includes(type.form) && !["lead","coord","user"].includes(caller.role)) {
     throw fail("right", `need ${type.form} requires lead right`);
   }
@@ -170,7 +174,7 @@ function raise(hub, input, caller, batch) {
   const lang = hub.setting("userLanguage"), sessions = hub.tables.session, says = type.take("says");
   const words = says?.[lang] ?? says?.en;
   function sentence(field, fallback) {
-    const text = input[field] ?? (words ? renderTemplate(words[field], { ...data, zone: zone ?? "" }) : fallback);
+    const text = input[field] ?? (words ? renderTemplate(words[field], { ...data, zone: zone ?? "", place: data.place ?? zone ?? "" }) : fallback);
     return fromAgent ? replaceSessionNames(text, sessions, lang) : text;
   }
   const title = sentence("title", type.title), why = sentence("why", type.about);

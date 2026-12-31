@@ -315,7 +315,7 @@ export function received(hub, node, packet, person) {
         continue;
       }
       const start = entry.start == null ? row.start : Math.min(row.start ?? Infinity, hub.now() + entry.start * 1000);
-      hub.tables.lease.set(entry.id, { state: entry.state, ports: entry.ports, start });
+      hub.tables.lease.set(entry.id, { state: entry.state, ports: entry.ports, start, silentAt: null });
       if (wasLapsed && entry.state === "held" && row.task) {
         const task = hub.tables.task?.get(row.task);
         if (task?.lacks === "away" && (!hub.ledger || hub.ledger.owns("task", task)))
@@ -333,8 +333,8 @@ export function received(hub, node, packet, person) {
     if (resChanged || shareChanged) reconsider(hub);
     if (harnessChanged) hub.modules.dispatch?.soon?.(hub);
     hub.store.run("INSERT OR REPLACE INTO lease_report VALUES(?,?,?,?,?)", node, packet.turn, packet.boot, packet.n, hub.now());
-    hub.live.silentSince?.delete(node);
-    hub.later("lease.lapse/" + node);
+    if (!hub.store.value("SELECT 1 FROM lease WHERE node=? AND state='silent' AND ended IS NULL LIMIT 1", node))
+      hub.later("lease.lapse/" + node);
     for (const entry of [...result.settle, ...result.updates]) {
       if (entry.state === "waits") continue;
       const waiter = hub.live.grants?.get(entry.id);

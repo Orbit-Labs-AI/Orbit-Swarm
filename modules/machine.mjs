@@ -136,9 +136,21 @@ export function demoLook(hub) {
     totalDisk = st.blocks * st.bsize / GB;
   } catch {}
   const working = hub.store?.value?.("SELECT count(*) FROM session WHERE ended IS NULL AND state IN ('working', 'starting')") ?? 0;
-  const cpu = Math.min(80, Math.round(100 * working / cores));
-  const free = Math.max(4, memory - 4 - working * 0.5);
+  const node = hub.ledger?.id ?? "here";
+  let leaseCores = 0, leaseMemory = 0;
+  for (const l of hub.tables.lease?.all?.("WHERE ended IS NULL AND state = 'held' AND (why IS NULL OR why != 'rest') AND node = ?", node) ?? []) {
+    const takes = l.takes?.[l.node] ?? {};
+    leaseCores += takes.cores ?? 0;
+    leaseMemory += takes.memory ?? 0;
+  }
+  const activeCores = Math.min(cores * 0.8, Math.max(working * 0.5, leaseCores * 0.5));
+  const activeMemory = Math.min(memory - 8, Math.max(working * 0.5, leaseMemory * 0.25));
+  const cpu = Math.min(80, Math.round(100 * activeCores / cores));
+  const measuredCores = Number((cores * cpu / 100).toFixed(2));
+  const measuredMemory = Number(activeMemory.toFixed(2));
+  const free = Math.max(4, Number((memory - 4 - activeMemory).toFixed(2)));
   return { cores, cpu, load: Number((working * 0.5).toFixed(2)), memory, free, disk, totalDisk,
+    measured: { cores: measuredCores, memory: measuredMemory },
     has: ["play", "git", process.platform === "darwin" ? "macos" : process.platform, process.arch] };
 }
 

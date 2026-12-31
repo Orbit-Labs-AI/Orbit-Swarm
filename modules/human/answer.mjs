@@ -15,7 +15,7 @@ const MINUTE = 60_000;
 const veto = new Set(["no", "drop", "stop", "cant", "refuse", "back"]);
 function required(n) {
   const right = n.type === "access" || (n.type === "held" && !n.zone) || (n.type === "send" && n.source?.startsWith("report/"))
-    ? "admin" : n.form === "allow" ? "lead" : "work";
+    ? "admin" : n.type === "access-reply" ? "see" : n.form === "allow" ? "lead" : "work";
   return { zone: n.zone, right };
 }
 
@@ -242,7 +242,11 @@ function finish(hub, n, a, type, caller, answers, how) {
     noticeId: n.id, most: a.most, ends: a.ends, end: a.end, proof: a.proof
   }, caller).id;
   hub.tables.notice.set(n.id, { did });
-  hub.emit("notice.settled", { ref: "notice/" + n.id, zone: n.zone, by: a.by, data: { how, choice: a.choice, by: a.by, with: n.by, did } });
+  hub.emit("notice.settled", {
+    ref: "notice/" + n.id, zone: n.zone, by: a.by,
+    ...(n.type === "access" && { class: "access" }),
+    data: { type: n.type, to: n.to, how, choice: a.choice, by: a.by, with: n.by, did }
+  });
   hub.count("human.settled." + how);
   if (a.proof === "terminal" && !["below","silence","standing"].includes(how)) echoTerminalAnswer(hub, n, a, caller);
   const targets = [...new Set(did.pending.map(p => p.to))];

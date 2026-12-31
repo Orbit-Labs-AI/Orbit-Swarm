@@ -68,3 +68,49 @@ test("H2 hand-in checks the assigned checkout before the home accepts a verified
   assert.equal(row().state, "verify");
   await place.drop();
 });
+
+test("S5-06 zero-diff hand-in (no commits, empty commit, or self-cancelling diff) is refused with guidance without pinning the round ref", async t => {
+  const { hub, id, place, caller, row } = await workspace(t);
+  const ref = "T" + row().number;
+  const hand = () => hub.do("task.hand", { words: [id], cwd: place.cwd }, caller);
+
+  // 1. Zero commits on branch -> refused with actionable guidance
+  await assert.rejects(hand(), err =>
+    err.code === "state" &&
+    err.message.includes(`${ref} has no committed changes to hand in`) &&
+    err.message.includes(`swarm task hand ${ref}`) &&
+    /tell your lead/i.test(err.message)
+  );
+  assert.equal(row().state, "doing");
+
+  // Snapshots and preview runs with zero commits still work
+  const snap = await task.save(hub, id, caller.name);
+  assert.equal(snap.delivered, true);
+  const previewHand = await hub.modules.repo.handNear(hub, { task: id, preview: true }, caller);
+  const previewRes = await hub.modules.repo.receive(hub, { zone: row().zone, ...previewHand }, caller, { preview: true });
+  assert.ok(previewRes.commit);
+
+  // 2. Empty commit (--allow-empty) -> refused without pinning refs/swarm/hand
+  git(place.cwd, "commit", "--allow-empty", "-m", "Empty commit");
+  await assert.rejects(hand(), /no committed changes to hand in/);
+  assert.equal(row().state, "doing");
+
+  // 3. Self-cancelling edit + revert commits -> refused
+  const orig = readFileSync(join(place.cwd, "one"), "utf8");
+  add(place.cwd, "one", "temporary");
+  add(place.cwd, "one", orig);
+  await assert.rejects(hand(), /no committed changes to hand in/);
+  assert.equal(row().state, "doing");
+
+  // Chinese error localization
+  const { zhError } = await import("../surface/zh.mjs");
+  const zhMsg = zhError({ say: `${ref} has no committed changes to hand in. Commit your changes in the assigned checkout and run swarm task hand ${ref} again, or if no repository change is needed, tell your lead (or mark the point already / drop the task).` });
+  assert.match(zhMsg, /没有可提交的代码改动.*swarm task hand/);
+
+  // 4. Real committed change in the SAME round/epoch now succeeds cleanly
+  const realCommit = add(place.cwd, "two", "real badge code\n");
+  await hand();
+  assert.equal(row().state, "verify");
+  assert.equal(row().spec.commit, realCommit);
+  await place.drop();
+});

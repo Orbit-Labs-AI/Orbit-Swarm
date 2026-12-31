@@ -278,6 +278,78 @@ test("S1-05 idle finished hub session holding a resting lease is reclaimed when 
   assert.equal(hub.tables.session.get(idleWorker.name).state, "closed", "finished idle session closed to free room");
 });
 
+test("S5-07(3) harness --most caps running sessions across accounts and reclaims asleep finished idle sessions", async t => {
+  const hub = kernel(t);
+  hub.live.play = true;
+  hub.after = () => {};
+  openZone(hub, "core", {}, "user");
+  await report(hub, { cores: 8, cpu: 0, memory: 32, free: 28, disk: 100, totalDisk: 120, has: ["play", "git"] });
+  hub.tables.harness.put({
+    id: "play", version: "1", state: "good", good: { version: "1" }, use: 1,
+    accounts: ["play"], models: [{ id: "play", family: "play", account: "play" }]
+  });
+  hub.modules.resource.syncSupplies(hub);
+
+  // Open 5 finished asleep idle sessions (no open shift, no lease) + 1 active working session
+  const doneTask = addTask(hub, { id: "done-m", zone: "core", title: "Done", state: "done" }, "user");
+  for (let i = 1; i <= 5; i++) {
+    const s = hub.modules.session.open(hub, {
+      name: "asleep-" + i, role: "build", zone: "core", task: doneTask.id,
+      harness: "play", model: "play", account: "play", family: "play"
+    }, "hub");
+    hub.store.run("UPDATE shift SET state='closed', ended=?, released=? WHERE session=?", hub.now(), hub.now(), s.name);
+    hub.tables.session.set(s.name, { state: "idle", moved: hub.now() - (10 - i) * 1000 });
+  }
+  const activeTask = addTask(hub, { id: "work-1", zone: "core", title: "Active 1", state: "doing" }, "user");
+  const active1 = hub.modules.session.open(hub, {
+    name: "active-1", role: "build", zone: "core", task: activeTask.id,
+    harness: "play", model: "play", account: "play", family: "play"
+  }, "hub");
+  hub.tables.task.set(activeTask.id, { owner: active1.name });
+  hub.tables.session.set(active1.name, { state: "working" });
+
+  // Setting --most 2 immediately reclaims excess asleep finished idle sessions down to 2 open
+  await hub.do("harness.set", { words: ["play"], options: { most: 2 } });
+  const openPlay = () => hub.tables.session.all("WHERE ended IS NULL AND after IS NULL AND harness='play'");
+  assert.equal(openPlay().length, 2);
+  assert.equal(hub.tables.session.get("active-1").state, "working");
+
+  // With 2 active working play sessions, a 3rd ready task must wait and select/offersFor must honor o.room
+  const activeTask2 = addTask(hub, { id: "work-2", zone: "core", title: "Active 2", state: "doing" }, "user");
+  const active2 = hub.modules.session.open(hub, {
+    name: "active-2", role: "build", zone: "core", task: activeTask2.id,
+    harness: "play", model: "play", account: "play", family: "play"
+  }, "hub");
+  hub.tables.task.set(activeTask2.id, { owner: active2.name });
+  hub.tables.session.set(active2.name, { state: "working" });
+
+  const waitingTask = addTask(hub, { id: "work-3", zone: "core", title: "Waiting 3", state: "ready" }, "user");
+  hub.setTo("dispatch", true);
+  dispatch(hub);
+  assert.equal(hub.tables.task.get(waitingTask.id).state, "ready", "3rd task must not start while 2 play sessions run");
+  assert.equal(hub.tables.task.get(waitingTask.id).lacks, "width");
+  assert.equal(openPlay().length, 2, "remaining asleep idle session reclaimed so open count stays at --most 2");
+
+  // Multi-account harness with --most 2 caps total running across both accounts
+  hub.tables.harness.put({
+    id: "pi", version: "1", state: "good", good: { version: "1" }, use: 1, most: 2,
+    accounts: ["acc-a", "acc-b"],
+    models: [
+      { id: "acc-a/m1", family: "fam-a", account: "acc-a" },
+      { id: "acc-b/m2", family: "fam-b", account: "acc-b" }
+    ]
+  });
+  hub.modules.resource.syncSupplies(hub);
+  for (const [name, acct, model, fam] of [["pi-1", "acc-a", "acc-a/m1", "fam-a"], ["pi-2", "acc-b", "acc-b/m2", "fam-b"]]) {
+    hub.tables.session.add({
+      name, role: "build", zone: "core", harness: "pi", account: acct, model, family: fam,
+      origin: "hub", person: "user", machine: "here", state: "working", since: hub.now(), moved: hub.now()
+    });
+  }
+  assert.equal(account(hub, "acc-a/m1", { zone: "core" }), undefined, "pi --most 2 blocks across multiple accounts");
+  assert.equal(account(hub, "acc-b/m2", { zone: "core" }), undefined, "pi --most 2 blocks second account too");
+});
+
 test("Obs1 brief personalization, swarm me, synchronous task.take checkout, task.show checkout, workplace error, and missing-handle hints", async t => {
   const fs = await import("node:fs");
   const { read: accessRead } = await import("../core/access.mjs");

@@ -176,8 +176,10 @@ export class Store {
 
   /**
    * Add new columns before running the declarations: an index in them may already need the column.
-   * Additive columns (NULL or with DEFAULT) migrate automatically; drops, renames, type changes and
-   * primary-key changes are refused (pass { extend: true } only for additive extensions, e.g. core/ledger.mjs:71).
+   * Additive columns (NULL or with DEFAULT) migrate automatically without expanding _schema_columns
+   * on an existing table, so older releases can still open the board during reverse trial and rollback;
+   * drops, renames, type changes and primary-key changes are refused (pass { extend: true } only for
+   * additive extensions, e.g. core/ledger.mjs:71).
    * Destructive change recipe (in one store.tx()):
    *   1. CREATE TABLE "<tbl>_new" (...) with the target schema.
    *   2. INSERT INTO "<tbl>_new" (...) SELECT ... FROM "<tbl>" to copy/transform rows.
@@ -198,9 +200,10 @@ export class Store {
         const info = `PRAGMA table_info(${quote(name)})`, existingRows = this.all(info);
         using columns = schema.prepare(info);
         const declaredRows = columns.all(), declared = new Map(declaredRows.map(c => [c.name, c]));
+        let saved;
         if (existingRows.length) {
           const existing = new Map(existingRows.map(c => [c.name, c]));
-          const saved = this.value("SELECT cols FROM _schema_columns WHERE tbl=?", name);
+          saved = this.value("SELECT cols FROM _schema_columns WHERE tbl=?", name);
           const tracked = saved ? new Set(JSON.parse(saved)) : null;
           for (const old of existingRows) {
             const next = declared.get(old.name);
@@ -219,9 +222,13 @@ export class Store {
           }
         }
         if (!extend) {
-          const prev = this.value("SELECT cols FROM _schema_columns WHERE tbl=?", name);
-          const nextCols = [...new Set([...(prev ? JSON.parse(prev) : []), ...declaredRows.map(c => c.name)])];
-          this.run("INSERT OR REPLACE INTO _schema_columns(tbl,cols) VALUES (?,?)", name, JSON.stringify(nextCols));
+          const prev = saved ?? this.value("SELECT cols FROM _schema_columns WHERE tbl=?", name);
+          if (prev == null) {
+            const baseCols = existingRows.length
+              ? existingRows.filter(c => declared.has(c.name)).map(c => c.name)
+              : declaredRows.map(c => c.name);
+            this.run("INSERT INTO _schema_columns(tbl,cols) VALUES (?,?)", name, JSON.stringify(baseCols));
+          }
         }
       }
       this.exec(sql);

@@ -52,6 +52,8 @@ swarm set memoryMost 1024
 swarm set diskMarks '[20, 10, 2]'
 ```
 
+断电后，在原目录运行 `swarm up`。如果无法工作，命令会返回错误。用 `swarm server show` 查看原因，运行 `swarm doctor` 检查。磁盘空间不足时，清理后等下一次磁盘检查解除限制，重试前先核对已保存的内容。如果磁盘上的记录落后于上次心跳，服务器会暂停工作。请对照其他设备上的记录和外部操作回执，核实有无遗漏。确认记录完整或排除反复启动失败的原因后，再执行 `swarm server rest --off`。如果数据库损坏，请保留原目录，按第 4 节恢复已校验的备份。
+
 `swarm doctor` 只检查，不改动。`swarm doctor --install --fix` 会修复可以放心修复的问题，例如指向程序的链接不见了。在网页上，这些内容在**运行**的**服务器**里——其中**遥测**一行会说明正式发行版在首次告知并满 24 小时后默认发送每日匿名计数，展示发出前的完整报告原文，并提供一键**停用**按钮（终端也可用 `swarm telemetry show` 查看、`swarm telemetry off` 关闭，或设置 `DO_NOT_TRACK=1`、`SWARM_TELEMETRY=0`）：
 
 <p align="center">
@@ -96,7 +98,13 @@ swarm server restore /Volumes/Backup/orbit-swarm/2026-12-31
 swarm up
 ```
 
-第二行会要你输入恢复密钥。在你看过每个人的设备和权限之前，给别人的入口一直关着；看过以后，执行 `swarm server access-review --approve` 重新打开。
+第二行会要你输入恢复密钥。核对设备、邀请和权限之前，其他设备暂时无法连接，`swarm state` 和 `swarm server show` 都会提醒你。核对备份之后的变更后，在本机终端运行 `swarm server access-review --approve` 重新开放入口。
+
+备份保留看板上的记录，不会带回正在运行的 Agent 和它们的工作目录。恢复时中断的任务会暂停，你可以在「待你处理」里看到提醒。用 `swarm task list --state held` 查看暂停的任务，逐项核对备份之后的工作和外部操作回执，避免重复执行。确认后，运行 `swarm task free T1` 重新分配任务，把 T1 换成实际任务号。其他暂停仍然有效。
+
+**从时间机器（Time Machine）或磁盘镜像恢复。** 为了避免两份看板同时写入，副本会暂停工作。`swarm up` 和被拒绝的命令会返回非零退出码。用 `swarm server show` 查看原因。停掉原看板，用 `state/backups` 或第二个备份位置中最新的已校验备份恢复。如果已连接的另一台电脑上有更新的记录，请从那台电脑恢复。
+
+如果单机看板只剩一份镜像，请保留原件，另外复制完整的看板目录。把 `SWARM_ROOT` 指向这份副本，先运行 `swarm down`，再运行 `swarm server backup`。只有校验成功后，才用它打印的备份路径，按上面的步骤恢复到新的空目录。本地未加密备份不用导入密钥。校验失败时请保留文件，改用其他已校验的备份。
 
 ## 5. 更新
 

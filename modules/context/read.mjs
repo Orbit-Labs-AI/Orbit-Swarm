@@ -111,7 +111,7 @@ function useMessageFileIndex(hub) {
   if (hub.tables?.message_file) return true;
   let ok = hasMessageFileIndex.get(hub.store);
   if (ok === undefined) {
-    ok = Boolean(hub.store.value("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='message_file'"));
+    ok = Boolean(hub.store.tableInfo ? hub.store.tableInfo("message_file").length : hub.store.value("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='message_file'"));
     hasMessageFileIndex.set(hub.store, ok);
   }
   return ok;

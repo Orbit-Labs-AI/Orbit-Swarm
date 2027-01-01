@@ -53,7 +53,7 @@ function machinesOf(hub, args, view, links) {
   // What a device last said of itself stays with its record after it was cut off; it is no machine of this board any more.
   const isCut = id => hub.tables.device?.get(id)?.state === "cut";
   const rows = new Map(links.filter(m => !isCut(m.id)).map(m => [m.id, m]));
-  for (const { id, kind, seen, have, free } of hub.read("resources", { machine: args.machine }, view).rows) {
+  for (const { id, kind, seen, have, free } of hub.read("resources", { machine: args.machine, type: "machine", limit: 200 }, view).rows) {
     if (kind !== "machine" || !have?.cores || isCut(id)) continue;
     const taken = have.cores - (free?.cores ?? have.cores);
     rows.set(id, { ...rows.get(id), id, at: seen, cores: have.cores, cpu: 100 * taken / have.cores, load: taken,

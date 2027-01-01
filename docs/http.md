@@ -1,6 +1,6 @@
 # HTTP
 
-<!-- Generated from the installed command table for 0.1.0-rc.1. Run node tools/docs.mjs --installed to refresh. -->
+<!-- Generated from the installed command table for 0.1.0-rc.2. Run node tools/docs.mjs --installed to refresh. -->
 
 Protocol `1.1`. Authenticate before each request. Use one stable key per write.
 
@@ -1035,7 +1035,7 @@ Use GET or HEAD on /file/REF for a file, and HEAD, PUT or PATCH on /object/DIGES
 ## `POST /do/resource.list` or `GET /api/resources`
 
     lists the resources you can use
-    FILTERS --person:person --free?
+    --zone:zone --machine:machine --period --type:text --since:time --until:time --limit:int --page --cluster:text --outside? --person:person --free?
 
 ## `POST /do/resource.off`
 

@@ -80,3 +80,21 @@ test("W11 the page of the server has one act for each line that needs one, and n
   assert.deepEqual(await told({ on: false, off: "no" }), [["Switch on"], "Off. Nothing leaves this machine."]);
   for (const [off, says] of Object.entries({ SWARM_TELEMETRY: "SWARM_TELEMETRY=0 keeps it off on this server.", demo: "The demo sends nothing.", member: "The owner of the server decides for it; this device sends nothing." })) assert.deepEqual(await told({ on: false, off }), [[], says], "where it can't be switched on nothing offers it");
 });
+test("linked cluster uses state.machine for local machine/harness actions and queries typed resources beyond 50 rows", async () => {
+  const seenUrls = [];
+  globalThis.fetch = async (address) => {
+    seenUrls.push(address);
+    const name = /^\/api\/(\w+)/.exec(address)?.[1];
+    return Response.json(ANSWERS[name] ?? { error: "no such list" }, { status: name in ANSWERS ? 200 : 404 });
+  };
+  Object.assign(state, { machine: "macmini", seq: state.seq + 1 });
+  ANSWERS.resources = { rows: [machine("macmini", { node: "macmini" }), machine("mbp", { node: "mbp" }), { id: "macmini/one", node: "macmini", kind: "account", person: "user", windows: [{ name: "5h", used: 0.4, resets: Date.now() + HOUR }] }] };
+  ANSWERS.harnesses = [{ id: "pi", name: "Pi", machine: "macmini", state: "good", tried: [{ step: "start", ok: true }] }, { id: "pi", name: "Pi", machine: "mbp", state: "good", tried: [{ step: "start", ok: true }] }];
+  const mPage = await drawn(machines);
+  assert.deepEqual(acts(mPage), ["Take no new work"]);
+  const cPage = await drawn(connect);
+  const cRows = nodes(cPage).filter((one) => one.tag === "tr").slice(1);
+  assert.deepEqual(cRows.map((row) => acts(row)), [["Try it"], []]);
+  assert.ok(seenUrls.some(u => u.includes("/api/resources?") && u.includes("type=machine") && u.includes("limit=200")));
+  Object.assign(state, { machine: undefined });
+});

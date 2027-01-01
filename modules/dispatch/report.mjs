@@ -84,8 +84,12 @@ export function state(hub, target, turn) {
     .map(({ h, eff }) => {
       let can;
       try { can = adapter(hub, h.id).can; } catch { can = {}; }
+      const tried = (h.proof?.steps ?? []).map(({ step, ok, skipped, ms }) => ({
+        step, ok: Boolean(ok), ...(skipped && { skipped: true }), ...(Number.isFinite(ms) && { ms })
+      }));
       return { id: h.id, version: eff.version, state: "good", good: { version: eff.version },
-        accounts: h.accounts ?? [], models: h.models ?? [], most: h.most ?? null, can };
+        accounts: h.accounts ?? [], models: h.models ?? [], most: h.most ?? null, can,
+        ...(Number.isFinite(h.checked) && { checked: h.checked }), ...(tried.length && { tried }) };
     });
   const sessions = agentReports(hub, target, leases);
   for (const agent of sessions) if (agent.more) {
@@ -98,7 +102,7 @@ export function state(hub, target, turn) {
 
 export function receiveState(hub, body, caller) {
   const device = caller?.end && hub.tables.device.get(caller.end);
-  if (caller?.trust !== "member" || !device || device.person !== caller.person ||
+  if (!["member", "swarm"].includes(caller?.trust) || !device || device.person !== caller.person ||
       device.kind !== "node" || device.state !== "open" || device.until != null && device.until <= hub.now() ||
       body?.full !== true || body.query != null || body.ack != null ||
       body.node != null && body.node !== caller.end || !Array.isArray(body.leases))
@@ -279,9 +283,14 @@ function applyHarnesses(hub, node, packet, person) {
         throw Error("invalid resource report");
       can = h.can;
     }
+    const tried = Array.isArray(h.tried) ? h.tried
+      .filter(s => plainObj(s) && typeof s.step === "string" && typeof s.ok === "boolean")
+      .slice(0, 16)
+      .map(s => ({ step: s.step, ok: s.ok, ...(s.skipped && { skipped: true }), ...(Number.isFinite(s.ms) && { ms: s.ms }) })) : [];
     rows.push({ id: h.id, version: h.version, state: "good", good: { version: h.version }, use: 1,
       machine: node, person: ownerName, accounts, models,
-      most: Number.isSafeInteger(h.most) ? h.most : null, can });
+      most: Number.isSafeInteger(h.most) ? h.most : null, can,
+      ...(Number.isFinite(h.checked) && { checked: h.checked }), ...(tried.length && { tried }) });
   }
   const map = hub.live.remoteHarnesses ??= new Map();
   const changed = JSON.stringify(map.get(node) ?? null) !== JSON.stringify(rows);

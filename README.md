@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="package.json"><img alt="Version 0.1.0-rc.1" src="https://img.shields.io/badge/version-0.1.0--rc.1-c4963a?style=flat-square"></a>
+  <a href="package.json"><img alt="Version 0.1.0-rc.2" src="https://img.shields.io/badge/version-0.1.0--rc.2-c4963a?style=flat-square"></a>
   <a href="#install"><img alt="For macOS and Linux" src="https://img.shields.io/badge/platforms-macOS%20%7C%20Linux-4a5560?style=flat-square"></a>
   <a href="#how-it-is-built"><img alt="No npm dependencies" src="https://img.shields.io/badge/npm%20dependencies-none-4a5560?style=flat-square"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-4a5560?style=flat-square"></a>
@@ -18,7 +18,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-[Install](#install) · [Docs](docs/README.md) · [Tutorials](docs/README.md#tutorials) · [Wiki](docs/README.md#wiki) · [Modules](docs/modules.md) · [Commands](docs/commands.md) · [Release notes](docs/release/0.1.0-rc.1.md) · [Help](docs/wiki/11-when-something-fails.md)
+[Install](#install) · [Docs](docs/README.md) · [Tutorials](docs/README.md#tutorials) · [Wiki](docs/README.md#wiki) · [Modules](docs/modules.md) · [Commands](docs/commands.md) · [Release notes](docs/release/0.1.0-rc.2.md) · [Help](docs/wiki/11-when-something-fails.md)
 
 Running Claude Code, Codex, and Pi side by side on the same repository creates a manual coordination bottleneck: you relay discoveries between terminals, hit merge conflicts when two agents edit the same file, trust unverified completion claims, and return to find an agent blocked on a permission prompt.
 

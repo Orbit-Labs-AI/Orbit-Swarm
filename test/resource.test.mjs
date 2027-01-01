@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { kernel } from "./kernel.mjs";
 import { report, reserve } from "../modules/resource.mjs";
+import { local, through } from "../core/rights.mjs";
 import { noted } from "../modules/allowance.mjs";
 
 const sample = { cores: 8, cpu: 25, memory: 32, free: 25, disk: 80, totalDisk: 120, has: ["git"] };
@@ -301,4 +302,43 @@ test("H4 custom resource probe executes with local-owner consent, upserts NDJSON
   assert.equal(shutRow.state, "shut");
   assert.deepEqual(shutRow.free, { jobs: 0 });
   assert.match(shutRow.why, /probe failed/);
+});
+
+test("multi-machine cluster: resource.list --type, boot, SSE machine rows, and harnesses expose peer machines beyond 50 model rows", async t => {
+  const hub = kernel(t);
+  await hub.do("link.init", { words: ["macmini"] });
+  hub.peer.remember("mbp", "a".repeat(64));
+  hub.peer.ids = () => ["mbp"];
+  const now = hub.now();
+  const manyModels = Array.from({ length: 80 }, (_, i) => ({
+    id: `macmini/model/p/m${String(i).padStart(3, "0")}`, kind: "model", have: { jobs: 4 }
+  }));
+  await report(hub, sample, [{ id: "macmini/acct1", kind: "account", have: { jobs: 4 } }, ...manyModels]);
+  hub.tables.resource.put({
+    id: "mbp", kind: "machine", node: "mbp", person: "user", state: "ready",
+    have: { cores: 18, memory: 64, disk: 600 }, free: { cores: 16, memory: 40, disk: 500 }, seen: now
+  });
+  hub.tables.resource.put({
+    id: "mbp/acct1", kind: "account", node: "mbp", person: "user", state: "ready",
+    have: { jobs: 4 }, free: { jobs: 4 }, seen: now
+  });
+  hub.live.remoteHarnesses = new Map([["mbp", [{
+    id: "pi", version: "1.12.0", state: "good", good: { version: "1.12.0" }, use: 1, machine: "mbp", person: "user",
+    accounts: ["acct1"], models: ["acct1/m1"], tried: [{ step: "start", ok: true }], checked: hub.now()
+  }]]]);
+
+  const phone = { name: "user", person: "user", role: "member", trust: "outside", proof: "device", surface: "phone" };
+  for (const who of [local, phone]) {
+    const w = through(hub, who);
+    assert.deepEqual(w.read("resources", { type: "machine", limit: 200 }, who).rows.map(r => r.id), ["macmini", "mbp"]);
+    assert.deepEqual(w.read("resources", { type: "account", limit: 200 }, who).rows.map(r => r.id), ["macmini/acct1", "mbp/acct1"]);
+    const boot = w.read("boot", {}, who);
+    assert.deepEqual(boot.machines.map(m => [m.id, m.online, m.cores]), [["macmini", true, 8], ["mbp", true, 18]]);
+    const mbpRow = w.row("machine/mbp");
+    assert.equal(mbpRow.id, "mbp");
+    assert.equal(mbpRow.cores, 18);
+    assert.equal(mbpRow.online, true);
+  }
+  const harnesses = hub.read("harnesses", {}, local);
+  assert.ok(harnesses.some(h => h.id === "pi" && h.machine === "mbp" && h.tried.length === 1));
 });

@@ -1,6 +1,6 @@
 # Modules
 
-<!-- Generated from the installed modules for 0.1.0-rc.1. Run node tools/docs.mjs --installed to refresh. -->
+<!-- Generated from the installed modules for 0.1.0-rc.2. Run node tools/docs.mjs --installed to refresh. -->
 
 Registration order follows `core/modules.mjs` (36 modules). Each entry lists declared tables, operations (verbs and reads), events, declared `needs`, and cross-module `hub.tables` / `hub.modules` references scanned from its files.
 
@@ -27,8 +27,8 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 `alert` | 1 | 2 | 1 | 3 | 0 | 1 | 0
 `telemetry` | 5 | 2 | 1 | 3 | 0 | 1 | 1
 `stats` | 14 | 3 | 1 | 4 | 0 | 3 | 4
-`allowance` | 2 | 0 | 0 | 9 | 1 | 2 | 1
-`machine` | 1 | 0 | 0 | 15 | 0 | 2 | 0
+`allowance` | 2 | 0 | 0 | 9 | 1 | 3 | 1
+`machine` | 1 | 0 | 0 | 15 | 0 | 3 | 0
 `resource` | 14 | 6 | 3 | 7 | 4 | 4 | 3
 `share` | 2 | 2 | 2 | 5 | 2 | 4 | 0
 `run` | 2 | 4 | 3 | 10 | 5 | 8 | 6
@@ -37,7 +37,7 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 `dispatch` | 0 | 6 | 1 | 4 | 11 | 19 | 14
 `search` | 2 | 0 | 1 | 0 | 1 | 1 | 0
 `board` | 6 | 2 | 6 | 4 | 15 | 4 | 6
-`human` | 21 | 27 | 9 | 28 | 6 | 10 | 11
+`human` | 21 | 27 | 9 | 28 | 6 | 11 | 11
 `trouble` | 13 | 9 | 2 | 11 | 13 | 8 | 7
 `watch` | 7 | 12 | 2 | 22 | 10 | 5 | 10
 `learn` | 0 | 0 | 0 | 2 | 0 | 4 | 1
@@ -239,7 +239,7 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 - **Verbs:** none
 - **Reads:** none
 - **Events:** `allowance.burning`, `allowance.credit.empty`, `allowance.empty`, `allowance.fault`, `limit.back`, `limit.empty`, `limit.hit`, `limit.low`, `limit.observed`
-- **Uses of others:** tables: `harness` (session), `resource` (resource); modules: `learn`
+- **Uses of others:** tables: `harness` (session), `resource` (resource), `usage` (usage); modules: `learn`
 
 ## `machine`
 - **Files:** `modules/machine.mjs`
@@ -248,7 +248,7 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 - **Verbs:** none
 - **Reads:** none
 - **Events:** `machine.clock.jump`, `machine.closed`, `machine.cpu.short`, `machine.disk.short`, `machine.fault`, `machine.free`, `machine.full`, `machine.handles.short`, `machine.leftover`, `machine.memory.short`, `machine.port.taken`, `machine.power.low`, `machine.slept`, `machine.tool.missing`, `machine.watch.short`
-- **Uses of others:** tables: `harness` (session), `lease` (resource); modules: none
+- **Uses of others:** tables: `harness` (session), `lease` (resource), `resource` (resource); modules: none
 
 ## `resource`
 - **Files:** `modules/resource.mjs`
@@ -329,7 +329,7 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 - **Verbs:** `away.off`, `away.on`, `away.seen`, `bell.set`, `erase`, `halt`, `member.hand`, `member.request`, `need`, `notice.back`, `notice.drop`, `notice.follow`, `notice.later`, `notice.notyou`, `notice.pass`, `notice.seen`, `notice.step`, `notice.undo`, `order`, `passkey.begin`, `point.add`, `point.drop`, `point.mark`, `point.reopen`, `point.set`, `settle`, `standing.drop`
 - **Reads:** `away.show` (`away`), `bell.show` (`bell`), `erase.status` (`wipes`), `halt.list` (`halts`), `notice.figures` (`asking`), `notice.list` (`notices`), `notice.show` (`notice`), `point.list` (`points`), `standing.list` (`standing`)
 - **Events:** `away.seen`, `halt.off`, `halt.on`, `halt.reached`, `human.carried`, `human.rang`, `notice.back`, `notice.called`, `notice.changed`, `notice.corrected`, `notice.disputed`, `notice.echoed`, `notice.gone`, `notice.overload`, `notice.passed`, `notice.raised`, `notice.settled`, `point.added`, `point.agreed`, `point.changed`, `point.dropped`, `point.marked`, `point.reopened`, `request.accepted`, `request.taken`, `standing.ended`, `standing.made`, `standing.used`; listens to `halt.off`, `halt.on`, `halt.reached`, `human.carried`, `human.rang`, `kit.allowed`, `kit.changed`, `member.changed`, `member.cut`, `member.joined`, `member.waits`, `notice.*`, `notice.back`, `notice.gone`, `notice.raised`, `notice.settled`, `plan.loaded`, `point.added`, `point.agreed`, `point.changed`, `point.dropped`, `point.marked`, `point.reopened`, `repo.reverted`, `setting.changed`, `standing.ended`, `standing.made`, `task.changed`, `task.doing`, `task.done`, `task.dropped`, `task.held`, `task.landing`, `task.ready`, `task.spent`, `task.stuck`, `task.verify`, `task.waiting`
-- **Uses of others:** tables: `device` (member), `edge` (task), `hold` (guard), `message` (message), `person` (member), `session` (session), `share` (share), `task` (task), `trouble` (trouble), `zone` (zone); modules: `board`, `check`, `context`, `guard`, `message`, `post`, `resource`, `session`, `task`, `type`, `zone`
+- **Uses of others:** tables: `device` (member), `edge` (task), `hold` (guard), `message` (message), `person` (member), `session` (session), `share` (share), `shift` (session), `task` (task), `trouble` (trouble), `zone` (zone); modules: `board`, `check`, `context`, `guard`, `message`, `post`, `resource`, `session`, `task`, `type`, `zone`
 
 ## `trouble`
 - **Files:** `modules/trouble.mjs` and 14 files under `modules/trouble/`

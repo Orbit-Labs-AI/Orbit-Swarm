@@ -34,7 +34,7 @@ function trialOf(one, step) {
 }
 /** What one can do about a harness: sign in where that is missing, with the steps that the hub has laid out for it, otherwise try what it can do. Only this machine can be asked to. */
 function helpFor(one) {
-  if ((one.machine ?? "here") !== "here" || one.why === "not installed" || one.state === "trying") return null;
+  if ((one.machine ?? "here") !== (state.machine ?? "here") || one.why === "not installed" || one.state === "trying") return null;
   const name = one.name ?? one.id, about = { word: true, ref: "harness/" + one.id, name }, asked = one.why === "not signed in" && (state.notices ?? []).find((n) => n.type === "signin" && n.state === "open" && n.data?.command?.split(" ")[0] === one.id);
   if (asked) return h("a", { class: "button strong", href: hrefOf("notice/" + asked.id) }, t("Sign in"));
   if (one.why === "not signed in") return does("harness.check", { id: one.id }, { ...about, strong: true, title: t("Sign in to {name}", { name }), follows: t("Run this in the terminal of this machine to see how to sign in: {command}", { command: "swarm connect" }), yes: "I have signed in" });

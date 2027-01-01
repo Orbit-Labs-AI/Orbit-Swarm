@@ -63,7 +63,7 @@ function identity(hub, name, bindingKey) {
     throw fail(403, "this entrance is closed");
   const who = { name, session: name, person, zone: session.zone, role: session.role, task: session.task,
     end: session.end ?? undefined, trust: person === "user" ? "swarm" : "member", proof: null };
-  if (hub.live.memberClient && session.origin === "hub" && who.trust === "member") {
+  if (hub.live.memberClient && session.origin === "hub" && (who.trust === "member" || who.trust === "swarm")) {
     const memberLease = hub.store.value("SELECT lease FROM shift WHERE session=? AND n=?", name, session.shift);
     if (!memberLease) throw fail(403, "this entrance is closed");
     return access(hub, { ...who, memberLease }).caller;

@@ -550,10 +550,11 @@ export const details = {
     } },
   harnesses: { eg: ["swarm harness list"], right: "see", command: "harness.list", about: { all: "Include disabled and unavailable harnesses" }, args: "--all?", say: "harness capabilities and trial status",
     words(rows) {
-      return rows.map(({ name, id, version, state, tried, use, why, fallback }) => {
+      const many = new Set(rows.map(r => r.machine ?? "here")).size > 1;
+      return rows.map(({ name, id, version, state, tried, use, why, fallback, machine }) => {
         const tested = tried.length ? (tried.filter(step => step.ok).length + "/" + tried.length + " steps passed") : "not tried";
         const warn = fallback ? "using " + fallback.version + " (canary failed)" : null;
-        return [name ?? id, version, state, use ? null : "off", tested, warn, why].filter(Boolean).join(" · ").replace(/\s+/g, " ").slice(0, 120);
+        return [many ? machine : null, name ?? id, version, state, use ? null : "off", tested, warn, why].filter(Boolean).join(" · ").replace(/\s+/g, " ").slice(0, 120);
       }).join("\n") || "No harness found. Run swarm harness check.";
     },
     run: (hub, args, view) => harness.list(hub, args, view) },

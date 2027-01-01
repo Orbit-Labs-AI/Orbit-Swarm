@@ -1,6 +1,6 @@
 # Commands
 
-<!-- Generated from the installed command table for 0.1.0-rc.1. Run node tools/docs.mjs --installed to refresh. -->
+<!-- Generated from the installed command table for 0.1.0-rc.2. Run node tools/docs.mjs --installed to refresh. -->
 
 Run `swarm help GROUP` for a list or `swarm help COMMAND` for options and examples. Only commands available to your identity appear in live help.
 
@@ -2921,11 +2921,9 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
 
 ## `resource list`
 
-    swarm resource list FILTERS --person:person --free?
+    swarm resource list --zone:zone --machine:machine --period --type:text --since:time --until:time --limit:int --page --cluster:text --outside? --person:person --free?
     lists the resources you can use
     Right: see
-      --person  Which person to include
-      --free  Only available resources
       --zone  Which zone this belongs to
       --machine  Which machine to include
       --period  Which chapter to use
@@ -2936,6 +2934,8 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
       --page  Continue from the last answer
       --cluster  Narrow the results to a request, pack or task kind
       --outside  Exclude isolated zones from the results
+      --person  Which person to include
+      --free  Only available resources
 
     swarm resource list --free
     swarm guide swarm-resource

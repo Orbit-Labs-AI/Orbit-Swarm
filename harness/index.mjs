@@ -179,6 +179,24 @@ export function list(hub, { all = false } = {}, view = {}) {
       tried: (row?.proof?.steps ?? []).map(({ step, ok, skipped, why, ms }) => ({ step, ok, ...(skipped && { skipped }), ...(why && { why }), ms: ms ?? null })),
       live: !!row?.proof?.live, experimental: !!d?.experimental && !row?.proof?.live });
   }
+  const localNode = hub.ledger?.id ?? "here";
+  const viewerPerson = view.person ?? (view.owner ? "user" : null);
+  for (const [node, remoteList] of hub.live?.remoteHarnesses ?? []) {
+    if (!node || node === localNode || hub.tables.device?.get(node)?.state === "cut") continue;
+    for (const r of remoteList ?? []) {
+      const ownerName = r.person ?? "user";
+      if (!view.owner && ownerName !== viewerPerson) continue;
+      const d = description(hub, r.id);
+      const a = builtIn.has(r.id) ? builtIn.get(r.id) : (d ? acp(d) : null);
+      rows.push({
+        id: r.id, name: a?.name ?? r.id, can: r.can ?? a?.can ?? {}, state: r.state ?? "good", version: r.version ?? null,
+        why: null, use: r.use !== 0, speaks: d?.speaks, machine: node, checked: r.checked ?? null,
+        accounts: (r.accounts ?? []).filter(account => (account.person ?? ownerName) === viewerPerson).length,
+        models: (r.models ?? []).map(model => model.name ?? model.id ?? model),
+        tried: r.tried ?? [], live: true, experimental: false
+      });
+    }
+  }
   return rows;
 }
 

@@ -3,6 +3,7 @@ import { deprecatedWhy, effectiveGood } from "../harness/index.mjs";
 import { demoLook, sample } from "./machine.mjs";
 import { board, get, list as listTypes } from "./type.mjs";
 import { page, fail } from "../core/answer.mjs";
+import { sets } from "../core/usage.mjs";
 import { need } from "../core/rights.mjs";
 import { effectivePlaces, gateView } from "./trouble/gate.mjs";
 import { agentBudget, agentTerms, renew } from "./dispatch/purse.mjs";
@@ -605,8 +606,9 @@ export function usable(hub, claim) {
 const ownView = (hub, view) => hub.access?.caller.person ?? view?.person ?? (view?.owner ? owner(hub) : undefined);
 export const cursor = row => Buffer.from(String(row.id)).toString("base64url");
 export function filtered(records, args) {
+  const wantType = args.type ? String(args.type).replace(/^(?:type\/)?resource\/:?/, "") : null;
   const rows = records.filter(r => (!args.machine || args.machine === r.node) &&
-    (!args.type || args.type === (r.kind ?? r.mode)) &&
+    (!wantType || wantType === (r.kind ?? r.mode) || args.type === (r.kind ?? r.mode)) &&
     (args.since == null || (r.seen ?? r.at) >= args.since) &&
     (args.until == null || (r.seen ?? r.at) < args.until) && !args.period);
   const next = args.page ? rows.findIndex(r => cursor(r) === args.page) : -1;
@@ -862,7 +864,7 @@ CREATE TABLE IF NOT EXISTS person_budget (person TEXT PRIMARY KEY, budget TEXT N
           .map(l => me === l.person ? l : { id: l.id, state: l.state, task: l.task, zone: l.zone, start: l.start });
         return page(rows, { limit, cursorAfter: cursor });
       } },
-    resources: { command: "resource.list", right: "see", args: "FILTERS --person:person --free?",
+    resources: { command: "resource.list", right: "see", args: sets.FILTERS.replace("--type:type", "--type:text") + " --person:person --free?",
       say: "lists the resources you can use", eg: ["swarm resource list --free"], run: list, row: r => [r.id, r.kind, r.state] },
     resource: { command: "resource.show", right: "see", args: "<id:resource>",
       say: "shows capacity, limits and recent load", eg: ["swarm resource show here"], words: resourceWords, run: show }

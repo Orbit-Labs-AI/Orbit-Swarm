@@ -213,3 +213,15 @@ test("Trial 5 (#36933): the leader raises an actionable upgrade trouble when an 
   assert.equal(events(), 1);
   assert.equal(lead.tables.trouble.all().filter(row => row.code === "version.old").length, 1);
 });
+
+test("fresh release follower with untouched solo telemetry:notice pairs cleanly with seed", { timeout: 15000 }, async t => {
+  const lead = kernel(t), fol = kernel(t);
+  await lead.start();
+  await fol.start();
+  for (const h of [lead, fol]) {
+    h.modules.human.raise(h, { type: "telemetry", source: "telemetry/notice", cause: "telemetry:notice", requiredRight: "admin" });
+  }
+  await pairHubs(lead, fol);
+  assert.equal(fol.tables.notice.get(1)?.source, "telemetry/notice");
+  assert.deepEqual(lead.ledger.picture.compare(fol.ledger.picture.sums()), []);
+});

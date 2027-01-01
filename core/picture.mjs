@@ -419,8 +419,23 @@ export class Picture {
         if (!last) store.run("DELETE FROM head WHERE name=?", name);
         else store.run("UPDATE head SET n=?,sum=? WHERE name=?", last, ledger.sumAt(name, last), name);
       }
-      // Before this first verified catalogue, tz was just the joining machine's startup default.
-      if (bootstrap) store.run("DELETE FROM group_setting WHERE name='tz'");
+      // Before this first verified catalogue, tz and any untouched startup telemetry notice were solo defaults.
+      if (bootstrap) {
+        store.run("DELETE FROM group_setting WHERE name='tz'");
+        if (store.tableInfo("notice").length && image.rows.some(([n, op, k]) => n === "notice" && op === "add" && k?.id === 1)) {
+          const cleared = store.run("DELETE FROM notice WHERE id=1 AND source='telemetry/notice' AND cause='telemetry:notice' AND [by]='hub' AND state='open' AND seen IS NULL AND settled IS NULL").changes;
+          if (cleared && ledger.solo && !image.vector[ledger.solo]) {
+            const soloLines = [...ledger.follow(ledger.solo)];
+            const soloSafe = soloLines.every(line => !line.call && line.rows.every(([n, op, k]) =>
+              n === "notice" && (op === "add" || op === "set") && k?.id === 1));
+            if (soloSafe) {
+              store.run("DELETE FROM event WHERE origin=?", ledger.solo);
+              store.run("DELETE FROM ledger WHERE name=?", ledger.solo);
+              store.run("DELETE FROM head WHERE name=?", ledger.solo);
+            }
+          }
+        }
+      }
       if (replace) {
         for (const name of ledger.rows.schemas.keys()) store.exec('DELETE FROM "' + name + '"');
         store.exec("DELETE FROM aside");

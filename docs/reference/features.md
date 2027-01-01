@@ -4,7 +4,7 @@
 
 English | [简体中文](features.zh-CN.md) | [Documentation](../README.md) | [Orbit Swarm](../../README.md)
 
-Generated from the single source of truth `docs/reference/features.json` and verified by `node tools/features.mjs --check` against the live module registry, command table, core SQLite tables, and documentation links. Package version `0.1.0-rc.1` (protocol `1.1`), tracked at release status `0.1.0-rc.1`.
+Generated from the single source of truth `docs/reference/features.json` and verified by `node tools/features.mjs --check` against the live module registry, command table, core SQLite tables, and documentation links. Package version `0.1.0-rc.2` (protocol `1.1`), tracked at release status `0.1.0-rc.2`.
 
 ## Coverage Snapshot
 

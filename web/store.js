@@ -430,7 +430,7 @@ export function ask(name, args = {}, { fresh = false, ...how } = {}) {
  */
 const views = new Map();
 /** The next drawing asks anew: for an answer that did not come. */
-export const forget = (key) => void views.delete(key);
+export const forget = (key) => { views.delete(key); for (const other of [...views.keys()]) if (other.startsWith(key + ":")) views.delete(other); };
 export function use(key, name, args = {}, { every = LIMITS.again, isAside = false, since = 0 } = {}) {
   const address = name + query(args), view = views.get(key) ?? { data: undefined };
   views.set(key, view);

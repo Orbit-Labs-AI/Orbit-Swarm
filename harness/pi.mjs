@@ -224,7 +224,7 @@ function end(_code, wire) {
   return { facts: cutOpenSteps(wire) };
 }
 
-function question({ model, system, input = "", piProgram = "pi", piHome } = {}) {
+function question({ model, system, input = "", piProgram = "pi", piHome, home = true } = {}) {
   const argv = [
     piProgram,
     "--no-session",
@@ -232,7 +232,7 @@ function question({ model, system, input = "", piProgram = "pi", piHome } = {}) 
     "--no-mcp",
     "--no-skills",
     "--no-context-files",
-    "--no-extensions",
+    ...(home === false ? ["--no-extensions"] : []),
     "--no-prompt-templates",
     "--no-themes",
     "--mode", "json",

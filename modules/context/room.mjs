@@ -14,27 +14,29 @@ export function memberLimit(hub) {
   return Number.isFinite(gb) ? Math.round(gb * 1024 ** 3) : Infinity;
 }
 
+const hasTable = (hub, name) => Boolean(hub.tables?.[name] || (hub.store.tableInfo ? hub.store.tableInfo(name).length : hub.store.value("SELECT 1 FROM sqlite_schema WHERE name=?", name)));
+
 export function versionPersonSql(hub, alias = "v") {
   const p = alias ? alias + "." : "";
-  return hub.store.value("SELECT 1 FROM sqlite_schema WHERE name='session'")
+  return hasTable(hub, "session")
     ? `coalesce(${p}person, (SELECT coalesce(s.person, 'user') FROM session s WHERE s.name=${p}"by"), ${p}"by")`
     : `coalesce(${p}person, ${p}"by")`;
 }
 
 export function memberUsed(hub, person) {
-  if (!person || !hub.store.value("SELECT 1 FROM sqlite_schema WHERE name='version'")) return 0;
+  if (!person || !hasTable(hub, "version")) return 0;
   return hub.store.value(`SELECT coalesce(sum(v.bytes),0) FROM version v JOIN artifact a ON a.id=v.entry
     WHERE ${versionPersonSql(hub, "v")}=? AND v.bytes IS NOT NULL AND v.erased IS NULL AND v.thin IS NULL AND (v.cause IS NOT 'guard' OR v.state='beside') AND a.gone IS NULL`, person);
 }
 
 export function memberReserved(hub, person) {
-  if (!person || !hub.store.value("SELECT 1 FROM sqlite_schema WHERE name='upload'")) return 0;
+  if (!person || !hasTable(hub, "upload")) return 0;
   return hub.store.value("SELECT coalesce(sum(length),0) FROM upload WHERE person=? AND at>?", person, hub.now() - day);
 }
 
 export function memberStaged(hub, person, { excludeDigest, excludeWho, excludeDigests } = {}) {
-  if (!person || !hub.store.value("SELECT 1 FROM sqlite_schema WHERE name='brought'")) return 0;
-  const committed = hub.store.value("SELECT 1 FROM sqlite_schema WHERE name='version'")
+  if (!person || !hasTable(hub, "brought")) return 0;
+  const committed = hasTable(hub, "version")
     ? `AND NOT EXISTS (SELECT 1 FROM version v JOIN artifact a ON a.id=v.entry
         WHERE v.digest=b.digest AND ${versionPersonSql(hub, "v")}=b.person
           AND v.bytes IS NOT NULL AND v.erased IS NULL AND v.thin IS NULL AND (v.cause IS NOT 'guard' OR v.state='beside') AND a.gone IS NULL)`

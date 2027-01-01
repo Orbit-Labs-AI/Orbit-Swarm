@@ -7,8 +7,8 @@ export function figureChecks(hub, ctx) {
   const store = hub.store, since = slots[0], until = slots.at(-1);
   const byCheck = new Map();
   let totalRuns = 0, totalPassed = 0, totalLost = 0;
-  const hasChecks = Boolean(store.value("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='checks'"));
-  const hasVerdict = Boolean(store.value("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='verdict'"));
+  const hasChecks = Boolean(store.tableInfo ? store.tableInfo("checks").length : store.value("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='checks'"));
+  const hasVerdict = Boolean(store.tableInfo ? store.tableInfo("verdict").length : store.value("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='verdict'"));
   const runs = store.all(
     `SELECT r.at, r.zone, r.label, r.state, r.seconds, coalesce(r.input, r."commit") AS tree,
             r.proof, r.about, r.origin${hasChecks ? ", c.name AS checkName" : ""}${hasVerdict ? ", (SELECT v.name FROM verdict v WHERE v.run = r.id LIMIT 1) AS verdictName" : ""}
@@ -83,7 +83,7 @@ export function figureTesters(hub, ctx) {
     .filter(v => scope.rowVisible("testers", v.zone, zone));
   const verdictTasks = new Set(verdicts.map(v => v.task));
   // Also include manual independent verifications (task pass / task fail) that did not create a proof verdict row.
-  const hasCourse = Boolean(store.value("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='course'"));
+  const hasCourse = Boolean(store.tableInfo ? store.tableInfo("course").length : store.value("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='course'"));
   if (hasCourse) {
     const manualPasses = store.all(`SELECT c.ended AS at, c.zone, 'pass' AS result, c.judge AS [by], NULL AS input, c.task, s.model,
         EXISTS(SELECT 1 FROM task_point a WHERE a.task=c.task AND a.reopened AND a.at>c.ended AND a.at<=c.ended+?) OR

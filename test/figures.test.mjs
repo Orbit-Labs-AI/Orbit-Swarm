@@ -5,7 +5,7 @@ import { format } from "../core/answer.mjs";
 import { help } from "../surface/help.mjs";
 import { table } from "../core/table.mjs";
 import { kernel, person, root, testOffers } from "./kernel.mjs";
-import { local } from "../core/rights.mjs";
+import { local, through } from "../core/rights.mjs";
 import { attach } from "../core/guard.mjs";
 import { builtIn } from "../core/guard-rules.mjs";
 import { book } from "../modules/usage.mjs";
@@ -679,4 +679,14 @@ test("K6: figureGuard counts replicated guard_print passes even when local guard
   assert.equal(fig.n, 2);
   assert.equal(fig.all, 5);
   assert.equal(fig.value, 400);
+});
+
+test("windowed external phone caller reads checks, testers and answers figures without sqlite_master denial", t => {
+  const { hub, now } = makeSwarm(t);
+  const phone = { name: "user", person: "user", role: "member", trust: "outside", proof: "device", surface: "phone" };
+  const w = through(hub, phone);
+  for (const name of ["checks", "testers", "answers"]) {
+    const res = w.read("figures", { names: name, since: now - HOUR, until: now }, phone);
+    assert.deepEqual(res.figures.map(f => f.name), [name]);
+  }
 });

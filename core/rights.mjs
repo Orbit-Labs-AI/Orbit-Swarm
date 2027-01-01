@@ -159,7 +159,7 @@ function preview(hub, { as, ...who }) {
 function memberDoor(hub, who) {
   const node = hub.tables.node_line.get(1), session = hub.tables.session.get(who.name);
   if (who.as != null || who.end || who.proof || hub.live.pendingWipes || !hub.live.memberClient || node?.state !== "open" || node.device !== hub.live.node?.device ||
-      node.person !== who.person || who.name === who.person || who.session !== who.name || who.trust !== "member" ||
+      node.person !== who.person || who.name === who.person || who.session !== who.name || !["member", "swarm"].includes(who.trust) ||
       !session || session.origin !== "hub" || session.person !== node.person || session.held || session.ended != null ||
       session.zone !== who.zone || session.role !== who.role || session.end || session.machine !== "here") throw denied();
   const row = hub.store.get("SELECT lease,epoch FROM shift WHERE session=? AND n=? AND ended IS NULL", who.name, session.shift);

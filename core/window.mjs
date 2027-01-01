@@ -290,7 +290,7 @@ export function through(hub, who) {
   const store = {
     tableInfo(name) {
       current();
-      return name === "event" || name === "home" || Object.hasOwn(hub.tables, name) ? hub.store.tableInfo(name) : [];
+      return typeof name === "string" && name && !/^sqlite_/i.test(name) ? hub.store.tableInfo(name) : [];
     },
     all: (query, ...args) => statement(query).all(...args),
     get: (query, ...args) => statement(query).get(...args),
@@ -319,8 +319,13 @@ export function through(hub, who) {
       if (!id || a.blockedZones?.has(id) || (!a.all && !a.reach.has(id))) return;
       return hub.live.helm?.homeOf("zone/" + id);
     },
-    visibleLinks: () => hub.modules.board.links(hub,
-      [...new Set(store.all("SELECT id,home FROM zone").map(z => hub.modules.zone.homeOfRow(hub, z)).filter(Boolean))]),
+    visibleLinks: () => {
+      const names = new Set(store.all("SELECT id,home FROM zone").map(z => hub.modules.zone.homeOfRow(hub, z)).filter(Boolean));
+      if (store.tableInfo("resource").length) {
+        for (const row of store.all("SELECT DISTINCT node FROM resource WHERE kind='machine'")) if (row.node) names.add(row.node);
+      }
+      return hub.modules.board.links(hub, [...names]);
+    },
     get machines() { return current().global === 5 ? structuredClone(hub.peer?.topology()) : undefined; },
     health: () => administration().health(hub),
     backups: args => administration().backups(hub, args),

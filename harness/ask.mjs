@@ -88,7 +88,8 @@ export async function ask(hub, {
 } = {}) {
   const pool = adapters ?? hub?.live?.adapters ?? hub?.adapters ?? [claude, pi];
   const adapter = selectAskAdapter(pool, { harness, model });
-  const spec = adapter.question({ model, system, input, most });
+  const row = hub?.tables?.harness?.get?.(adapter.id);
+  const spec = adapter.question({ model, system, input, most, home: row?.home !== 0 });
   if (!spec || !Array.isArray(spec.argv) || !spec.argv.length || typeof spec.read !== "function") {
     throw new Error(`adapter ${adapter.id} returned an invalid question spec`);
   }
@@ -96,7 +97,6 @@ export async function ask(hub, {
   fs.mkdirSync(baseTmp, { recursive: true, mode: 0o700 });
   const dir = fs.mkdtempSync(path.join(baseTmp, "ask-"));
   fs.chmodSync(dir, 0o700);
-  const row = hub?.tables?.harness?.get?.(adapter.id);
   const env = cleanAskEnv(configEnv(adapter.id, row?.dir, baseEnv), spec.env, dir);
   const argv = row?.path && spec.argv[0] === (adapter.program ?? adapter.id)
     ? [row.path, ...spec.argv.slice(1)]

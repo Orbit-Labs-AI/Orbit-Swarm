@@ -294,6 +294,9 @@ test("H10/H3 claude.question and pi.question construct strictly tool-free comman
 
   const pq = pi.question({ model: "p/fast", system: "Judge", input: "payload" });
   assert.ok(pq.argv.includes("--no-tools") && pq.argv.includes("--no-mcp") && pq.argv.includes("--no-session"));
+  assert.ok(!pq.argv.includes("--no-extensions"), "default home=true keeps pi-models extensions available for ask()");
+  const pqNoHome = pi.question({ model: "p/fast", system: "Judge", input: "payload", home: false });
+  assert.ok(pqNoHome.argv.includes("--no-extensions"), "home=false disables extensions");
   const pParsed = pq.read(
     JSON.stringify({ type: "message_end", message: { role: "assistant", provider: "p", model: "fast", stopReason: "stop", content: [{ type: "text", text: "SAFE" }], usage: { input: 9, cacheRead: 1, cacheWrite: 0, output: 1, cost: { total: 0.0001 } } } }) + "\n",
     "",

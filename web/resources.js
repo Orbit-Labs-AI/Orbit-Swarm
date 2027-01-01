@@ -30,7 +30,7 @@ Object.assign(DEEDS, {
   "share.drop": { sign: "withdraw", name: "Take it back", doing: "Taking it back", done: "{name} is no longer lent", sure: "What already runs there is finished; nothing new begins." },
 });
 /** Whoever a machine or an account belongs to decides whether the swarm may use it, and only on the machine where it is. */
-const isOff = (one) => Boolean(one.off) || one.state === "off", mine = (one) => state.owner || one.person === state.who?.person, isInHand = (one) => mine(one) && (one.node ?? "here") === "here";
+const isOff = (one) => Boolean(one.off) || one.state === "off", mine = (one) => state.owner || one.person === state.who?.person, isInHand = (one) => mine(one) && (one.node ?? "here") === (state.machine ?? "here");
 const switching = (one, name, more) => (isInHand(one) ? does(isOff(one) ? "resource.on" : "resource.off", { id: one.id }, { ref: "resource/" + one.id, name, ...more }) : null);
 
 /** What the swarm may take of a machine or an account at most, as its owner sets it. */
@@ -45,7 +45,7 @@ const amountOf = ({ cores, memory }) => listing([cores > 0 && some(cores, "core"
 export const gauge = (share, text, { near = 0.85, tip } = {}) => h("span", { class: "gauge" + (share >= near ? " near" : ""), tip }, h("i", { style: "--share: " + percent(Math.min(1, Math.max(0, share || 0))) }), h("small", null, text));
 const HOUR = 3_600_000, LONG = 90_000;
 /** What the hub knows of machines and accounts, as it lists them itself. */
-export const resources = () => { const { data, error, status } = use("resources", "resources", { zone: scope().zone }, { every: 5000 }); return { rows: data?.rows, error, status }; };
+export const resources = (type) => { const { data, error, status } = use(type ? "resources:" + type : "resources", "resources", { zone: scope().zone, ...(type && { type }), limit: 200 }, { every: 5000 }); return { rows: data?.rows, error, status }; };
 export const machinesOf = (rows = []) => rows.filter((one) => one.kind === "machine");
 export const accountsOf = (rows = []) => rows.filter((one) => one.kind === "account");
 
@@ -55,7 +55,7 @@ function asServer(m) {
   const { data } = state.owner && isServer(m) ? use("health", "health", {}, { every: 15_000 }) : {};
   return data?.disk?.freeGb > 0 && m.free ? { ...m, free: { ...m.free, disk: data.disk.freeGb } } : m;
 }
-const crowd = (id) => state.sessions.values().filter((s) => !s.ended && !isResting(s) && (s.machine ?? "here") === id).toArray().length;
+const crowd = (id) => state.sessions.values().filter((s) => !s.ended && !isResting(s) && ((s.machine ?? "here") === id || (!s.machine && id === state.machine))).toArray().length;
 /** How a machine stands: who works there, or why nobody does. */
 function standing(m) {
   if (m.off || m.state === "off") return [t("Takes no new work"), "warn"];
@@ -80,7 +80,7 @@ explain({ "mark/lent": { draw: () => icon("forward"), name: "Lent", says: "A par
 const loanRow = (one, m) => { const whom = one.whom === "*" ? t("Whole swarm") : addressee(one.whom), name = machineName(m.id); return h("div", { key: "loan " + one.whom, class: "row job loan" }, h("span", { ...signed("mark/lent"), class: "soft" }, icon("forward")), h("span", { class: "title soft" }, t("Lent to {whom}", { whom })), h("span", { class: "soft who" }, amountOf(one.most ?? {})), h("span", { class: "soft until" }, one.until ? t("lent until {when}", { when: soon(one.until) }) : ""), mine(m) ? does("share.drop", { id: one.resource, whom: one.whom }, { ref: "resource/" + m.id, name, word: true, quiet: true, title: t("Take back what is lent to {whom}?", { whom }) }) : null); };
 /** Each machine with what it has left, what the swarm may take of it, whom it is lent to, and what it is doing at the moment. */
 export function machines() {
-  const { rows, ...wrong } = resources(), { data } = use("leases", "leases", { state: "held", limit: 200 }, { every: 5000 }), list = machinesOf(rows).map(asServer), jobs = Map.groupBy((data?.rows ?? []).filter((one) => !one.ended), (one) => one.node ?? "here");
+  const { rows, ...wrong } = resources("machine"), { data } = use("leases", "leases", { state: "held", limit: 200 }, { every: 5000 }), list = machinesOf(rows).map(asServer), jobs = Map.groupBy((data?.rows ?? []).filter((one) => !one.ended), (one) => one.node ?? "here");
   if (!rows) return lack(wrong, "resources");
   if (!list.length) return empty("No machine has reported yet");
   return [list.map((m) => { const own = jobs.get(m.id) ?? [], name = machineName(m.id), loans = m.shares ?? []; return h("section", { key: m.id, class: "machine" },
@@ -108,7 +108,7 @@ const silent = (n) => (n > 0 ? h("p", { class: "soft", key: "silent" }, n === 1 
 const table = (heads, rows) => h("div", { class: "wide-table limits" }, h("table", null, h("thead", null, h("tr", null, heads.map((name) => h("th", { key: name, scope: "col" }, name && t(name))))), h("tbody", null, rows)));
 /** Every window of every account: how much is used, when it begins anew, and whether it lasts until then. */
 export function limits() {
-  const { rows, ...wrong } = resources(), all = accountsOf(rows), list = all.filter((a) => a.windows?.length).sort((a, b) => tightest(b).used - tightest(a).used);
+  const { rows, ...wrong } = resources("account"), all = accountsOf(rows), list = all.filter((a) => a.windows?.length).sort((a, b) => tightest(b).used - tightest(a).used);
   if (!rows) return lack(wrong, "resources");
   if (!list.length) return h("div", { class: "empty large" }, h("b", null, t("No allowance is known yet")), h("p", null, t("It shows as soon as an agent has worked and its provider has said how much is left.")));
   const busy = Map.groupBy(state.sessions.values().filter((s) => !s.ended), (s) => s.account?.split("/")[0]);

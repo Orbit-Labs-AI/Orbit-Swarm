@@ -14,7 +14,7 @@ const rowsOf = (hub, account) => hub.store.all("SELECT * FROM allowance WHERE ac
 
 function usageTokensBetween(hub, account, from, to) {
   if (!hub.store || to <= from) return 0;
-  if (!hub.store.value("SELECT 1 FROM sqlite_master WHERE type='table' AND name='usage'")) return 0;
+  if (!(hub.tables?.usage || (hub.store.tableInfo ? hub.store.tableInfo("usage").length : hub.store.value("SELECT 1 FROM sqlite_master WHERE type='table' AND name='usage'")))) return 0;
   const startHour = Math.floor(from / HOUR) * HOUR - HOUR;
   const rows = hub.store.all(
     "SELECT hour, input, output, read, write, samples FROM usage WHERE account = ? AND hour >= ? AND hour <= ?",
@@ -136,7 +136,7 @@ function empty(hub, account, until, s) {
     data: { service: serviceOf(account), at: clock(until, hub.now()), until, session: s?.name, task: s?.task, code: "empty" } });
 }
 export function checkAllowanceBurn(hub, account, { used, resets, projected, window } = {}, now = hub.now()) {
-  if (!hub.store || !hub.store.value("SELECT 1 FROM sqlite_master WHERE type='table' AND name='usage'")) return null;
+  if (!hub.store || !(hub.tables?.usage || (hub.store.tableInfo ? hub.store.tableInfo("usage").length : hub.store.value("SELECT 1 FROM sqlite_master WHERE type='table' AND name='usage'")))) return null;
   const from = now - 90 * MINUTE;
   const startHour = Math.floor(from / HOUR) * HOUR;
   const rows = hub.store.all(

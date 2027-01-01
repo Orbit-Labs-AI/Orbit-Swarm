@@ -127,7 +127,7 @@ export const BUILTIN_BOOKS = {
     binFields: ["answers.ms"],
     fold(store, since, until, acc, period) {
       const kinds = new Set(["question"]);
-      if (store.value("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='type'")) {
+      if (store.tableInfo ? store.tableInfo("type").length : store.value("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='type'")) {
         const own = store.all(`WITH RECURSIVE q(key, full) AS (
           SELECT coalesce(scope,'')||':'||id, ltrim(coalesce(scope,'')||':'||id,':') FROM type
             WHERE board='message' AND ltrim(base,':')='question' AND id NOT IN ('vote','approval','relay')

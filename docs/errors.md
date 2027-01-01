@@ -1,6 +1,6 @@
 # Errors
 
-<!-- Generated from the installed command table for 0.1.0-rc.1. Run node tools/docs.mjs --installed to refresh. -->
+<!-- Generated from the installed command table for 0.1.0-rc.2. Run node tools/docs.mjs --installed to refresh. -->
 
 Use the error code, not the wording, in scripts. HTTP 202 with held or kept is an accepted request, not a failure.
 

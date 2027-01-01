@@ -183,7 +183,7 @@ function recordHaltReached(hub, id, machine, { working, frozen }) {
 const pidOf = entry => typeof entry === "number" ? entry : entry?.pid;
 
 function splitFrozen(hub, entries) {
-  const hasShift = Boolean(hub.store.value("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='shift'"));
+  const hasShift = Boolean(hub.tables?.shift || (hub.store.tableInfo ? hub.store.tableInfo("shift").length : hub.store.value("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='shift'")));
   const safe = [], keep = [];
   for (const entry of entries ?? []) {
     const pid = pidOf(entry);

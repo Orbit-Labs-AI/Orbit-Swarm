@@ -70,7 +70,8 @@ export function record(hub, machine, look) {
     cpu=excluded.cpu, cores=excluded.cores, load=excluded.load, free=excluded.free, memory=excluded.memory,
     pressure=excluded.pressure, disk=excluded.disk, sessions=excluded.sessions, working=excluded.working WHERE sample.era IS NULL`,
     hub.now(), machine, look.cpu ?? null, look.cores, look.load, look.free, look.memory, look.pressure ?? null, look.disk, machine === "here" ? open : null, machine === "here" ? working : null);
-  hub.touch("machine/" + machine);
+  const refId = machine === "here" ? (hub.ledger?.id ?? "here") : machine;
+  hub.touch("machine/" + refId);
 }
 
 export function room(hub) {
@@ -175,7 +176,7 @@ async function round(hub, resource) {
   checkMachineFaults(hub, look);
   hub.live.room = room(hub);
   if (was !== Boolean(hub.live.room)) hub.emit("machine." + (hub.live.room ? "full" : "free"), {
-    ref: "machine/here", by: "hub", level: hub.live.room ? 1 : 0, data: { what: hub.live.room }
+    ref: "machine/" + (hub.ledger?.id ?? "here"), by: "hub", level: hub.live.room ? 1 : 0, data: { what: hub.live.room }
   });
   const works = hub.store.value("SELECT count(*) FROM session WHERE ended IS NULL AND state = 'working' AND role != 'lead'");
   if (resource.changed(hub, look, works)) await resource.report(hub, look);
@@ -183,9 +184,18 @@ async function round(hub, resource) {
 }
 
 const rowOf = (hub, machine, period) => {
+  const localId = hub.ledger?.id ?? "here";
+  const sampleKey = machine === localId ? "here" : machine;
   const now = hub.store.get(`SELECT at, machine, cpu, cores, load, free, memory, pressure, disk, sessions, working, era
-    FROM sample WHERE machine = ? AND era IS ? ORDER BY at DESC LIMIT 1`, machine, period ?? null);
-  return now && { id: machine, ...now };
+    FROM sample WHERE machine = ? AND era IS ? ORDER BY at DESC LIMIT 1`, sampleKey, period ?? null);
+  if (now) return { id: machine === "here" ? localId : machine, ...now, ...(period == null && sampleKey === "here" && { online: true }) };
+  if (period != null) return undefined;
+  const r = hub.tables.resource?.get(machine);
+  if (!r || r.kind !== "machine" || !r.have?.cores) return undefined;
+  const taken = r.have.cores - (r.free?.cores ?? r.have.cores);
+  const online = hub.peer ? (machine === localId || hub.peer.ids().includes(machine)) : r.state !== "away";
+  return { id: r.id, online, at: r.seen, cores: r.have.cores, cpu: 100 * taken / r.have.cores, load: taken,
+    memory: r.have.memory, free: r.free?.memory ?? r.have.memory, disk: r.free?.disk };
 };
 
 export function demoLook(hub) {

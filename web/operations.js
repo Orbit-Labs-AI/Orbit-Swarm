@@ -49,8 +49,8 @@ function attention() {
  */
 const VIEWS = {
   connect: { name: "Connections", view: connect, isNow: true, isHis: true, why: "The connections are those of the computer on which the agents run. Open the page there.", size: () => use("harnesses", "harnesses", {}, { every: 15_000 }).data?.length || undefined },
-  machines: { name: "Machines", view: machines, isNow: true, isHis: true, isShared: true, size: () => machinesOf(resources().rows).length || undefined },
-  limits: { name: "Allowances", view: limits, isNow: true, isHis: true, isShared: true, size: () => accountsOf(resources().rows).filter((one) => one.windows?.length).length || undefined },
+  machines: { name: "Machines", view: machines, isNow: true, isHis: true, isShared: true, size: () => machinesOf(resources("machine").rows).length || undefined },
+  limits: { name: "Allowances", view: limits, isNow: true, isHis: true, isShared: true, size: () => accountsOf(resources("account").rows).filter((one) => one.windows?.length).length || undefined },
   tests: { name: "Test runs", view: runs, cuts: runsCuts, size: () => sum(within(amounts("runs"))) || undefined },
   repo: { name: "Repositories", view: repositories },
   troubles: { name: "Troubles", view: troubles, side: reports, size: () => sum(within(amounts("troubles", "open"))) || undefined, cuts: ({ state: which = "open", class: one }) => { const rows = amounts("troubles", which === "all" ? "all" : "open"); return [partChoice("Kind", within(rows), "kind", one, pick("class"), (kind) => CLASS[kind]), select("Status", { open: "Open only", all: "Include solved" }, which, pick("state")), zoneChoice(rows)]; } },

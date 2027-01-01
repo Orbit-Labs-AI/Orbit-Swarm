@@ -27,7 +27,7 @@ export const tables = {
 export function paired(hub) {
   if (hub.ledger) return true;
   if (hub.localLedger) return false;
-  return Boolean(hub.store?.value?.("SELECT 1 FROM sqlite_schema WHERE name='identity'")
+  return Boolean((hub.store?.tableInfo ? hub.store.tableInfo("identity").length : hub.store?.value?.("SELECT 1 FROM sqlite_schema WHERE name='identity'"))
     && hub.store.value("SELECT 1 FROM identity WHERE id=1"));
 }
 export function leading(hub) {

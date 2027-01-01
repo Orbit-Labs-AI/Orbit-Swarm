@@ -172,7 +172,7 @@ class MemberNode {
     if (!remote.online || line?.state !== "open" || line.device !== this.device) throw remote.unavailable();
     if (request.name || request.programEnd || request.as || request.dry || request.on)
       throw problemOf("person", "Only the person at this machine can review a kit.");
-    const caller = { name: line.person, person: line.person, trust: "member", proof: "device", end: this.device };
+    const caller = { name: line.person, person: line.person, trust: line.person === "user" ? "swarm" : "member", proof: "device", end: this.device };
     const context = this.hub.modules.context, partName = fold(String(args.part ?? ""));
     let reply;
     if (args.ticket) {

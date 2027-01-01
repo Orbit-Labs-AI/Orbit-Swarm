@@ -1,6 +1,6 @@
 # Modules
 
-<!-- Generated from the installed modules for 0.1.0-rc.2. Run node tools/docs.mjs --installed to refresh. -->
+<!-- Generated from the installed modules for 0.1.0-rc.3. Run node tools/docs.mjs --installed to refresh. -->
 
 Registration order follows `core/modules.mjs` (36 modules). Each entry lists declared tables, operations (verbs and reads), events, declared `needs`, and cross-module `hub.tables` / `hub.modules` references scanned from its files.
 

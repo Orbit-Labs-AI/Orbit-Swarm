@@ -22,11 +22,13 @@ function accountSupply(hub, offer, reported) {
 }
 
 export function offersFor(hub, claim) {
+  const here = hub.modules.resource.here(hub);
   const supplies = hub.modules.resource.usable(hub, claim);
-  const machines = supplies.filter(x => x.resource.kind === "machine");
+  const boardOwner = hub.modules.resource.owner(hub);
+  const isRemotePeer = r => r.node !== here && r.person === boardOwner && !hub.tables.device?.get(r.node);
+  const machines = supplies.filter(x => x.resource.kind === "machine" && (!claim.agent || !isRemotePeer(x.resource)));
   const machineIds = new Set(machines.map(x => x.resource.node));
   const models = claim.agent ? harnessOffers(hub, { person: claim.person, zone: claim.zone, machines: machineIds }) : null;
-  const here = hub.modules.resource.here(hub);
   return machines.flatMap(({ resource: r, free, most, share }) => {
     const sandboxes = supplies.filter(x => x.resource.kind === "sandbox" && x.resource.node === r.node).flatMap(x => x.resource.has ?? []);
     const walls = sandboxes.length ? [...new Set([...(r.has ?? []), ...sandboxes])] : r.has;
@@ -186,7 +188,7 @@ export function select(hub, model, { role = "build", not, only, apart, order, re
     const supply = accountSupply(hub, o);
     const available = allowance(supply, hub.now(), { priority, what: role,
       headStart: hub.setting("headStart"), keepBack: hub.setting("keepBack") }).places;
-    const grant = Math.min(available, !remote && hub.live.helm ? hub.live.helm.state.share?.accounts[provider] ?? 0 : Infinity);
+    const grant = Math.min(available, !remote && hub.live.helm ? hub.live.helm.state.share?.accounts?.[provider] ?? 0 : Infinity);
     const busy = onHost("(account=? OR substr(account,1,?)=?)", provider, provider.length + 1, provider + "/");
     const rKey = remote ? o.machine + "/" + provider : provider;
     if (busy + (reserved?.get(rKey) ?? 0) >= grant) continue;
@@ -460,7 +462,9 @@ export function blockedBy(hub, id, caller) {
 export function choices(hub, task, request, ignore, ctx) {
   const node = ctx ? ctx.here : hub.modules.resource.here(hub), role = ctx ? ctx.role(task) : roleOf(hub, task);
   const supplies = hub.modules.resource.usable(hub, request);
-  const machines = supplies.filter(x => x.resource.kind === "machine");
+  const boardOwner = ctx ? ctx.owner : hub.modules.resource.owner(hub);
+  const isRemotePeer = r => r.node !== node && r.person === boardOwner && !hub.tables.device?.get(r.node);
+  const machines = supplies.filter(x => x.resource.kind === "machine" && (!request.agent || !isRemotePeer(x.resource)));
   const fallback = !machines.length && request.person === (ctx ? ctx.owner : hub.modules.resource.owner(hub));
   if (!machines.length && !fallback) return [];
   const places = fallback ? [{ resource: { id: node, node, person: request.person, state: "ready" } }] : machines;

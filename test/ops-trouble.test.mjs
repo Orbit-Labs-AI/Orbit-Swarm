@@ -622,3 +622,16 @@ test("OPS-06 watchWindow upper cap 7d enforced on wide episode gaps", async t =>
   assert.equal(watched.state, "watched");
   assert.equal(watched.due, getNow() + WATCH_MOST, "3 * 4d = 12d capped at 7d");
 });
+
+test("OPS-05 fast models keep a 3-minute stillness floor and active swarm wait never triggers session.still", async t => {
+  const { hub, laterTimers, getNow, stepTime } = harness(t);
+  assert.equal(stillThreshold([1500, 2000, 1200], 15 * MINUTE), 3 * MINUTE, "fast steps keep 3-minute floor");
+  const c = person(hub, "coord-wait", { zone: "core", origin: "hub", state: "working", shift: 1, moved: getNow(), step: "swarm wait --timeout 60" });
+  hub.live.waitingSessions = new Map([[c.name, 1]]);
+  hub.modules.session.care(hub, c.name);
+  const tm = laterTimers.get("session " + c.name + " still");
+  assert.ok(tm);
+  stepTime(20 * MINUTE);
+  tm.fn();
+  assert.equal(hub.events.count("kind = 'session.still' AND ref = ?", "session/" + c.name), 0, "swarm wait must not emit session.still");
+});

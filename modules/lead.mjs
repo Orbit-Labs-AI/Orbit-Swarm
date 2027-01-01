@@ -86,6 +86,7 @@ class Helm {
   }
 
   homeOf(ref, seen) {
+    if (ref == null || ref === "") return homeOf(this.hub.ledger, "", seen);
     const [kind, id] = ref.split("/");
     if (id === undefined) return homeOf(this.hub.ledger, ref, seen);
     const zone = kind === "zone" ? id : this.hub.tables[kind]?.get(id)?.zone;

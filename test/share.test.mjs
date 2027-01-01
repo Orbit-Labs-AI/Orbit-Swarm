@@ -254,3 +254,25 @@ test("C6 zone leads manage zone preferences and members manage their own persona
   await assert.rejects(h.do("prefer.drop", { words: [String(vaultRule.id)] }, bob), { status: 404 });
   assert.equal((await h.do("prefer.drop", { words: [String(ownRule.id)] }, carol)).id, ownRule.id);
 });
+
+test("prefer --only matches full account/model id and model tail, and choices keeps interactive agents off remote linked peers", async t => {
+  const h = kernel(t);
+  openZone(h, "docs", {});
+  await h.do("prefer.add", { words: ["true"], options: { only: "deepseek-api-1/deepseek-flash", why: "use ds flash" } }, local);
+  const claim = { zone: "docs", person: "user", type: "docs", kind: "docs", priority: 1 };
+  const dsOffer = { id: "deepseek-api-1/deepseek-flash", model: "deepseek", account: "deepseek-api-1", family: "deepseek", harness: "pi", machine: "here" };
+  const otherOffer = { id: "openai-api-1/gpt-5.6-luna", model: "gpt-5.6-luna", account: "openai-api-1", family: "gpt", harness: "pi", machine: "here" };
+  assert.equal(h.modules.share.preference(h, claim, dsOffer).forbidden, false);
+  assert.equal(h.modules.share.preference(h, claim, otherOffer).forbidden, true);
+
+  // Linked peer machine (not a member device row) must not be selected for interactive agent dispatch on this hub
+  await h.do("link.init", { words: ["macmini"] });
+  const now = h.now();
+  h.tables.resource.put({ id: "macmini", kind: "machine", node: "macmini", person: "user", state: "ready", have: { cores: 10, memory: 16, disk: 100 }, free: { cores: 8, memory: 12, disk: 80 }, seen: now });
+  h.tables.resource.put({ id: "mbp", kind: "machine", node: "mbp", person: "user", state: "ready", have: { cores: 18, memory: 64, disk: 600 }, free: { cores: 16, memory: 50, disk: 500 }, seen: now });
+  const { offersFor } = await import("../modules/dispatch/choice.mjs");
+  const agentOffers = offersFor(h, { person: "user", zone: "docs", agent: { effort: "high" } });
+  assert.deepEqual([...new Set(agentOffers.map(o => o.machine))], ["macmini"]);
+  const runOffers = offersFor(h, { person: "user", zone: "docs" });
+  assert.deepEqual([...new Set(runOffers.map(o => o.machine))].sort(), ["macmini", "mbp"]);
+});

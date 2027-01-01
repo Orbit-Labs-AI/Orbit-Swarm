@@ -375,13 +375,24 @@ export const message = {
       args: "--for:rule --timeout:int=540", eg: ["swarm wait --timeout 60"], skill: "swarm-message",
       waits: true,
       async run(hub, { timeout, for: rule }, caller) {
-        if (rule) return condition(hub, rule, timeout * 1000, caller);
-        const { name, signal, json } = caller;
-        const list = await wait(hub, name, timeout * 1000, signal);
-        const letter = frame(hub, list, name);
-        if (!signal?.aborted) arrived(hub, name, json ? list.map(m => m.id) : letter.fullIds, endOf(caller));
-        if (json) return list.map(m => rowOf(hub, hub.tables.message.get(m.id), { caller })).filter(Boolean);
-        return list.length ? letter.text : "nothing new";
+        const waiters = hub.live.waitingSessions ??= new Map();
+        const who = caller?.name;
+        if (who) waiters.set(who, (waiters.get(who) ?? 0) + 1);
+        try {
+          if (rule) return await condition(hub, rule, timeout * 1000, caller);
+          const { name, signal, json } = caller;
+          const list = await wait(hub, name, timeout * 1000, signal);
+          const letter = frame(hub, list, name);
+          if (!signal?.aborted) arrived(hub, name, json ? list.map(m => m.id) : letter.fullIds, endOf(caller));
+          if (json) return list.map(m => rowOf(hub, hub.tables.message.get(m.id), { caller })).filter(Boolean);
+          return list.length ? letter.text : "nothing new";
+        } finally {
+          if (who) {
+            const left = (waiters.get(who) ?? 1) - 1;
+            if (left > 0) waiters.set(who, left);
+            else waiters.delete(who);
+          }
+        }
       }
     }
   },

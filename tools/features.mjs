@@ -3,7 +3,7 @@ import { join, relative, resolve } from "node:path";
 import { CODE } from "../core/paths.mjs";
 
 export const VALID_LAYERS = Object.freeze(["kernel", "boards", "execution", "operations"]);
-export const VALID_STATUSES = Object.freeze(["0.1.0-rc.1", "0.1.0-rc.2", "0.1.0", "experimental", "deprecated"]);
+export const VALID_STATUSES = Object.freeze(["0.1.0-rc.1", "0.1.0-rc.2", "0.1.0-rc.3", "0.1.0", "experimental", "deprecated"]);
 export const VALID_SURFACES = Object.freeze(["CLI", "HTTP", "MCP", "Web", "Host", "Internal"]);
 const PROTOCOL_HTTP = new Set([
   "GET /api/table?schema=1", "POST /do/NAME", "POST /do", "GET /api/stream",

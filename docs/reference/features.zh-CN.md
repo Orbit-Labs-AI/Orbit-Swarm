@@ -4,7 +4,7 @@
 
 [English](features.md) | 简体中文 | [文档索引](../README.zh-CN.md) | [Orbit Swarm](../../README.zh-CN.md)
 
-本页由单一数据源 `docs/reference/features.json` 自动生成，并通过 `node tools/features.mjs --check` 与实时模块注册表、命令表、核心数据表及文档链接交叉校验。当前包版本 `0.1.0-rc.2`（协议 `1.1`），功能状态跟踪目标版本 `0.1.0-rc.2`。
+本页由单一数据源 `docs/reference/features.json` 自动生成，并通过 `node tools/features.mjs --check` 与实时模块注册表、命令表、核心数据表及文档链接交叉校验。当前包版本 `0.1.0-rc.3`（协议 `1.1`），功能状态跟踪目标版本 `0.1.0-rc.3`。
 
 ## 覆盖概览
 

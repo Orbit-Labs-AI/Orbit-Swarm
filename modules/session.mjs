@@ -630,8 +630,9 @@ function care(hub, name) {
       const waitingAnswer = Boolean(current.ask) || Boolean(hub.store.value(
         "SELECT 1 FROM message WHERE sender = ? AND kind = 'question' AND state = 'open' LIMIT 1", name
       ));
+      const waitingBoard = (hub.live.waitingSessions?.get(name) ?? 0) > 0 || /\bswarm\s+wait\b/.test(current.step ?? "");
       const lastActivity = Math.max(current.stepAt ?? 0, current.moved ?? 0) || hub.now();
-      if (runningOwnTest || waitingAnswer || !pauses({ last: lastActivity, now: hub.now(), still, woke: hub.live.lastWake })) {
+      if (runningOwnTest || waitingAnswer || waitingBoard || !pauses({ last: lastActivity, now: hub.now(), still, woke: hub.live.lastWake })) {
         return care(hub, name);
       }
       note({ still: hub.now() });

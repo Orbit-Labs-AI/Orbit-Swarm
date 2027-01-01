@@ -1078,3 +1078,14 @@ test("P46 quorum check excludes clock-paused peers instead of staging a pending 
   );
   assert.equal(a.live.helm.state.slot, undefined);
 });
+
+test("Helm.homeOf and Helm.fence accept null/empty zone for unzoned top-level requests", async t => {
+  const { hubs } = grid(t, ["a", "b"]);
+  const a = hubs[0];
+  await a.live.helm.tick();
+  assert.equal(a.live.helm.homeOf(null).zone, "");
+  assert.equal(a.live.helm.homeOf(undefined).zone, "");
+  assert.equal(a.live.helm.homeOf("").zone, "");
+  assert.equal(typeof a.live.helm.fence(null), "number");
+  assert.equal(typeof a.live.helm.fence(undefined), "number");
+});

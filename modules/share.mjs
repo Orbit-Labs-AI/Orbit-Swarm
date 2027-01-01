@@ -63,6 +63,12 @@ function revoke(hub, row, now, why) {
 }
 
 const offerFields = ["model", "family", "account", "machine", "harness", "effort"];
+function matchesOffer(offer, want) {
+  if (offerFields.some(k => offer[k] === want)) return true;
+  if (offer.id === want) return true;
+  if (offer.account && offer.model && offer.account + "/" + offer.model === want) return true;
+  return typeof offer.id === "string" && offer.id.includes("/") && offer.id.split("/").at(-1) === want;
+}
 const facts = ["kind", "type", "tags", "size", "class", "zone", "priority", "person"];
 
 function rule(text, fields) {
@@ -100,7 +106,7 @@ function preference(hub, claim, offer, ignore) {
   for (const place of zones) for (const row of rows) {
     if (row.id === ignore || row.zone !== place || !place && row.person !== claim.person ||
         row.mode !== "never" && claim.agent?.model || rule(row.when, facts).run(claim) !== true) continue;
-    const yes = /^[\w./-]+$/.test(row.offer) ? offerFields.some(k => offer[k] === row.offer)
+    const yes = /^[\w./-]+$/.test(row.offer) ? matchesOffer(offer, row.offer)
       : rule(row.offer, offerFields.map(k => "offer." + k)).run({ offer }) === true;
     const match = { by: row.id, preferenceAt: row.at };
     if (row.mode === "never" && yes) return { ...match, forbidden: true };

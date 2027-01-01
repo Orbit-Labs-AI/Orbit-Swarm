@@ -134,7 +134,7 @@ export const pauses = ({ last, now, still, woke }) => now - last >= still && (wo
 export const STILL_MIN_SAMPLES = 3;
 
 /** Stillness threshold: min(stillAfter, max(minMs, 3 * meanStepMs)) once enough steps exist. */
-export function stillThreshold(stepDurations, baseMs, { minSamples = STILL_MIN_SAMPLES, minMs = Math.min(baseMs, 10_000) } = {}) {
+export function stillThreshold(stepDurations, baseMs, { minSamples = STILL_MIN_SAMPLES, minMs = Math.min(baseMs, 180_000) } = {}) {
   const valid = Array.isArray(stepDurations)
     ? stepDurations.filter(v => typeof v === "number" && Number.isFinite(v) && v > 0)
     : [];

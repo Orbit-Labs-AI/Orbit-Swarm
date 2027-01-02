@@ -17,7 +17,7 @@ import { back } from "./visit.mjs";
 import { tryHarness } from "./trial.mjs";
 import { local } from "../../core/rights.mjs";
 import { alive, bootID, UncertainIdentity } from "../../host/identity.mjs";
-import { openDoor } from "../../core/door.mjs";
+import { openAgentDoor, closeAgentDoor } from "../../core/door.mjs";
 import * as http from "../../core/http.mjs";
 import { createServerHost } from "../../host/server.mjs";
 import { priceOf } from "../price.mjs";
@@ -63,25 +63,14 @@ export function putKit(folder, files) {
 
 const shiftDoor = (hub, row) => doorFor(hub, row.session, row.request.predecessor && (row.request.handoff ?? row.key));
 
-export async function doorFor(hub, name, bindingKey) {
-  const file = hub.door(name), doors = hub.live.agentDoors ??= new Map();
-  if (!doors.has(name)) {
-    const close = await openDoor(hub, name, file, http.handler(hub), bindingKey, () => {
-      if (doors.get(name) === close) doors.delete(name);
-    });
-    doors.set(name, close);
-  }
-  return file;
+export function doorFor(hub, name, bindingKey) {
+  return openAgentDoor(hub, name, http.handler(hub), bindingKey);
 }
 
 async function releasePlace(hub, s, row) {
   const name = s?.name ?? row?.session;
   if (!name) return;
-  const close = hub.live.agentDoors?.get(name);
-  if (close) {
-    await close();
-    hub.live.agentDoors.delete(name);
-  }
+  await closeAgentDoor(hub, name);
   if (row && Number.isSafeInteger(row.n)) await hub.live.serverHost?.stopShift(name, row.n);
   if (row) await hub.modules.env.drop(hub, { session: s ?? { name }, shift: row, lease: row.lease });
 }
@@ -641,8 +630,7 @@ async function release(hub, row) {
   const before = row.ended != null && row.kind !== "visit" ? hub.tables.session.get(row.session) : null;
   if (before && !before.after) await saveSession(hub, before.name, { allowHeld: true });
   if (row.request?.native && row.lease?.startsWith("play/")) {
-    await hub.live.agentDoors?.get(row.session)?.();
-    hub.live.agentDoors?.delete(row.session);
+    await closeAgentDoor(hub, row.session);
   }
   if (row.lease && !row.lease.startsWith("play/")) {
     const original = row.kind === "visit" && row.request?.program ?

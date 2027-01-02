@@ -6,7 +6,8 @@ import path from "node:path";
 import { kernel, root } from "./kernel.mjs";
 import { changed, local } from "../core/rights.mjs";
 import { AGENTS, SWARM_HOME } from "../core/paths.mjs";
-import { door, openDoor, programDoors } from "../core/door.mjs";
+import { closeAgentDoor, door, openDoor, programDoors } from "../core/door.mjs";
+import { doorFor } from "../modules/session/runtime.mjs";
 
 function request(socketPath, target = "/api/tasks?name=user") {
   return new Promise((resolve, reject) => {
@@ -29,6 +30,72 @@ function setup(t) {
   h.tables.post.add({ session: "writer", zone: "docs", role: "build", state: "held", since: 1 });
   return h;
 }
+
+test("M2 concurrent post and launch requests share one listening agent door until revocation", async t => {
+  const h = setup(t), file = path.join(root, "shared");
+  h.door = () => file;
+  const files = await Promise.all(Array.from({ length: 12 }, () => doorFor(h, "writer")));
+  assert.deepEqual(files, Array(12).fill(file));
+  assert.equal((await request(file, "/api/me")).status, 200);
+  h.tables.session.set("writer", { ended: 10, state: "closed" });
+  changed(h);
+  assert.equal(existsSync(file), false);
+  await assert.rejects(doorFor(h, "writer"), { status: 403 });
+});
+
+test("M2 a failed agent door leaves the existing listener intact and allows a fresh attempt", async t => {
+  const h = setup(t), file = path.join(root, "retry");
+  h.door = () => file;
+  const close = await openDoor(h, "writer", file, (_req, res) => res.end("original"));
+  t.after(close);
+  const attempts = [doorFor(h, "writer"), doorFor(h, "writer")];
+  await Promise.all(attempts.map(p => assert.rejects(p, /door is already open/)));
+  assert.equal((await request(file)).body, "original");
+  await close();
+  assert.equal(await doorFor(h, "writer"), file);
+  assert.equal((await request(file, "/api/me")).status, 200);
+});
+
+test("M2 revocation while an agent door is opening rejects all waiters and removes the socket", async t => {
+  const h = setup(t), file = path.join(root, "revoked");
+  h.door = () => file;
+  const attempts = [doorFor(h, "writer"), doorFor(h, "writer")];
+  h.tables.session.set("writer", { ended: 10, state: "closed" });
+  changed(h);
+  await Promise.all([closeAgentDoor(h, "writer"), ...attempts.map(p => assert.rejects(p, { status: 403 }))]);
+  assert.equal(existsSync(file), false);
+  assert.ok(!h.live.agentDoors.has("writer"));
+});
+
+test("M2 releasing a shift during startup closes its listener before a fresh bind", async t => {
+  const h = setup(t), file = path.join(root, "released");
+  h.door = () => file;
+  const starting = doorFor(h, "writer");
+  await Promise.all([closeAgentDoor(h, "writer"), assert.rejects(starting, { status: 403 })]);
+  assert.equal(existsSync(file), false);
+  assert.equal(await doorFor(h, "writer"), file);
+  const closing = closeAgentDoor(h, "writer");
+  const reopened = doorFor(h, "writer");
+  await closing;
+  assert.equal(await reopened, file);
+  assert.equal((await request(file, "/api/me")).status, 200);
+});
+
+test("D1 concurrent successor requests must each authorize their own handoff", async t => {
+  const h = setup(t), file = path.join(root, "staged");
+  h.door = () => file;
+  h.tables.session.set("writer", { state: "waiting", origin: "hub", noted: { target: "next", handoff: "handoff" } });
+  h.tables.session.add({ name: "next", root: "next", before: "writer", state: "starting", origin: "hub",
+    zone: "docs", role: "build", since: 2 });
+  const denied = assert.rejects(doorFor(h, "next", "wrong"), { status: 403 });
+  const allowed = doorFor(h, "next", "handoff");
+  await Promise.all([denied, assert.rejects(doorFor(h, "next"), { status: 403 })]);
+  assert.equal(await allowed, file);
+  await assert.rejects(doorFor(h, "next", "wrong"), { status: 403 });
+  assert.equal((await request(file, "/api/me")).status, 403);
+  h.tx(() => h.modules.session.confirm(h, h.tables.session.get("next"), "handoff"));
+  assert.equal((await request(file, "/api/me")).status, 200);
+});
 
 test("D1 a reserved successor binds a closed door until transfer commits at ready", async t => {
   const h = setup(t), file = path.join(root, "transfer");

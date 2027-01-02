@@ -39,4 +39,5 @@ export const MODULES = await Promise.all([
   load("watch"),
   load("learn"),
   load("translate"),
+  load("history"),
 ]);

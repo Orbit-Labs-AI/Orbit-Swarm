@@ -9,6 +9,7 @@ import * as host from "../../host/process.mjs";
 import { claim, relinquish, writerKey } from "../../host/writer.mjs";
 import { wallEnv } from "../env/walls.mjs";
 import { advance, flush, packet, recover } from "./agent.mjs";
+import { augment, collectFacts, saveStage } from "../history/execution.mjs";
 import { pack } from "./rescue.mjs";
 import { acknowledge, receive } from "./report.mjs";
 import { ask, answer, expire, pending } from "./ask.mjs";
@@ -266,10 +267,17 @@ export class Shifts {
   }
 
   append(row, act) {
+    act = augment(this.hub, this.hub.tables.session.get(row.session), row, act);
     const result = adapter(this.hub, row.harness).write(act, row.wire);
     if (!result) return false;
     if (act.do === "say" && !wake(this.hub, row.session, row.lease)) return false;
     row.wire = result.wire;
+    if (act.manifest) {
+      const { request, digest } = act.manifest;
+      if (act.manifest.remote) row.seen = { ...row.seen, history: act.manifest };
+      row.wire.history = [...row.wire.history ?? [], { request, digest, size: act.text.length }].slice(-128);
+      saveStage(this.hub, act.manifest, "prepared");
+    }
     row.outbox.push(packet(result.lines, act));
     return true;
   }
@@ -308,13 +316,14 @@ export class Shifts {
         const current = this.get(ref);
         if (current.read !== before.read || current.ended != null || current.report?.final) return false;
         const s = hub.tables.session.get(ref.session), opening = !current.opened;
-        const requests = [], effort = [];
+        const requests = [], effort = [], facts = [];
         const row = advance({ ...current, machine: s.machine, person: s.person }, a, batch, hub.now(), {
           reference: text => {
             hub.store.run("INSERT INTO session_body(session,n,body) VALUES(?,?,?)", ref.session, ref.n, text);
             return hub.store.value("SELECT last_insert_rowid()");
           },
           onFact: (shift, fact) => {
+            facts.push(fact);
             if (fact.kind === "asks") requests.push(ask(hub, s, fact));
             const trial = hub.live.trials?.get(s.name);
             if (trial) hub.after(() => trial(fact));
@@ -322,6 +331,7 @@ export class Shifts {
           }
         });
         if (!row) return false;
+        if (!hub.live.trials?.has(s.name)) collectFacts(hub, s, row, facts);
         row.seen = { ...row.seen, lines: (row.seen?.lines ?? 0) + batch.lines.length + batch.bad };
         if (opening && current.state === "opening" && row.opened && !row.report.final) {
           const key = this.writer(s, row.talk);

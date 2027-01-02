@@ -240,6 +240,7 @@ export class Hub {
       throw error;
     }
     install?.();
+    if (name === "history") this.captureHistory = module.captureHistory;
     if (name === "telemetry") this.#telemetry = module;
     for (const [kind, spec] of Object.entries(module.events ?? {}))
       for (const [old, data] of Object.entries(spec.was ?? {})) this.aliases.set(old, { kind, data });
@@ -472,6 +473,7 @@ export class Hub {
       if (typeof result?.then === "function") throw TypeError(step + " can't wait; make it a job");
       this.store.exec("RELEASE step");
       outer.events.push(...child.events);
+      if (child.contributions) (outer.contributions ??= []).push(...child.contributions);
       outer.tasks.push(...child.tasks);
       for (const ref of child.refs) outer.refs.add(ref);
       for (const [table, ids] of child.rows) {
@@ -658,6 +660,11 @@ export class Hub {
     events.push(event);
     if (events.at(-2)?.seq > event.seq) events.sort((a, b) => a.seq - b.seq);
     return event;
+  }
+
+  contribute(fact) {
+    if (!this.#news || this.replaying) throw Error("a contribution needs a local transaction");
+    (this.#news.contributions ??= []).push(fact);
   }
 
   /** The row of REF has changed in a way that is not worth an event, such as the step a session is on. Several changes travel together. */

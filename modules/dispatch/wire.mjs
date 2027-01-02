@@ -134,8 +134,16 @@ export async function receive(hub, op, body, caller) {
       return state(hub, from);
     }
     if (body.ack) {
-      for (const id of body.ack) if (id.startsWith(from + ":"))
-        hub.store.run("UPDATE lease SET acked=? WHERE id=? AND ended IS NOT NULL AND node=?", hub.now(), id, here(hub));
+      // A task home can close the lease directly, without a final member report.
+      hub.tx(() => {
+        const ack = [];
+        for (const id of body.ack) if (id.startsWith(from + ":")) {
+          const result = hub.store.run("UPDATE lease SET acked=? WHERE id=? AND ended IS NOT NULL AND node=?",
+            hub.now(), id, here(hub));
+          if (result.changes) ack.push(id);
+        }
+        acknowledgeAgents(hub, { ack });
+      });
       return { ok: true };
     }
     return received(hub, from, body);

@@ -14,6 +14,7 @@ const away = message => Object.assign(Error(message), { code: "away" });
 const scope = ({ who, revision, window, filter }) => digest([who, revision, window, filter]);
 
 const MEMBER_BOARD_TABLES = [
+  "history_control", "history_batch", "history_entry", "history_remote", "history_outbox",
   "shelf", "outbox", "node_offer", "node_window", "attached",
   "session", "spoken", "shift", "session_body", "session_call", "session_budget",
   "external", "talk_boundary", "ask", "permit", "post", "run", "run_file",

@@ -276,7 +276,8 @@ export function open(hub, options, by = "hub", caller) {
     if (priorRow) inherit(hub, priorRow, s);
     if (base === "coord" && zone) hub.tables.zone.set(zone, { chief: called, acting: null });
     if (options.transfer) return s;
-    if (!machine) runtime(hub).open(s, { key: options.key ?? randomUUID(), text: options.trial ? null : firstWords(hub, s),
+    if (!machine) runtime(hub).open(s, { key: options.key ?? randomUUID(),
+      text: options.trial ? null : [firstWords(hub, s), options.shared].filter(Boolean).join("\n\n"),
       trial: options.trial, native: options.native, spend: options.spend, kit: options.kit, kitApprovals: options.kitApprovals, lease,
       slot: options.slot, epoch, talk: options.talk, proof: options.proof, ...(byHand && { byHand: true }) });
     hub.emit("session.opened", { ref: "session/" + called, zone, by, data: {

@@ -11,6 +11,7 @@ export const empty = {
 };
 
 export const fields = {
+  observed: ["request"],
   ready: ["talk", "model", "version"], began: [], heard: ["ids"], said: ["text"],
   step: ["id", "tool", "text", "from"], stepped: ["id", "ok", "ms", "sum", "cut"],
   used: ["id", "model", "input", "read", "write", "output", "cost", "ms", "n"],

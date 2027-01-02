@@ -87,6 +87,7 @@ export const words = Object.freeze({
   harness: "Which harness to run",
   has: "What the result must contain",
   help: "Show the help for this command",
+  history: "Shared session ID, citations and assignment preconditions",
   home: "Where this lives",
   "hook-secret": "The hook credential to use",
   hours: "How many hours to include",

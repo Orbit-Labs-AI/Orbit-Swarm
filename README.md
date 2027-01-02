@@ -143,7 +143,7 @@ Tutorial: [Look after the server](docs/guide/server.md). Architecture: [running 
 
 ## Subsystem overview
 
-Orbit Swarm ships 36 declared modules, 331 commands (224 write verbs and 107 reads), 208 SQL tables, 288 event types, and 19 typed error codes under Protocol `1.1`. Browse the [feature database](docs/reference/features.md) or generated references in [modules](docs/modules.md), [commands](docs/commands.md), [HTTP](docs/http.md), and [errors](docs/errors.md).
+Orbit Swarm ships 37 declared modules, 343 commands (228 write verbs and 115 reads), 213 SQL tables, 288 event types, and 19 typed error codes under Protocol `1.1`. Browse the [feature database](docs/reference/features.md) or generated references in [modules](docs/modules.md), [commands](docs/commands.md), [HTTP](docs/http.md), and [errors](docs/errors.md).
 
 | Layer | Core subsystems | Primary modules | Docs |
 | --- | --- | --- | --- |
@@ -223,7 +223,7 @@ Before dispatching tasks, verify your setup with `swarm harness try` using `--mo
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/architecture-en-dark.svg">
-    <img src="docs/assets/diagrams/architecture-en-light.svg" alt="Orbit Swarm architecture with four stepped strata beside its custom five-layer protocol stack. Left strata: Entrances and Gate (CLI, Web/PWA, HTTP/SSE, MCP, Bots through Registry, 5-Level ACL, and Guard with SSE return), Hub Core (36 modules, Three-Board Abstraction plugged into Dispatch and Quotas, Zones and Walls, Checks and Repo, Watch and Telemetry), champagne-gold Distributed Unified Abstraction Layer (Unified Addressing #58, T12, A12, swarm:/zone, per-zone homes, offline --once queue, SQLite WAL board.db, Content Blobs, Keychain and Backups, Keeper), and Runtime and Mesh (Seatbelt and bubblewrap OS Sandbox isolating Claude Code, Codex, Pi, Antigravity, and ACP agents beside Mac mini Peer Hubs syncing a gold *1:57 ledger, Remote laptop and phone members, and GitHub and Model APIs). Right stack: custom five-layer Protocol Stack pairing each numbered layer with visual primitives from L5 Typed Board Ops through L4 ACL and Guard, L3 Framing and Addressing, and L2 Quorum Replication to L1 PQ-TLS, h2, and Door." width="100%">
+    <img src="docs/assets/diagrams/architecture-en-light.svg" alt="Orbit Swarm architecture with four stepped strata beside its custom five-layer protocol stack. Left strata: Entrances and Gate (CLI, Web/PWA, HTTP/SSE, MCP, Bots through Registry, 5-Level ACL, and Guard with SSE return), Hub Core (37 modules, Three-Board Abstraction plugged into Dispatch and Quotas, Zones and Walls, Checks and Repo, Watch and Telemetry), champagne-gold Distributed Unified Abstraction Layer (Unified Addressing #58, T12, A12, swarm:/zone, per-zone homes, offline --once queue, SQLite WAL board.db, Content Blobs, Keychain and Backups, Keeper), and Runtime and Mesh (Seatbelt and bubblewrap OS Sandbox isolating Claude Code, Codex, Pi, Antigravity, and ACP agents beside Mac mini Peer Hubs syncing a gold *1:57 ledger, Remote laptop and phone members, and GitHub and Model APIs). Right stack: custom five-layer Protocol Stack pairing each numbered layer with visual primitives from L5 Typed Board Ops through L4 ACL and Guard, L3 Framing and Addressing, and L2 Quorum Replication to L1 PQ-TLS, h2, and Door." width="100%">
   </picture><br>
   <em>Core architecture: gated three-board hub core, distributed unified abstraction layer with universal numbering and addressing, sandboxed agents and peer mesh, and our custom five-layer protocol stack.</em>
 </p>
@@ -275,7 +275,8 @@ See [Chapter 9 of the wiki](docs/wiki/09-safety-and-privacy.md) for the full thr
 | Quickstart | [Install](#install) and [The first ten minutes](docs/guide/start.md) |
 | Tutorials | [7 step-by-step guides](docs/README.md#tutorials) covering agents, requests, approvals, teams, servers, and custom types |
 | Architecture Wiki | [11 deep-dive chapters](docs/README.md#wiki) from process topology to disaster recovery |
-| Feature Database | [Feature Table Database](docs/reference/features.md) mapping all 68 features to modules, tables, commands, and guides |
+| Shared history | [Shared session history](docs/shared-history.md) for distributed agents, scoped input and evidence |
+| Feature Database | [Feature Table Database](docs/reference/features.md) mapping all 69 features to modules, tables, commands, and guides |
 | Generated Reference | [Commands](docs/commands.md) · [HTTP API](docs/http.md) · [Errors](docs/errors.md) · [Modules](docs/modules.md) · [Glossary](docs/glossary.md) |
 
 Run `swarm doctor` to diagnose local setup issues, and read [When something fails](docs/wiki/11-when-something-fails.md) for recovery procedures. File bugs in [GitHub Issues](https://github.com/Orbit-Labs-AI/Orbit-Swarm/issues), report vulnerabilities privately via [SECURITY.md](SECURITY.md), and read [CONTRIBUTING.md](CONTRIBUTING.md) before sending changes.

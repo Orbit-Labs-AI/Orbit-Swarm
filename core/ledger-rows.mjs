@@ -43,6 +43,8 @@ export class LedgerRows {
         if (writer === "zone" && !home && !columns.includes("zone") && !zone)
           throw Error(`shared table ${name} needs a zone or home`);
         this.schemas.set(name, { columns, keys, writer, home, zone, local, where: keys.map(k => quote(k) + " IS ?").join(" AND ") });
+        // 归档只随原始提交追加。擦除在各副本本地执行，不能再次记录为普通写入。
+        if (writer === "archive") continue;
         for (const op of ["INSERT", "UPDATE", "DELETE"]) {
           const before = op === "INSERT" ? "NULL" : image("OLD", columns);
           const after = op === "DELETE" ? "NULL" : image("NEW", columns);
@@ -186,6 +188,8 @@ export class LedgerRows {
       return;
     }
     const { keys, columns, local, where, writer } = schema;
+    if (writer === "archive" && !line.snapshot &&
+        (op !== "add" || patch.source !== line.from || patch.n !== line.n)) conflict("invalid history source");
     if (keys.length !== Object.keys(key).length || keys.some(k => !Object.hasOwn(key, k) || Object.hasOwn(patch, k))
         || local.some(k => Object.hasOwn(patch, k))) conflict("invalid key or local field");
     const args = keys.map(k => value(key[k])), table = quote(name);

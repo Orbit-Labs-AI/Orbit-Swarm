@@ -52,11 +52,12 @@ Core API and module tables below are generated directly from the live registry v
 
 | Document | Contents |
 | --- | --- |
-| [Feature database](reference/features.md) | Bilingual matrix mapping all 68 features to 36 modules, 29 core tables, 331 commands, and guides |
-| [Commands](commands.md) | All 331 CLI commands (224 write verbs and 107 reads) with options and examples |
+| [Shared session history](shared-history.md) | Retention, causal reads, task context and input evidence across Hubs |
+| [Feature database](reference/features.md) | Bilingual matrix mapping all 69 features to 37 modules, 29 core tables, 343 commands, and guides |
+| [Commands](commands.md) | All 343 CLI commands (228 write verbs and 115 reads) with options and examples |
 | [HTTP API](http.md) | Protocol `1.1` endpoints (`POST /do/NAME`, `GET /api/NAME`, SSE stream, object staging) |
 | [Errors](errors.md) | All 19 error codes mapped to HTTP status, exit code, and meaning |
-| [Modules](modules.md) | All 36 registered modules in boot order with 208 SQL tables, 288 events, and dependencies |
+| [Modules](modules.md) | All 37 registered modules in boot order with 213 SQL tables, 288 events, and dependencies |
 | [Glossary](glossary.md) | Canonical English-to-Chinese terms used across docs and UI |
 | [Release notes (0.1.0-rc.3)](release/0.1.0-rc.3.md) | Cluster dispatch fixes for unzoned requests, linked-peer interactive scheduling, full model-ID routing rules, and coordinator `swarm wait` hang guard |
 | [Release notes (0.1.0-rc.2)](release/0.1.0-rc.2.md) | Multi-machine visibility, windowed statistics authorizer fix, Pi ask extensions, and release peer bootstrap fixes |

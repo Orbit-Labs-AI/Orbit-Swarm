@@ -29,6 +29,7 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
     guard check compare drop fine free hold holds list miss pass recall recalls rules sample show trace try use
     halt list
     harness add check drop list set try
+    history changes context disable enable get input list publish receipt slice snapshot status
     issue list
     key add drop list
     kit allow show
@@ -414,13 +415,14 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
 
 ## `answer`
 
-    swarm answer <n:message> [text:text...] --choice --done? --set* --file:file*
+    swarm answer <n:message> [text:text...] --choice --done? --set* --file:file* --history:json
     answers a message, votes, approves or adds a part to a relay
     Right: see
       --choice  The option to choose
       --done  Mark the relay or question complete
       --set  A field and its value
       --file  A file to include
+      --history  Shared session ID, citations and assignment preconditions
       --dry  Preview without committing
 
     swarm answer 58 "Version 2, see A12."
@@ -428,7 +430,7 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
 
 ## `ask`
 
-    swarm ask <text:text...> --to:address, --zone:zone --re:message --task:task --file:file* --need --option:text* --recommend --because:text --propose:text --due:time --at:time --when:rule --every:span --until:rule --most:int --replaces:message
+    swarm ask <text:text...> --to:address, --zone:zone --re:message --task:task --file:file* --need --option:text* --recommend --because:text --propose:text --due:time --at:time --when:rule --every:span --until:rule --most:int --replaces:message --history:json
     asks something you need; wakes the readers and stays open until it is answered
     Right: say
       --to  Who receives it
@@ -448,6 +450,7 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
       --until  Rule that stops repeating a scheduled message
       --most  Maximum number of scheduled deliveries
       --replaces  What this takes the place of
+      --history  Shared session ID, citations and assignment preconditions
       --dry  Preview without committing
 
     swarm ask "@ben Which format does the old file use?"
@@ -1485,6 +1488,160 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
     swarm help
     swarm help task
     swarm guide swarm-start
+
+## `history changes`
+
+    swarm history changes --cursor:text --limit:int --board:text --after:text*
+    read committed history since a position
+    Right: see
+      --cursor  Last authorized position
+      --limit  How many rows to return
+      --board  Shared session identity
+      --after  Required commit receipts
+
+    swarm history changes --cursor POSITION
+    swarm guide swarm-context
+
+## `history context`
+
+    swarm history context --task:text --budget:int --stream:text --board:text --after:text*
+    preview shared input for an assignment
+    Right: see
+      --task  The related task
+      --budget  Maximum UTF-8 bytes for shared context
+      --stream  Native stream identifier for the calling program
+      --board  Shared session identity
+      --after  Required commit receipts
+
+    swarm history context --task T12
+    swarm guide swarm-context
+
+## `history disable`
+
+    swarm history disable
+    pause shared task history
+    Right: own
+      --dry  Preview without committing
+
+    swarm history disable
+    swarm guide swarm-context
+
+## `history enable`
+
+    swarm history enable
+    start retaining shared task history
+    Right: own
+      --dry  Preview without committing
+
+    swarm history enable
+    swarm guide swarm-context
+
+## `history get`
+
+    swarm history get --ref:text --version:text --board:text --after:text*
+    retrieve an entry or pinned object version
+    Right: see
+      --ref  The item to look up
+      --version  Pinned object version
+      --board  Shared session identity
+      --after  Required commit receipts
+
+    swarm history get --ref ENTRY
+    swarm guide swarm-context
+
+## `history input`
+
+    swarm history input <manifest:json>
+    record evidence from a trusted local input adapter
+    Right: own
+      --dry  Preview without committing
+
+    swarm history input '{"request":"request-id"}'
+    swarm guide swarm-context
+
+## `history list`
+
+    swarm history list --zone:zone --task:text --actor:text --kind:text --ref:text --thread:int --at:text --page:text --limit:int --board:text --after:text*
+    page through a fixed history snapshot
+    Right: see
+      --zone  Which zone this belongs to
+      --task  The related task
+      --actor  Identity that contributed the entry
+      --kind  Entry type
+      --ref  The item to look up
+      --thread  Root message number
+      --at  Fixed snapshot position
+      --page  Continue from the last answer
+      --limit  How many rows to return
+      --board  Shared session identity
+      --after  Required commit receipts
+
+    swarm history list --at POSITION
+    swarm guide swarm-context
+
+## `history publish`
+
+    swarm history publish <task:task> <text:text...> --kind:(result,failure,progress)=result --history:json
+    share a task result or failure summary with its evidence
+    Right: work
+      --kind  Category of task update
+      --history  Shared session ID, citations and assignment preconditions
+      --dry  Preview without committing
+
+    swarm history publish T1 Tests passed
+    swarm guide swarm-context
+
+## `history receipt`
+
+    swarm history receipt --key:text --board:text --after:text*
+    locate the commit of a previous submission
+    Right: see
+      --key  Original once key
+      --board  Shared session identity
+      --after  Required commit receipts
+
+    swarm history receipt --key KEY
+    swarm guide swarm-context
+
+## `history slice`
+
+    swarm history slice --ref:text --board:text --after:text*
+    trace the evidence behind a contribution
+    Right: see
+      --ref  The item to look up
+      --board  Shared session identity
+      --after  Required commit receipts
+
+    swarm history slice --ref ENTRY
+    swarm guide swarm-context
+
+## `history snapshot`
+
+    swarm history snapshot --zone:zone --task:text --actor:text --kind:text --ref:text --thread:int --board:text --after:text*
+    current visible objects and their shared history position
+    Right: see
+      --zone  Which zone this belongs to
+      --task  The related task
+      --actor  Identity that contributed the entry
+      --kind  Entry type
+      --ref  The item to look up
+      --thread  Root message number
+      --board  Shared session identity
+      --after  Required commit receipts
+
+    swarm history snapshot
+    swarm guide swarm-context
+
+## `history status`
+
+    swarm history status --board:text --after:text*
+    show shared session identity and retention periods
+    Right: see
+      --board  Shared session identity
+      --after  Required commit receipts
+
+    swarm history status
+    swarm guide swarm-context
 
 ## `inbox`
 
@@ -3060,7 +3217,7 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
 
 ## `say`
 
-    swarm say <text:text...> --to:address, --zone:zone --re:message --task:task --file:file* --at:time --when:rule --every:span --until:rule --most:int --replaces:message --urgent?
+    swarm say <text:text...> --to:address, --zone:zone --re:message --task:task --file:file* --at:time --when:rule --every:span --until:rule --most:int --replaces:message --urgent? --history:json
     tells something that can wait; wakes nobody
     Right: say
       --to  Who receives it
@@ -3075,6 +3232,7 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
       --most  Maximum number of scheduled deliveries
       --replaces  What this takes the place of
       --urgent  Ask for immediate attention
+      --history  Shared session ID, citations and assignment preconditions
       --dry  Preview without committing
 
     swarm say "@ben The parser is in A12."
@@ -3127,7 +3285,7 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
 
 ## `send`
 
-    swarm send <type:type> <text:text...> --to:address, --zone:zone --re:message --task:task --file:file* --set* --data:json --recommend --because:text --propose:text --due:time --wait:span --at:time --when:rule --every:span --until:rule --most:int --replaces:message --urgent?
+    swarm send <type:type> <text:text...> --to:address, --zone:zone --re:message --task:task --file:file* --set* --data:json --recommend --because:text --propose:text --due:time --wait:span --at:time --when:rule --every:span --until:rule --most:int --replaces:message --urgent? --history:json
     sends a message of any type; swarm type list shows them
     Right: say
       --to  Who receives it
@@ -3149,6 +3307,7 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
       --most  Maximum number of scheduled deliveries
       --replaces  What this takes the place of
       --urgent  Ask for immediate attention
+      --history  Shared session ID, citations and assignment preconditions
       --dry  Preview without committing
 
     swarm send vote "@core/* Which parser?" --set options=small,fast
@@ -3622,7 +3781,7 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
 
 ## `task add`
 
-    swarm task add <title:text...> --zone!:zone --type:type --tags:type, --done:text* --set:text* --line:text* --parent:task
+    swarm task add <title:text...> --zone!:zone --type:type --tags:type, --done:text* --set:text* --line:text* --parent:task --history:json
     adds one task: new work, a fault, a second thought
     Right: work
       --zone  Which zone this belongs to
@@ -3632,6 +3791,7 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
       --set  A field and its value
       --line  Task book field line (for example 'needs: T1')
       --parent  The parent task
+      --history  Shared session ID, citations and assignment preconditions
       --dry  Preview without committing
 
     swarm task add "Import loses the last line" --zone core --type fix --tags bug
@@ -3659,10 +3819,11 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
 
 ## `task fail`
 
-    swarm task fail <id:task> <text:text...> --file:local*
+    swarm task fail <id:task> <text:text...> --file:local* --history:json
     your verdict as its tester: what is wrong, how you saw it, what you expected
     Right: work
       --file  A file to include
+      --history  Shared session ID, citations and assignment preconditions
 
     swarm task fail T9 "Loses the last line"
     swarm guide swarm-task
@@ -3708,7 +3869,7 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
 
 ## `task hand`
 
-    swarm task hand <id:task> [note:text...] --commit:text --file:local* --learned:text --used:file* --wrong:file*
+    swarm task hand <id:task> [note:text...] --commit:text --file:local* --learned:text --used:file* --wrong:file* --history:json
     hand in committed work for verification
     Right: work
       --commit  The commit that contains the work
@@ -3716,6 +3877,7 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
       --learned  What this work taught you
       --used  What helped with the work
       --wrong  Which files need correction
+      --history  Shared session ID, citations and assignment preconditions
 
     swarm task hand T12 "Reads a line of every kind"
     swarm guide swarm-task
@@ -3758,11 +3920,12 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
 
 ## `task pass`
 
-    swarm task pass <id:task> <text:text...> --file:local* --saw:text*
+    swarm task pass <id:task> <text:text...> --file:local* --saw:text* --history:json
     your verdict as its tester: it does what it has to; say what you ran
     Right: work
       --file  A file to include
       --saw  What you observed
+      --history  Shared session ID, citations and assignment preconditions
 
     swarm task pass T9 "Tried empty, one line and 1 GB" --saw result:1
     swarm guide swarm-task
@@ -3814,9 +3977,10 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
 
 ## `task take`
 
-    swarm task take <id:task>
+    swarm task take <id:task> --history:json
     take a ready task and its whole pack
     Right: work
+      --history  Shared session ID, citations and assignment preconditions
       --dry  Preview without committing
 
     swarm task take T14
@@ -4249,7 +4413,7 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
 
 ## `write`
 
-    swarm write <where:place> [source:local|--text|--copy|--back] [why:text...] --text:text --copy:file --back:int --base:int, --type:type --title:text --name:text --zone:zone --task:task --tell:address, --replaces:file --set* --propose?
+    swarm write <where:place> [source:local|--text|--copy|--back] [why:text...] --text:text --copy:file --back:int --base:int, --type:type --title:text --name:text --zone:zone --task:task --tell:address, --replaces:file --set* --propose? --history:json
     write a new entry or a version at an address
     Right: say
       --text  The text to use
@@ -4265,6 +4429,7 @@ Use `--room` to budget text and `--help` for help. Administrative `--as PERSON` 
       --replaces  What this takes the place of
       --set  A field and its value
       --propose  Write as a proposal for review instead of updating head
+      --history  Shared session ID, citations and assignment preconditions
 
     swarm write core:/plan.md --text "A first draft"
     swarm guide swarm-context

@@ -108,6 +108,17 @@ export function scrubCopies(db, { target, row, privateRow, tables, words, match,
   const { kind, id, key, base, version } = target;
   if (privateRow) clearRow(db, { target, row: privateRow }, {}, "local_" + kind);
   if (tables.has("event")) db.run("UPDATE event SET text=NULL, detail=NULL, data=NULL WHERE kind IS NOT 'member.erased' AND " + eventWhere, ...match);
+  if (tables.has("history_entry")) {
+    db.run("UPDATE history_entry SET payload=NULL,evidence=NULL WHERE " + indexWhere, ...match);
+    if (kind === "session" || kind === "task") {
+      const subject = kind === "session" ? "actor" : "task";
+      db.run("UPDATE history_entry SET payload=NULL,evidence=NULL WHERE " + subject + "=?", id);
+      if (kind === "session" && tables.has("history_outbox")) {
+        db.run("DELETE FROM history_outbox WHERE actor=?", id);
+        db.run("DELETE FROM history_remote WHERE actor=?", id);
+      }
+    }
+  }
   if (tables.has("found")) {
     if (tables.has("words")) {
       const deleted = db.run("DELETE FROM words WHERE rowid IN (SELECT id FROM found WHERE " + indexWhere + ")", ...match);
@@ -134,16 +145,26 @@ export function scrubCopies(db, { target, row, privateRow, tables, words, match,
   const values = JSON.stringify(needles);
   if (tables.has("answer")) db.run("UPDATE answer SET body=NULL WHERE body IS NOT NULL AND " + has("body"), values);
   const addresses = JSON.stringify([JSON.stringify(target.ref)]);
-  if (tables.has("outbox")) db.run("DELETE FROM outbox WHERE " + has("args") + " OR " + has("answer"), addresses, addresses);
+  if (tables.has("outbox")) {
+    db.run("DELETE FROM outbox WHERE " + has("args") + " OR " + has("answer"), addresses, addresses);
+    if (kind === "session") db.run("DELETE FROM outbox WHERE who=? AND verb='history.publish'", id);
+    if (kind === "task") db.run(`DELETE FROM outbox WHERE verb='history.publish'
+      AND coalesce(args->>'$.args.args.task',args->>'$.args.words[0]')=?`, id);
+  }
   if (tables.has("shelf") && (!version || row?.version === version)) db.run("DELETE FROM shelf WHERE ref=? OR " + has("row"), base, addresses);
   const identity = keyOf(kind, name => `json_extract(r.value,'$[2].${name}')`);
   const related = `EXISTS (SELECT 1 FROM json_each(body,'$.rows') r WHERE
     (r.value->>0=? AND ${identity}=? AND (? IS NULL OR json_extract(r.value,'$[3].version')=?))
+    OR (r.value->>0='history_entry' AND (
+      (r.value->>'$[3].ref'=? AND (? IS NULL OR r.value->>'$[3].version'=?))
+      OR (?='session' AND r.value->>'$[3].actor'=?)
+      OR (?='task' AND r.value->>'$[3].task'=?)))
     OR (?='task' AND r.value->>0='point' AND r.value->>'$[2].request'=?)
     OR (?='artifact' AND r.value->>0='version' AND json_extract(r.value,'$[2].entry')=? AND (? IS NULL OR json_extract(r.value,'$[2].n')=?)))
     OR EXISTS (SELECT 1 FROM json_each(body,'$.events') e WHERE e.value->>'ref'=? AND (? IS NULL OR e.value->>'$.data.version'=?))
     OR ${has("body")}`;
-  const args = [kind, id, version, version, kind, id, kind, id, version, version, base, version, version, addresses];
+  const args = [kind, id, version, version, base, version, version, kind, id, kind, id,
+    kind, id, kind, id, version, version, base, version, version, addresses];
   if (tables.has("ledger")) {
     const filter = " WHERE wiped IS NULL AND (" + related + ")";
     for (const call of db.all("SELECT body->>'$.call.answer.object' AS digest, name, n FROM ledger" + filter +

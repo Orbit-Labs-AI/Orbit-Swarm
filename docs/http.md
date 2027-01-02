@@ -145,12 +145,12 @@ Use GET or HEAD on /file/REF for a file, and HEAD, PUT or PATCH on /object/DIGES
 ## `POST /do/answer`
 
     answers a message, votes, approves or adds a part to a relay
-    <n:message> [text:text...] --choice --done? --set* --file:file*
+    <n:message> [text:text...] --choice --done? --set* --file:file* --history:json
 
 ## `POST /do/ask`
 
     asks something you need; wakes the readers and stays open until it is answered
-    <text:text...> --to:address, --zone:zone --re:message --task:task --file:file* --need --option:text* --recommend --because:text --propose:text --due:time --at:time --when:rule --every:span --until:rule --most:int --replaces:message
+    <text:text...> --to:address, --zone:zone --re:message --task:task --file:file* --need --option:text* --recommend --because:text --propose:text --due:time --at:time --when:rule --every:span --until:rule --most:int --replaces:message --history:json
 
 ## `POST /do/away.off`
 
@@ -517,6 +517,64 @@ Use GET or HEAD on /file/REF for a file, and HEAD, PUT or PATCH on /object/DIGES
 
     check startup or run the 7-step model trial with --model and --spend
     <id> --model --kit? --spend?
+
+## `POST /do/history.changes` or `GET /api/history.changes`
+
+    read committed history since a position
+    --cursor:text --limit:int --board:text --after:text*
+
+## `POST /do/history.context` or `GET /api/history.context`
+
+    preview shared input for an assignment
+    --task:text --budget:int --stream:text --board:text --after:text*
+
+## `POST /do/history.disable`
+
+    pause shared task history
+
+## `POST /do/history.enable`
+
+    start retaining shared task history
+
+## `POST /do/history.get` or `GET /api/history.get`
+
+    retrieve an entry or pinned object version
+    --ref:text --version:text --board:text --after:text*
+
+## `POST /do/history.input`
+
+    record evidence from a trusted local input adapter
+    <manifest:json>
+
+## `POST /do/history.list` or `GET /api/history.list`
+
+    page through a fixed history snapshot
+    --zone:zone --task:text --actor:text --kind:text --ref:text --thread:int --at:text --page:text --limit:int --board:text --after:text*
+
+## `POST /do/history.publish`
+
+    share a task result or failure summary with its evidence
+    <task:task> <text:text...> --kind:(result,failure,progress)=result --history:json
+
+## `POST /do/history.receipt` or `GET /api/history.receipt`
+
+    locate the commit of a previous submission
+    --key:text --board:text --after:text*
+
+## `POST /do/history.slice` or `GET /api/history.slice`
+
+    trace the evidence behind a contribution
+    --ref:text --board:text --after:text*
+
+## `POST /do/history.snapshot` or `GET /api/history.snapshot`
+
+    current visible objects and their shared history position
+    --zone:zone --task:text --actor:text --kind:text --ref:text --thread:int --board:text --after:text*
+
+## `POST /do/history.status` or `GET /api/history.status`
+
+    show shared session identity and retention periods
+    --board:text --after:text*
 
 ## `POST /do/inbox` or `GET /api/inbox`
 
@@ -1080,7 +1138,7 @@ Use GET or HEAD on /file/REF for a file, and HEAD, PUT or PATCH on /object/DIGES
 ## `POST /do/say`
 
     tells something that can wait; wakes nobody
-    <text:text...> --to:address, --zone:zone --re:message --task:task --file:file* --at:time --when:rule --every:span --until:rule --most:int --replaces:message --urgent?
+    <text:text...> --to:address, --zone:zone --re:message --task:task --file:file* --at:time --when:rule --every:span --until:rule --most:int --replaces:message --urgent? --history:json
 
 ## `POST /do/secret.allow`
 
@@ -1104,7 +1162,7 @@ Use GET or HEAD on /file/REF for a file, and HEAD, PUT or PATCH on /object/DIGES
 ## `POST /do/send`
 
     sends a message of any type; swarm type list shows them
-    <type:type> <text:text...> --to:address, --zone:zone --re:message --task:task --file:file* --set* --data:json --recommend --because:text --propose:text --due:time --wait:span --at:time --when:rule --every:span --until:rule --most:int --replaces:message --urgent?
+    <type:type> <text:text...> --to:address, --zone:zone --re:message --task:task --file:file* --set* --data:json --recommend --because:text --propose:text --due:time --wait:span --at:time --when:rule --every:span --until:rule --most:int --replaces:message --urgent? --history:json
 
 ## `POST /do/server.backup`
 
@@ -1266,7 +1324,7 @@ Use GET or HEAD on /file/REF for a file, and HEAD, PUT or PATCH on /object/DIGES
 ## `POST /do/task.add`
 
     adds one task: new work, a fault, a second thought
-    <title:text...> --zone!:zone --type:type --tags:type, --done:text* --set:text* --line:text* --parent:task
+    <title:text...> --zone!:zone --type:type --tags:type, --done:text* --set:text* --line:text* --parent:task --history:json
 
 ## `POST /do/task.chain` or `GET /api/chain`
 
@@ -1281,7 +1339,7 @@ Use GET or HEAD on /file/REF for a file, and HEAD, PUT or PATCH on /object/DIGES
 ## `POST /do/task.fail`
 
     your verdict as its tester: what is wrong, how you saw it, what you expected
-    <id:task> <text:text...> --file:local*
+    <id:task> <text:text...> --file:local* --history:json
 
 ## `POST /do/task.free`
 
@@ -1301,7 +1359,7 @@ Use GET or HEAD on /file/REF for a file, and HEAD, PUT or PATCH on /object/DIGES
 ## `POST /do/task.hand`
 
     hand in committed work for verification
-    <id:task> [note:text...] --commit:text --file:local* --learned:text --used:file* --wrong:file*
+    <id:task> [note:text...] --commit:text --file:local* --learned:text --used:file* --wrong:file* --history:json
 
 ## `POST /do/task.hold`
 
@@ -1316,7 +1374,7 @@ Use GET or HEAD on /file/REF for a file, and HEAD, PUT or PATCH on /object/DIGES
 ## `POST /do/task.pass`
 
     your verdict as its tester: it does what it has to; say what you ran
-    <id:task> <text:text...> --file:local* --saw:text*
+    <id:task> <text:text...> --file:local* --saw:text* --history:json
 
 ## `POST /do/task.reopen`
 
@@ -1341,7 +1399,7 @@ Use GET or HEAD on /file/REF for a file, and HEAD, PUT or PATCH on /object/DIGES
 ## `POST /do/task.take`
 
     take a ready task and its whole pack
-    <id:task>
+    <id:task> --history:json
 
 ## `POST /do/telemetry.off`
 
@@ -1493,7 +1551,7 @@ Use GET or HEAD on /file/REF for a file, and HEAD, PUT or PATCH on /object/DIGES
 ## `POST /do/write`
 
     write a new entry or a version at an address
-    <where:place> [source:local|--text|--copy|--back] [why:text...] --text:text --copy:file --back:int --base:int, --type:type --title:text --name:text --zone:zone --task:task --tell:address, --replaces:file --set* --propose?
+    <where:place> [source:local|--text|--copy|--back] [why:text...] --text:text --copy:file --back:int --base:int, --type:type --title:text --name:text --zone:zone --task:task --tell:address, --replaces:file --set* --propose? --history:json
 
 ## `POST /do/zone.close`
 

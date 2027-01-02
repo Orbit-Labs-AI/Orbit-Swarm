@@ -1,4 +1,5 @@
 import { fact } from "./shape.mjs";
+import { hash } from "node:crypto";
 
 export const lines = (...messages) => messages.map(message => JSON.stringify(message));
 export const words = parts => typeof parts === "string" ? parts : (parts ?? []).filter(p => p.type === "text").map(p => p.text).join("\n");
@@ -7,7 +8,17 @@ export const parts = list => list?.map(p => p.text).join("\n\n") || undefined;
 export const serverMap = servers => Object.fromEntries((servers ?? []).map(({ name, command, args, env, url, headers }) =>
   [name, url ? { type: "http", url, headers } : { command, args, env }]));
 
+export function observed(wire, text) {
+  const match = wire.history?.find(item => text.length >= item.size &&
+    hash("sha256", text.slice(-item.size), "hex") === item.digest);
+  if (!match) return;
+  wire.history = wire.history.filter(item => item.request !== match.request);
+  return match.request;
+}
+
 export function receipt(wire, text, facts) {
+  const request = observed(wire, text);
+  if (request) facts.push(fact("observed", { request }));
   const ids = wire.sent.filter(id => text.includes("[#" + id + "]"));
   if (!ids.length) return;
   wire.sent = wire.sent.filter(id => !ids.includes(id));

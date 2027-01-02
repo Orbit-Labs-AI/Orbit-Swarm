@@ -1,6 +1,6 @@
 import { agentReports, receiveAgents } from "./member-agent.mjs";
 import { bootID } from "../../host/identity.mjs";
-import { may, through } from "../../core/rights.mjs";
+import { may, personCaller, through } from "../../core/rights.mjs";
 import { adapter, effectiveGood, offers } from "../../harness/index.mjs";
 import { closing, withdraw } from "./loan.mjs";
 import { reconsider } from "./lease.mjs";
@@ -170,7 +170,7 @@ function applyShares(hub, node, packet, person) {
   if (packet.shares === undefined || !hub.tables.share) return { touched: false, dropShares };
   if (!Array.isArray(packet.shares) || packet.shares.length > 256) throw Error("invalid resource report");
   const now = hub.now(), ownerName = person ?? "user", accepted = new Set();
-  const who = person ? { name: person, person, trust: "member", end: node } : null;
+  const who = person ? personCaller(hub, person, node) : null;
   const visiblePerson = who ? through(hub, who).tables.person : hub.tables.person;
   let touched = false;
   if (packet.stopped !== undefined && (!Array.isArray(packet.stopped) || packet.stopped.length > 256)) throw Error("invalid resource report");

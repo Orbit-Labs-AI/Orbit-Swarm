@@ -87,6 +87,7 @@ export const WORDS_ZH = Object.freeze({
   harness: "要使用的 Harness",
   has: "结果必须包含的内容",
   help: "显示此命令的帮助",
+  history: "共享会话标识、引用和任务分派前置条件",
   home: "所在主机或位置",
   "hook-secret": "使用的 Hook 密钥",
   hours: "包含的小时数",
@@ -256,6 +257,11 @@ export const WORDS_ZH = Object.freeze({
   zh: "中文标题",
   zone: "所属分区"
 });
+
+const historyAbout = { board: "共享会话标识", after: "读取前需确认的提交回执", actor: "贡献记录的参与者",
+  cursor: "上次授权读取的位置", budget: "共享上下文的 UTF-8 字节上限", version: "指定的对象版本",
+  at: "固定快照的位置", key: "原始调用的幂等键", kind: "记录类型", thread: "讨论串首条消息的编号",
+  stream: "调用程序使用的原生执行流标识" };
 
 export const CMD_ZH = Object.freeze({
   "address.list": { say: "列出你可以发消息的对象地址" },
@@ -566,6 +572,18 @@ export const CMD_ZH = Object.freeze({
     }
   },
   help: { say: "查看全部命令总览、命令组或单条命令的帮助" },
+  "history.enable": { say: "开始保留共享任务历史" },
+  "history.disable": { say: "暂停保留共享任务历史" },
+  "history.publish": { say: "共享任务成果或失败摘要及其依据", about: { kind: "任务更新类别" } },
+  "history.input": { say: "登记受信任的本机输入适配器提供的证据" },
+  "history.status": { say: "查看共享会话及保留区间", about: historyAbout },
+  "history.snapshot": { say: "查看当前可见对象并获取历史读取位置", about: historyAbout },
+  "history.list": { say: "分页读取固定快照中的历史", about: historyAbout },
+  "history.changes": { say: "从给定位置读取已提交的增量", about: historyAbout },
+  "history.receipt": { say: "查询此前提交的回执", about: historyAbout },
+  "history.get": { say: "读取历史记录或指定对象版本", about: historyAbout },
+  "history.slice": { say: "追溯一项贡献的依据", about: historyAbout },
+  "history.context": { say: "预览对应任务的共享输入", about: historyAbout },
   inbox: {
     say: "查看发给你的最新消息；--open 显示未读消息与待答复问题",
     about: {

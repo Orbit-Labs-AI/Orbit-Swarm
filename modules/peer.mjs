@@ -251,7 +251,7 @@ export class Peers extends EventEmitter {
     const { hub } = this, helm = hub.live.helm;
     return { hub: this.id, protocol: [PROTOCOL.major, PROTOCOL.max], version: pkg.version, system: process.platform,
       board: generation?.board, life: generation?.life, incarnation: generation?.incarnation,
-      capabilities: sealed ? ["sealed"] : ["ledger", "object"], lead: helm?.lead(), term: helm?.term() ?? 0,
+      capabilities: sealed ? ["sealed"] : ["ledger", "object", "history-v1"], lead: helm?.lead(), term: helm?.term() ?? 0,
       heads: sealed ? undefined : hub.ledger.heads(), erased: sealed ? undefined : hub.ledger.picture.erased,
       at: sealed ? [] : this.own.at ?? [], mark: this.own.mark, clock };
   }
@@ -358,6 +358,8 @@ export class Peers extends EventEmitter {
       throw problemOf("away", "The line to {name} closed. Check swarm link show and try again.", { name: remote });
     }
     if (reply.hub !== remote || !own.generation && hub.ledger.seq(this.seed)) throw problemOf("state", "Missing board history for this copy.");
+    if (!link.sealed && hub.tables.history_control?.get(1) && !reply.capabilities?.includes("history-v1"))
+      throw problemOf("old", "This board requires shared history support on every full copy.");
     const { board, life, incarnation } = reply;
     const generation = own.generation ?? { board, life, incarnation };
     const info = negotiate({ ...sent, ...generation }, reply, hub.now(), {

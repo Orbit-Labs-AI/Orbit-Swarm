@@ -2,14 +2,14 @@
 
 <!-- Generated from the installed modules for 0.1.0-rc.3. Run node tools/docs.mjs --installed to refresh. -->
 
-Registration order follows `core/modules.mjs` (36 modules). Each entry lists declared tables, operations (verbs and reads), events, declared `needs`, and cross-module `hub.tables` / `hub.modules` references scanned from its files.
+Registration order follows `core/modules.mjs` (37 modules). Each entry lists declared tables, operations (verbs and reads), events, declared `needs`, and cross-module `hub.tables` / `hub.modules` references scanned from its files.
 
 Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 --- | --- | --- | --- | --- | --- | --- | ---
 `log` | 0 | 1 | 3 | 1 | 0 | 4 | 0
 `extension` | 3 | 4 | 2 | 2 | 0 | 1 | 0
 `type` | 2 | 4 | 3 | 7 | 0 | 5 | 2
-`peer` | 6 | 7 | 1 | 6 | 0 | 0 | 0
+`peer` | 6 | 7 | 1 | 6 | 0 | 1 | 0
 `node` | 8 | 0 | 0 | 0 | 0 | 1 | 3
 `lead` | 1 | 4 | 0 | 0 | 0 | 0 | 4
 `member` | 7 | 9 | 7 | 12 | 0 | 10 | 4
@@ -34,7 +34,7 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 `run` | 2 | 4 | 3 | 10 | 5 | 8 | 6
 `check` | 3 | 7 | 5 | 18 | 3 | 9 | 9
 `repo` | 11 | 8 | 5 | 21 | 8 | 11 | 7
-`dispatch` | 0 | 6 | 1 | 4 | 11 | 19 | 14
+`dispatch` | 0 | 6 | 1 | 4 | 11 | 20 | 14
 `search` | 2 | 0 | 1 | 0 | 1 | 1 | 0
 `board` | 6 | 2 | 6 | 4 | 15 | 4 | 6
 `human` | 21 | 27 | 9 | 28 | 6 | 11 | 11
@@ -42,6 +42,7 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 `watch` | 7 | 12 | 2 | 22 | 10 | 5 | 10
 `learn` | 0 | 0 | 0 | 2 | 0 | 4 | 1
 `translate` | 1 | 1 | 0 | 1 | 2 | 0 | 0
+`history` | 5 | 4 | 8 | 0 | 4 | 9 | 1
 
 ## `log`
 - **Files:** `modules/log.mjs`, `modules/log/told.mjs`
@@ -77,7 +78,7 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 - **Verbs:** `lead.take`, `link.add`, `link.check`, `link.cut`, `link.init`, `link.rename`, `zone.move`
 - **Reads:** `link.show` (`machines`)
 - **Events:** `machine.behind`, `machine.level`, `peer.drift`, `peer.filled`, `peer.gap`, `peer.split`
-- **Uses of others:** tables: none; modules: none
+- **Uses of others:** tables: `history_control` (history); modules: none
 
 ## `node`
 - **Files:** `modules/node.mjs`
@@ -302,7 +303,7 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 - **Verbs:** `next`, `prefer.add`, `prefer.drop`, `task.give`, `task.split`, `task.take`
 - **Reads:** `dispatch.show` (`choice`)
 - **Events:** `dispatch.aside`, `dispatch.chosen`, `dispatch.impossible`, `dispatch.possible`; listens to `alert.over`, `alert.told`, `board.cut`, `board.join`, `halt.off`, `halt.on`, `lease.lapsed`, `limit.back`, `limit.hit`, `machine.free`, `machine.full`, `prefer.*`, `price.set`, `proof.met`, `proof.needed`, `proof.undecided`, `proof.unmet`, `resource.*`, `session.asleep`, `session.closed`, `session.free`, `session.idle`, `session.opened`, `session.succeeded`, `session.waiting`, `session.working`, `setting.changed`, `share.*`, `task.*`, `zone.*`
-- **Uses of others:** tables: `attached` (node), `device` (member), `gate` (trouble), `halt` (human), `harness` (session), `lease` (resource), `node_line` (node), `notice` (human), `person` (member), `person_budget` (resource), `post` (post), `prefer` (share), `proof` (check), `resource` (resource), `run` (run), `session` (session), `share` (share), `task` (task), `zone` (zone); modules: `check`, `context`, `human`, `learn`, `post`, `repo`, `resource`, `run`, `session`, `share`, `stats`, `task`, `trouble`, `usage`
+- **Uses of others:** tables: `attached` (node), `device` (member), `gate` (trouble), `halt` (human), `harness` (session), `history_remote` (history), `lease` (resource), `node_line` (node), `notice` (human), `person` (member), `person_budget` (resource), `post` (post), `prefer` (share), `proof` (check), `resource` (resource), `run` (run), `session` (session), `share` (share), `task` (task), `zone` (zone); modules: `check`, `context`, `human`, `learn`, `post`, `repo`, `resource`, `run`, `session`, `share`, `stats`, `task`, `trouble`, `usage`
 
 ## `search`
 - **Files:** `modules/search.mjs`
@@ -366,6 +367,15 @@ Module | Tables | Verbs | Reads | Events | Needs | Other tables | Other modules
 - **Reads:** none
 - **Events:** `translation.failed`
 - **Uses of others:** tables: none; modules: none
+
+## `history`
+- **Files:** `modules/history.mjs` and 5 files under `modules/history/`
+- **Needs:** `task`, `context`, `message`, `session`
+- **Tables:** `history_batch`, `history_control`, `history_entry`, `history_outbox`, `history_remote`
+- **Verbs:** `history.disable`, `history.enable`, `history.input`, `history.publish`
+- **Reads:** `history.changes` (`history.changes`), `history.context` (`history.context`), `history.get` (`history.get`), `history.list` (`history.list`), `history.receipt` (`history.receipt`), `history.slice` (`history.slice`), `history.snapshot` (`history.snapshot`), `history.status` (`history.status`)
+- **Events:** none
+- **Uses of others:** tables: `artifact` (context), `lease` (resource), `message` (message), `node_line` (node), `proof` (check), `session` (session), `task` (task), `verdict` (check), `version` (context); modules: `zone`
 
 ## Core tables
 

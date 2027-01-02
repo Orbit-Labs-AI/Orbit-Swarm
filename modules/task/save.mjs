@@ -1,6 +1,7 @@
 import { fail } from "../../core/answer.mjs";
 import { scheduled } from "../../core/frame.mjs";
 import { current } from "./round.mjs";
+import { lateArtifact } from "../history/archive.mjs";
 
 const repoOf = hub => scheduled(() => hub.resting?.has("repo") ? null : hub.modules.repo);
 
@@ -129,6 +130,7 @@ export async function keepLate(hub, task, args, caller) {
       if (isMain) main = entry;
     }
     const latest = hub.tables.task.get(task.id) ?? task;
+    lateArtifact(hub, main?.id, task.id, caller.name, hand?.epoch ?? place?.epoch, hand?.round);
     const clock = new Date(latest.changed ?? hub.now()).toISOString().slice(11, 16);
     const reason = latest.owner ? `given to ${latest.owner} at ${clock}` : `already ${latest.state}`;
     const say = `T${task.number} was ${reason}; your work is kept as ${dir}/`;

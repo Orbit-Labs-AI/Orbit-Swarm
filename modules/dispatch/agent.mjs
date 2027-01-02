@@ -9,6 +9,7 @@ import { ended } from "./loan.mjs";
 import { stillAssigned } from "./purse.mjs";
 import { endRemote } from "./wire.mjs";
 import { controlOf } from "./member-agent.mjs";
+import { bindDelivery, delivery, registerDelivery } from "../history/member.mjs";
 
 const denied = () => fail("right", "An agent needs a current assignment on its own member device.");
 
@@ -18,7 +19,7 @@ async function waitFor(hub, name, kind) {
   if (job && job.state !== "done") await hub.work.wait(job.id);
 }
 
-async function* order(hub, { action, id, epoch, name, spec, query, text, batch }, from) {
+async function* order(hub, { action, id, epoch, name, spec, query, text, batch, request }, from) {
   const lease = hub.tables.lease.get(id), local = hub.modules.resource.here(hub);
   const profile = hub.tables.node_line.get(1);
   if (profile?.state !== "open" || profile.device !== hub.live.node?.device || from.trust !== "swarm" ||
@@ -44,6 +45,7 @@ async function* order(hub, { action, id, epoch, name, spec, query, text, batch }
     }
     if (action === "hand") {
       if (typeof text !== "string" || !text || batch?.ids && !Array.isArray(batch.ids)) denied();
+      registerDelivery(hub, lease, request, text);
       const token = batch?.ids?.length && digest([id, batch.ids]);
       const taken = token && prior.noted?.lastBatch === token || await hub.hand(prior, text, batch);
       if (token && taken) {
@@ -56,7 +58,10 @@ async function* order(hub, { action, id, epoch, name, spec, query, text, batch }
     if (!["hold", "go"].includes(action) || !spec?.key) denied();
     if (prior.noted?.controlled !== spec.key) hub.tx(() => {
       if (action === "hold") hub.modules.session.hold(hub, name, spec.why);
-      else hub.modules.session.go(hub, name, spec.text, spec.more);
+      else {
+        registerDelivery(hub, lease, spec.request, spec.text);
+        hub.modules.session.go(hub, name, spec.text, spec.more);
+      }
       const current = hub.tables.session.get(name);
       hub.tables.session.set(name, { noted: { ...current.noted, controlled: spec.key } });
     });
@@ -70,8 +75,10 @@ async function* order(hub, { action, id, epoch, name, spec, query, text, batch }
     const { harness, account, model, effort, role, text, title, boundary, required = [] } = spec;
     if (!hub.modules.context.approved(hub, profile.person, required))
       fail("right", "Review the kit on this device before starting the agent.");
+    registerDelivery(hub, lease, spec.request, spec.shared);
     hub.modules.session.open(hub, { name, key: id, person: lease.person, zone: lease.zone, lease: id,
-      epoch, slot: lease.what, role, boundary, trust: "work", harness, account, model, effort, text, title, kitApprovals: required });
+      epoch, slot: lease.what, role, boundary, trust: "work", harness, account, model, effort, text, title,
+      kitApprovals: required, shared: spec.shared });
   }
   await waitFor(hub, name, "launch");
   const row = hub.store.get("SELECT n,pid,ended FROM shift WHERE session=? AND lease=?", name, id);
@@ -228,7 +235,10 @@ export async function handAgent(hub, s, text, batch) {
   const lease = assigned(hub, s);
   if (lease?.state !== "held" || s.held || hub.modules.human?.halted(hub, s).length) return false;
   try {
-    const { taken } = await exchange(hub, lease, "hand", { text, batch });
+    const input = delivery(hub, s, lease, text, batch?.fullIds ?? batch?.ids,
+      [lease.id, "hand", batch?.ids?.length ? batch.ids : randomUUID()]);
+    bindDelivery(hub, input, lease);
+    const { taken } = await exchange(hub, lease, "hand", { text: input.text, request: input.request, batch });
     return taken === true;
   } catch (error) {
     if (error.status === 503 || error.status === 421 || hub.closing) return false;
@@ -269,15 +279,17 @@ export const agentJobs = {
       const kit = hub.modules.context.of(hub, current(), { required });
       const note = hub.modules.context.waitsNote(kit, hub.setting("userLanguage") === "zh");
       spec.text = [current().told, taskRows.length ? briefing(hub, taskRows, current()) : "", note].filter(Boolean).join("\n\n");
-      spec = { ...spec, required };
-      const specDigest = digest(spec);
       const existing = hub.tables.lease.get(claim.id);
+      const input = delivery(hub, current(), claim, "", [], [claim.id, "open", existing?.ended]);
+      spec = { ...spec, required, ...(input.request && { request: input.request, shared: input.text }) };
+      const specDigest = digest(spec);
       const request = existing && (existing.ended != null || existing.digest !== specDigest)
         ? { ...claim, id: proposal(hub, claim.on, { ...claim, id: undefined, digest: specDigest }).id, digest: specDigest }
         : { ...claim, digest: specDigest };
       await hub.modules.resource.claim(hub, { ...request, kitApprovals: required }, { signal });
       const lease = hub.tables.lease.get(request.id);
       if (!active()) return endAgent(hub, { ref: "session/" + claim.session });
+      bindDelivery(hub, input, lease);
       const receipt = await exchange(hub, lease, "open", { spec }, signal);
       if (!Number.isSafeInteger(receipt.shift) || receipt.shift < 1) throw Error("Invalid agent receipt");
       if (!active()) return endAgent(hub, { ref: "session/" + claim.session });
@@ -297,6 +309,11 @@ export const agentJobs = {
       if (pending && pending.key !== spec.key) return;
       const lease = assigned(hub, s);
       if (lease?.id !== id) return;
+      if (action === "go" && spec.text) {
+        const input = delivery(hub, s, lease, spec.text, [], [id, "go", spec.key]);
+        bindDelivery(hub, input, lease);
+        spec = { ...spec, text: input.text, request: input.request };
+      }
       const answer = await exchange(hub, lease, action, { spec }, signal);
       if (answer.key !== spec.key) throw Error("Invalid agent receipt");
       if (action === "hold") {

@@ -11,7 +11,7 @@ import { mix } from "../style.mjs";
 export const ARCHITECTURE_DOMAINS = Object.freeze({
   accessGate: ["surface", "board", "guard", "member"],
   messageBoard: ["message", "human", "translate"],
-  taskBoard: ["task", "session", "learn"],
+  taskBoard: ["task", "session", "history", "learn"],
   artifactLibrary: ["context", "search", "type", "extension"],
   dispatchBudgets: ["dispatch", "allowance", "price", "usage", "resource", "share", "machine"],
   zonesIsolation: ["zone", "post"],

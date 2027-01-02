@@ -1,6 +1,7 @@
 import { deliver } from "../../core/mail.mjs";
 import { digest } from "../../core/call.mjs";
 import { mask } from "../../core/scrub.mjs";
+import { acknowledgeHistory, pendingHistory, receiveHistory } from "../history/member.mjs";
 
 const states = new Set(["starting", "working", "idle", "waiting", "blocked", "held", "lost", "closed"]);
 
@@ -47,7 +48,7 @@ export function agentReports(hub, target, leases) {
         !hub.store.value("SELECT 1 FROM shift WHERE session=? AND n=? AND lease=?", s.name, s.shift, id)) continue;
     const { name, shift, state, step, context, used, window, turns, ended, why } = s;
     sessions.push({ lease: id, name, shift, state, step: label(step), context, used, window, turns,
-      ended: ended != null, why: label(why), controlled: s.noted?.controlled, ...pending(hub, s) });
+      ended: ended != null, why: label(why), controlled: s.noted?.controlled, ...pending(hub, s), ...pendingHistory(hub, lease) });
   }
   return sessions;
 }
@@ -93,7 +94,7 @@ export function receiveAgents(hub, node, person, packet, granted, settled = []) 
         ![turns, used, window].every(v => v == null || natural(v)) ||
         context != null && !Number.isFinite(context)) throw Error("invalid agent report");
     const sent = samplesOf(hub, s, entry.usage ?? []);
-    acknowledgements.push({ name, lease: lease.id, sent, more: !!entry.more });
+    acknowledgements.push({ name, lease: lease.id, sent, more: !!entry.more, ...receiveHistory(hub, lease, s, entry) });
     // The enclosing lease report already fences older (turn,n) pairs, including after a reconnect.
     const far = { lease: lease.id, turn: packet.turn, n: packet.n };
     const fields = { shift, opened: s.opened ?? hub.now(), turns, context, used, window,
@@ -147,9 +148,9 @@ export function receiveAgents(hub, node, person, packet, granted, settled = []) 
 }
 
 export function acknowledgeAgents(hub, answer) {
-  if (!answer?.sessions?.length) return;
+  if (!answer?.sessions?.length && !answer?.ack?.length) return;
   hub.tx(() => {
-    for (const { name, lease, sent, more } of answer.sessions) {
+    for (const { name, lease, sent, more, history } of answer.sessions ?? []) {
       const s = hub.tables.session.get(name);
       if (!s || hub.tables.lease.get(lease)?.session !== name) continue;
       const offsets = { ...s.noted?.sent };
@@ -160,7 +161,14 @@ export function acknowledgeAgents(hub, answer) {
         changed = true;
       }
       if (changed) hub.tables.session.set(name, { noted: { ...s.noted, sent: offsets } });
-      if (more && changed) reportSoon(hub, { ref: "session/" + name });
+      const delivered = acknowledgeHistory(hub, name, lease, history);
+      if (more && (changed || delivered)) reportSoon(hub, { ref: "session/" + name });
+    }
+    for (const id of answer.ack ?? []) {
+      const lease = hub.tables.lease.get(id);
+      if (lease?.ended == null || !lease.request.remote || !hub.tables.history_remote) continue;
+      hub.store.run("DELETE FROM history_remote WHERE lease=? AND actor=?", id, lease.session);
+      hub.store.run("DELETE FROM history_outbox WHERE lease=? AND actor=?", id, lease.session);
     }
   });
 }

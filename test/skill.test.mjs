@@ -84,6 +84,11 @@ test("B4 run bundled examples through the play board and check every installed c
     if (!steps.length) return;
     await t.test(path, async sub => {
       const { hub, caller } = await open(who, sub, false);
+      if (path === "docs/shared-history.md" || path === "docs/shared-history.zh-CN.md") {
+        await hub.start();
+        await hub.do("history.enable", {}, local);
+        assert.equal(hub.read("history.status").active, true);
+      }
       const actors = new Map([[who, caller]]);
       const actorFor = name => {
         if (actors.has(name)) return actors.get(name);
@@ -147,7 +152,8 @@ test("B4 run bundled examples through the play board and check every installed c
     lines.push({
       command: line.slice(6),
       line: fn.name + ".eg:" + (i + 1),
-      ...(["lead.show", "member.request"].includes(fn.name) && { expected: "state" })
+      ...(["lead.show", "member.request", "history.changes", "history.context", "history.get", "history.list",
+        "history.receipt", "history.slice", "history.snapshot"].includes(fn.name) && { expected: "state" })
     });
   }
   await page("commands", lines, "user");

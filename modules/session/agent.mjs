@@ -1,8 +1,9 @@
 import { enqueue } from "./report.mjs";
+import { checkDelivery, saveStage } from "../history/execution.mjs";
 
 export function packet(lines, act) {
   const ids = act?.do === "say" ? act.ids : null;
-  return { lines, ids: ids ?? [], begun: false };
+  return { lines, ids: ids ?? [], begun: false, ...(act?.manifest && { manifest: act.manifest }) };
 }
 
 function remaining(box, heard) {
@@ -34,8 +35,14 @@ export async function flush(hub, change, send) {
   await hub.flushed();
   const current = change()?.outbox?.find(item => !item.sent);
   if (!current?.begun) return false;
-  await send(entry.lines);
+  checkDelivery(hub, entry.manifest);
+  try { await send(entry.lines); }
+  catch (error) {
+    if (entry.manifest) hub.tx(() => saveStage(hub, entry.manifest, "unknown"));
+    throw error;
+  }
   hub.tx(() => {
+    if (entry.manifest) saveStage(hub, entry.manifest, "sent");
     const row = change();
     const index = row?.outbox?.findIndex(item => !item.sent);
     if (index == null || index < 0 || !row.outbox[index].begun) return;
@@ -60,6 +67,7 @@ function factsOf(shift, facts, sample) {
         break;
       case "began": state("working"); break;
       case "heard": sample.heard.push(...f.ids); break;
+      case "observed": break;
       case "said": sample.said = (sample.said ?? "") + f.text; break;
       case "step": {
         shift.seen = { ...shift.seen, step: f.id };

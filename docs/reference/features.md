@@ -10,11 +10,11 @@ Generated from the single source of truth `docs/reference/features.json` and ver
 
 | Metric | Count | Verified Against |
 | --- | --- | --- |
-| Cataloged features | 68 (21 categories, 4 layers) | `docs/reference/features.json` |
-| Registered modules | 36 / 36 | [modules.md](../modules.md) |
+| Cataloged features | 69 (21 categories, 4 layers) | `docs/reference/features.json` |
+| Registered modules | 37 / 37 | [modules.md](../modules.md) |
 | Core SQLite tables | 29 / 29 | `core/*.mjs` |
-| Command functions | 331 / 331 (224 verbs / 107 reads) | [commands.md](../commands.md) |
-| HTTP routes | 411 (307 endpoint sections) | [http.md](../http.md) |
+| Command functions | 343 / 343 (228 verbs / 115 reads) | [commands.md](../commands.md) |
+| HTTP routes | 431 (319 endpoint sections) | [http.md](../http.md) |
 | Error codes | 19 | [errors.md](../errors.md) |
 | Agent harnesses | 10 coding (3 native + 7 ACP) + 1 built-in play | `harness/index.mjs` / `harness/acp.json` |
 
@@ -23,7 +23,7 @@ Generated from the single source of truth `docs/reference/features.json` and ver
 | Layer | Scope | Categories | Features |
 | --- | --- | --- | --- |
 | [Kernel, Storage & Cluster](#kernel-storage--cluster) | Single-file SQLite hub, supervised keeper, content-addressed objects, replicated ledger, quorum election, scoped access, and custom schema extensions. | 5 | 21 |
-| [Boards: Messages, Tasks, Library & Team](#boards-messages-tasks-library--team) | Structured collaboration boards for directed threads, dependency-enforced tasks, versioned knowledge kits, agent posts, and human attention queues. | 4 | 15 |
+| [Boards: Messages, Tasks, Library & Team](#boards-messages-tasks-library--team) | Structured collaboration boards for directed threads, dependency-enforced tasks, versioned knowledge kits, agent posts, and human attention queues. | 4 | 16 |
 | [Execution: Harnesses, Walls, Checks, Repo & Runs](#execution-harnesses-walls-checks-repo--runs) | Isolated coding-agent execution across built-in and ACP harnesses, OS sandbox walls, leased resources, independent proof checks, and batched Git landing. | 6 | 16 |
 | [Operations: Web UI, Sky, Mobile, Security, Telemetry & Updates](#operations-web-ui-sky-mobile-security-telemetry--updates) | Browser workbench, Sky topology replay, unified CLI/HTTP/MCP APIs, PWA mobile pairing, prompt-injection guards, trouble recovery, analytics, and signed updates. | 6 | 16 |
 
@@ -63,6 +63,7 @@ Structured collaboration boards for directed threads, dependency-enforced tasks,
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `MSG-01` | Messages | Directed Messages, Threads & Receipts | Routes durable messages to agents, posts, zones, or people with thread grouping, forwarding, withdrawal, read receipts, and directory lookup. | `swarm send`<br>`swarm say`<br>`swarm thread` (9 cmds) | GET/HEAD reads never mark messages seen; every delivery records per-recipient receipts in SQLite. | `0.1.0-rc.1` | [Messages & questions](../wiki/04-messages-and-questions.md) |
 | `MSG-02` | Messages | Structured Questions, Waits & Decisions | Lets agents ask peers first and escalate to humans with deadlines, structured choices, blocking waits, and recorded decision outcomes. | `swarm ask`<br>`swarm answer`<br>`swarm inbox` (4 cmds) | Every question keeps its deadline and decision trail; MCP waits resume safely via continuation tokens. | `0.1.0-rc.1` | [Messages & questions](../wiki/04-messages-and-questions.md), [Answer guide](../guide/answer.md) |
+| `MSG-03` | Messages | Shared Session History | Retains task changes, message references, artifact versions and execution summaries in their original commits. Agents select authorized context by task and record input receipts. | `swarm history status`<br>`swarm history context`<br>`swarm history publish` (12 cmds) | The owner opts in. Reads recheck visibility. Commit dependencies and explicit evidence links are separate. | `experimental` | [Shared history](../shared-history.md) |
 | `TSK-01` | Tasks | Task Lifecycle & State Machine | Tracks tasks from creation through ready, in progress, in test, landing, done, on hold, failed, reopened, or dropped with explicit hand-ins. | `swarm task add`<br>`swarm task hand`<br>`swarm task list` (12 cmds) | Author self-approval is blocked; failed verdicts return tasks with reason and rework counts. | `0.1.0-rc.1` | [Requests & tasks](../wiki/02-requests-and-tasks.md) |
 | `TSK-02` | Tasks | Dependency Graph, Conditions & Rollups | Models blocking edges, extra acceptance conditions, ancestor/descendant chains, and module-level progress rollups across zones. | `swarm task graph`<br>`swarm condition add`<br>`swarm module list` (5 cmds) | Reopening or revising a child task stops premature verification or landing of its ancestors. | `0.1.0-rc.1` | [Requests & tasks](../wiki/02-requests-and-tasks.md) |
 | `TSK-03` | Tasks | Request Points & Task-Book Planning | Turns numbered user requirement lists into tracked points and validates task-book diffs before applying plans. | `swarm order`<br>`swarm plan check`<br>`swarm plan load` (9 cmds) | Plans that omit an active requirement point are rejected; points keep stable numbers through final human acceptance. | `0.1.0-rc.1` | [Request guide](../guide/request.md), [Requests & tasks](../wiki/02-requests-and-tasks.md) |
@@ -181,6 +182,7 @@ Listed in `core/modules.mjs` registration order with counts matching [modules.md
 | [`watch`](../modules.md#watch) | 7 | 12 | 2 | 22 | `STR-01`, `STR-02`, `STR-03`, `WEB-03`, `SEC-02` |
 | [`learn`](../modules.md#learn) | 0 | 0 | 0 | 2 | `HRN-05` |
 | [`translate`](../modules.md#translate) | 1 | 1 | 0 | 1 | `EXT-03` |
+| [`history`](../modules.md#history) | 5 | 4 | 8 | 0 | `MSG-03` |
 
 ## Core Tables
 
@@ -193,7 +195,7 @@ Listed in `core/modules.mjs` registration order with counts matching [modules.md
 
 ## Command Coverage
 
-Every live command (331 total) maps to exactly one feature row; full flags and examples live in [commands.md](../commands.md).
+Every live command (343 total) maps to exactly one feature row; full flags and examples live in [commands.md](../commands.md).
 
 | Feature ID | Count | Commands |
 | --- | --- | --- |
@@ -216,6 +218,7 @@ Every live command (331 total) maps to exactly one feature row; full flags and e
 | `EXT-03` | 1 | [`translate`](../commands.md#translate) |
 | `MSG-01` | 9 | [`send`](../commands.md#send), [`say`](../commands.md#say), [`forward`](../commands.md#forward), [`withdraw`](../commands.md#withdraw), [`seen`](../commands.md#seen), [`thread`](../commands.md#thread), [`message list`](../commands.md#message-list), [`message show`](../commands.md#message-show), [`address list`](../commands.md#address-list) |
 | `MSG-02` | 4 | [`ask`](../commands.md#ask), [`answer`](../commands.md#answer), [`wait`](../commands.md#wait), [`inbox`](../commands.md#inbox) |
+| `MSG-03` | 12 | [`history enable`](../commands.md#history-enable), [`history disable`](../commands.md#history-disable), [`history status`](../commands.md#history-status), [`history snapshot`](../commands.md#history-snapshot), [`history list`](../commands.md#history-list), [`history changes`](../commands.md#history-changes), [`history get`](../commands.md#history-get), [`history slice`](../commands.md#history-slice), [`history context`](../commands.md#history-context), [`history publish`](../commands.md#history-publish), [`history input`](../commands.md#history-input), [`history receipt`](../commands.md#history-receipt) |
 | `TSK-01` | 12 | [`task add`](../commands.md#task-add), [`task set`](../commands.md#task-set), [`task show`](../commands.md#task-show), [`task list`](../commands.md#task-list), [`task hand`](../commands.md#task-hand), [`task accept`](../commands.md#task-accept), [`task pass`](../commands.md#task-pass), [`task fail`](../commands.md#task-fail), [`task hold`](../commands.md#task-hold), [`task free`](../commands.md#task-free), [`task reopen`](../commands.md#task-reopen), [`task drop`](../commands.md#task-drop) |
 | `TSK-02` | 5 | [`task graph`](../commands.md#task-graph), [`task chain`](../commands.md#task-chain), [`condition add`](../commands.md#condition-add), [`condition drop`](../commands.md#condition-drop), [`module list`](../commands.md#module-list) |
 | `TSK-03` | 9 | [`order`](../commands.md#order), [`point add`](../commands.md#point-add), [`point set`](../commands.md#point-set), [`point mark`](../commands.md#point-mark), [`point reopen`](../commands.md#point-reopen), [`point drop`](../commands.md#point-drop), [`point list`](../commands.md#point-list), [`plan check`](../commands.md#plan-check), [`plan load`](../commands.md#plan-load) |

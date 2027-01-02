@@ -300,6 +300,9 @@ export function through(hub, who) {
   return {
     get access() { return current(); },
     logPosition(value) { return logPosition(hub, current().caller, value); },
+    sharedHistory(method, args) {
+      return hub.modules.history.project(hub, current().caller, method, args);
+    },
     get live() { current(); return live; },
     get guests() { return current().human && !!hub.live.public?.guests; },
     audience: target => hub.modules.member.audience(hub, current().caller, target),

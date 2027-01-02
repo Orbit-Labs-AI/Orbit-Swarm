@@ -15,12 +15,15 @@ const kernelEvents = {
 };
 
 const rights = new Set(["see", "say", "work", "lead", "admin", "own"]);
+const contributions = new Set(["ask", "answer", "say", "send", "write", "task.add", "task.take",
+  "task.hand", "task.pass", "task.fail", "history.publish"]);
 function operations(m, field, extra) {
   const shared = field === "verbs" && Object.values(m.tables ?? {}).some(table => table.writer);
   return Object.entries(m[field] ?? {}).map(([name, given]) => {
     const where = m.name + " " + field + "." + name;
     if (!rights.has(given.right)) throw Error(where + " needs a right");
     try {
+      if (field === "verbs" && contributions.has(name)) given = { ...given, args: given.args + " --history:json" };
       const parts = declare(given.args, { extra });
       if (shared && given.at == null) throw Error("a shared write must name its writer with at");
       return [name, { ...given, name, module: m.name, parts }];

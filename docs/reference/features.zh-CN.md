@@ -10,11 +10,11 @@
 
 | 指标 | 数量 | 对照来源 |
 | --- | --- | --- |
-| 功能条目 | 68（21 个分类，4 层） | `docs/reference/features.json` |
-| 注册模块 | 36 / 36 | [modules.md（英文）](../modules.md) |
+| 功能条目 | 69（21 个分类，4 层） | `docs/reference/features.json` |
+| 注册模块 | 37 / 37 | [modules.md（英文）](../modules.md) |
 | 核心 SQLite 表 | 29 / 29 | `core/*.mjs` |
-| 命令函数 | 331 / 331（224 写 / 107 读） | [commands.md（英文）](../commands.md) |
-| HTTP 路由 | 411（307 个端点节） | [http.md（英文）](../http.md) |
+| 命令函数 | 343 / 343（228 写 / 115 读） | [commands.md（英文）](../commands.md) |
+| HTTP 路由 | 431（319 个端点节） | [http.md（英文）](../http.md) |
 | 错误码 | 19 | [errors.md（英文）](../errors.md) |
 | Agent Harness | 10 编程（3 原生 + 7 ACP）+ 1 内置 play | `harness/index.mjs` / `harness/acp.json` |
 
@@ -23,7 +23,7 @@
 | 层级 | 职责 | 分类数 | 功能数 |
 | --- | --- | --- | --- |
 | [内核、存储与集群](#内核存储与集群) | 单文件 SQLite 调度服务、守护进程、内容寻址对象库、多机账本复制、多数派选举、分层权限与自定义类型扩展。 | 5 | 21 |
-| [看板：消息、任务、资料库与团队](#看板消息任务资料库与团队) | 围绕定向消息、依赖驱动的任务状态机、版本化资料库、Agent 岗位与人工待办队列构建的协作看板。 | 4 | 15 |
+| [看板：消息、任务、资料库与团队](#看板消息任务资料库与团队) | 围绕定向消息、依赖驱动的任务状态机、版本化资料库、Agent 岗位与人工待办队列构建的协作看板。 | 4 | 16 |
 | [执行：Harness、隔离墙、检查、代码库与运行](#执行harness隔离墙检查代码库与运行) | 面向内置与 ACP Harness 的隔离执行、操作系统沙箱隔离墙、资源租约、独立检查证明与批量 Git 合入主线。 | 6 | 16 |
 | [运维：Web 界面、星空、移动端、安全、遥测与更新](#运维web-界面星空移动端安全遥测与更新) | Web 工作台、星空拓扑与历史回放、统一 CLI/HTTP/MCP 接口、PWA 移动端配对、注入防护、故障自愈、统计分析与签名更新。 | 6 | 16 |
 
@@ -63,6 +63,7 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `MSG-01` | 消息 | 定向消息、会话线程与回执 | 向 Agent、岗位、分区或成员投递持久化消息，支持线程聚合、转发、撤回、已读回执与地址查询。 | `swarm send`<br>`swarm say`<br>`swarm thread`（共 9 条命令） | GET/HEAD 读取绝不触发已读标记；每次投递均在 SQLite 记录逐接收者回执。 | `0.1.0-rc.1` | [消息与提问](../wiki/04-messages-and-questions.zh-CN.md) |
 | `MSG-02` | 消息 | 结构化提问、等待与决策 | 允许 Agent 先向同行提问、再按期限升级至人工，支持预设选项、阻塞等待与持久化决策记录。 | `swarm ask`<br>`swarm answer`<br>`swarm inbox`（共 4 条命令） | 每条提问保留期限与决策轨迹；MCP 等待支持通过 continuation 令牌安全恢复。 | `0.1.0-rc.1` | [消息与提问](../wiki/04-messages-and-questions.zh-CN.md), [回答与决定教程](../guide/answer.zh-CN.md) |
+| `MSG-03` | 消息 | 共享会话历史 | 在原提交中保留任务变化、消息引用、资料版本和执行摘要。Agent 按任务选取有权读取的上下文并登记输入回执。 | `swarm history status`<br>`swarm history context`<br>`swarm history publish`（共 12 条命令） | 由所有者显式启用。读取时重新校验权限，分别记录提交依赖与显式证据引用。 | `experimental` | [共享历史](../shared-history.zh-CN.md) |
 | `TSK-01` | 任务 | 任务生命周期与状态机 | 管理任务从创建到可开始、进行中、测试中、合入中、已完成、已暂停、失败、重开与已取消的完整状态流转。 | `swarm task add`<br>`swarm task hand`<br>`swarm task list`（共 12 条命令） | 禁止开发者自审通过；未通过的测试结论会连同原因与返工次数退回任务。 | `0.1.0-rc.1` | [需求与任务](../wiki/02-requests-and-tasks.zh-CN.md) |
 | `TSK-02` | 任务 | 依赖图、验收条件与模块汇总 | 维护任务前置依赖边、附加验收条件、上下游链路以及跨分区的模块进度汇总。 | `swarm task graph`<br>`swarm condition add`<br>`swarm module list`（共 5 条命令） | 修订或重开子任务时会阻止其上级任务被提前验证或合入主线。 | `0.1.0-rc.1` | [需求与任务](../wiki/02-requests-and-tasks.zh-CN.md) |
 | `TSK-03` | 任务 | 需求条目与任务书导入 | 将用户输入的编号需求列表转为持久跟踪条目，并在应用任务书前校验覆盖完整性与变更差异。 | `swarm order`<br>`swarm plan check`<br>`swarm plan load`（共 9 条命令） | 遗漏任一有效需求条目的计划会被拒收；条目编号保持不变直至人工最终验收。 | `0.1.0-rc.1` | [提出需求教程](../guide/request.zh-CN.md), [需求与任务](../wiki/02-requests-and-tasks.zh-CN.md) |
@@ -181,6 +182,7 @@ Web 工作台、星空拓扑与历史回放、统一 CLI/HTTP/MCP 接口、PWA �
 | [`watch`](../modules.md#watch) | 7 | 12 | 2 | 22 | `STR-01`, `STR-02`, `STR-03`, `WEB-03`, `SEC-02` |
 | [`learn`](../modules.md#learn) | 0 | 0 | 0 | 2 | `HRN-05` |
 | [`translate`](../modules.md#translate) | 1 | 1 | 0 | 1 | `EXT-03` |
+| [`history`](../modules.md#history) | 5 | 4 | 8 | 0 | `MSG-03` |
 
 ## 核心数据表
 
@@ -193,7 +195,7 @@ Web 工作台、星空拓扑与历史回放、统一 CLI/HTTP/MCP 接口、PWA �
 
 ## 命令覆盖清单
 
-以下清单按功能编号列出全部实时命令（共 331 条），每条命令均校验存在且仅归属一个功能行；完整参数见 [commands.md（英文）](../commands.md)。
+以下清单按功能编号列出全部实时命令（共 343 条），每条命令均校验存在且仅归属一个功能行；完整参数见 [commands.md（英文）](../commands.md)。
 
 | 功能编号 | 命令数 | 命令 |
 | --- | --- | --- |
@@ -216,6 +218,7 @@ Web 工作台、星空拓扑与历史回放、统一 CLI/HTTP/MCP 接口、PWA �
 | `EXT-03` | 1 | [`translate`](../commands.md#translate) |
 | `MSG-01` | 9 | [`send`](../commands.md#send), [`say`](../commands.md#say), [`forward`](../commands.md#forward), [`withdraw`](../commands.md#withdraw), [`seen`](../commands.md#seen), [`thread`](../commands.md#thread), [`message list`](../commands.md#message-list), [`message show`](../commands.md#message-show), [`address list`](../commands.md#address-list) |
 | `MSG-02` | 4 | [`ask`](../commands.md#ask), [`answer`](../commands.md#answer), [`wait`](../commands.md#wait), [`inbox`](../commands.md#inbox) |
+| `MSG-03` | 12 | [`history enable`](../commands.md#history-enable), [`history disable`](../commands.md#history-disable), [`history status`](../commands.md#history-status), [`history snapshot`](../commands.md#history-snapshot), [`history list`](../commands.md#history-list), [`history changes`](../commands.md#history-changes), [`history get`](../commands.md#history-get), [`history slice`](../commands.md#history-slice), [`history context`](../commands.md#history-context), [`history publish`](../commands.md#history-publish), [`history input`](../commands.md#history-input), [`history receipt`](../commands.md#history-receipt) |
 | `TSK-01` | 12 | [`task add`](../commands.md#task-add), [`task set`](../commands.md#task-set), [`task show`](../commands.md#task-show), [`task list`](../commands.md#task-list), [`task hand`](../commands.md#task-hand), [`task accept`](../commands.md#task-accept), [`task pass`](../commands.md#task-pass), [`task fail`](../commands.md#task-fail), [`task hold`](../commands.md#task-hold), [`task free`](../commands.md#task-free), [`task reopen`](../commands.md#task-reopen), [`task drop`](../commands.md#task-drop) |
 | `TSK-02` | 5 | [`task graph`](../commands.md#task-graph), [`task chain`](../commands.md#task-chain), [`condition add`](../commands.md#condition-add), [`condition drop`](../commands.md#condition-drop), [`module list`](../commands.md#module-list) |
 | `TSK-03` | 9 | [`order`](../commands.md#order), [`point add`](../commands.md#point-add), [`point set`](../commands.md#point-set), [`point mark`](../commands.md#point-mark), [`point reopen`](../commands.md#point-reopen), [`point drop`](../commands.md#point-drop), [`point list`](../commands.md#point-list), [`plan check`](../commands.md#plan-check), [`plan load`](../commands.md#plan-load) |

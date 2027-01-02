@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { empty, fact } from "./shape.mjs";
-import { fault, responses } from "./wire.mjs";
+import { fault, observed, responses } from "./wire.mjs";
 
 const rpc = body => JSON.stringify({ jsonrpc: "2.0", ...body });
 const request = (w, method, params) => rpc({ method, params, id: ++w.id });
@@ -250,6 +250,10 @@ function update(u, w, add) {
   if (!u) return false;
   const id = u.toolCallId;
   const text = u.content?.type === "text" && u.content.text;
+  if (u.sessionUpdate === "user_message_chunk" && text) {
+    const request = observed(w, text);
+    if (request) add("observed", { request });
+  }
   if (w.ids && (["agent_message_chunk", "tool_call", "agent_thought_chunk"].includes(u.sessionUpdate) ||
       (u.sessionUpdate === "user_message_chunk" && text && w.ids.length && w.ids.every(i => text.includes("[#" + i + "]"))))) {
     add("began");

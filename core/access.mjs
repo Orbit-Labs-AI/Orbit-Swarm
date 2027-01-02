@@ -302,6 +302,7 @@ function prepare(hub, name, given, who, batch) {
   if (batch && (!canTransact(fn) || fn.issues || fn.final && !given.dry || fn.secret))
     throw fail(400, "this command cannot be part of an atomic batch");
   const { args, place } = resolve({ ...context, hub }, fn, argumentsOf(fn, given, hub.now()), false);
+  if (args.history && batch) throw fail(400, "submit a history contribution as one command");
   checkOpAside(hub, fn, context.scope, { args, place: place ?? args.zone, isWrite: true, name });
   const caller = principal(context);
   Object.assign(caller, { dry: !!(given.dry ?? caller.dry), cwd: given.cwd, signal: who?.signal ?? given.signal, tell: who?.tell ?? given.tell, stdin: given.stdin, key: given.key ?? given.once });
@@ -391,6 +392,8 @@ export async function doVerb(hub, name, input = {}, who, call) {
   }
   const work = prepare(hub, name, given, who, false);
   const { fn, caller } = work, parts = inputs(work);
+  const history = work.args.history;
+  if (history) delete work.args.history;
   if (given.dry && !canPreview({ ...fn, kind: "verb" })) throw fail(400, "this command has no preview");
   const current = ticket(hub, caller);
   function reauthorize(before = false) {
@@ -421,8 +424,17 @@ export async function doVerb(hub, name, input = {}, who, call) {
     // Worker evidence belongs to the executing hub. Never accept it from the request or forward it to a peer.
     const verified = fn.validate ? await fn.validate(hub, args, caller) : undefined;
     recheck();
+    const checkHistory = () => {
+      if (history) {
+        if (!hub.modules.history) throw fail(426, "shared history is unavailable");
+        const citations = hub.modules.history.validate(hub, caller, args, history);
+        if (entry) Object.assign(entry, { citations, history: true });
+        caller.citations = citations;
+      }
+    };
     const invoke = () => {
       if (secret !== undefined) Object.defineProperty(caller, "secret", { value: secret });
+      checkHistory();
       return hub.measure(name, () => fn.run(hub, args, caller, verified));
     };
     caller.intent = entry ? entry.base : fn.bind?.(hub, args, caller);
@@ -432,7 +444,10 @@ export async function doVerb(hub, name, input = {}, who, call) {
     if (fn.waits && (fn.async || types.isAsyncFunction(declaredRun ?? fn.run))) {
       caller.commit = (task, act) => {
         recheck();
-        const commit = () => act !== undefined && guard(act) || task();
+        const commit = () => {
+          checkHistory();
+          return act !== undefined && guard(act) || task();
+        };
         if (given.dry) return hub.commit(commit, { dry: true });
         work.writable();
         return hub.commit(commit, { key: entry?.key, device: entry?.end, caller: caller.name, call: entry?.of, entry, issues: issuesSecret(fn, args) });

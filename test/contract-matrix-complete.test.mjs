@@ -208,8 +208,8 @@ function mcpHarness(client) {
   return { session, sent, send };
 }
 
-test("all 36 registered modules declare valid, unique verbs and reads with matching schemas and examples", t => {
-  assert.equal(MODULES.length, 36);
+test("all 37 registered modules declare valid, unique verbs and reads with matching schemas and examples", t => {
+  assert.equal(MODULES.length, 37);
   const seenMod = new Set();
   for (const mod of MODULES) {
     assert.ok(mod?.name && typeof mod.name === "string");

@@ -167,6 +167,7 @@ export class Ledger {
     const { writer, zone, home } = spec;
     // A harness-free program and its device are issued and revoked in one group decision.
     if (this.rows.inGroup(table, row.origin)) return this.group;
+    if (writer === "archive") return row.source;
     if (table === "ended") {
       const moving = this.homeOf(row.zone, seen);
       if (moving.epoch === row.epoch && moving.was === row.by && zoneWriter(this, row.zone, seen) === row.by) return row.by;
@@ -239,7 +240,7 @@ export class Ledger {
       this.store.exec("DELETE FROM recording");
       return result;
     }
-    if (!stage && !call?.end && !news.events.some(e => this.sharedEvent(e.kind))
+    if (!stage && !call?.end && !news.contributions?.length && !news.events.some(e => this.sharedEvent(e.kind))
         && !this.store.value("SELECT 1 FROM changed LIMIT 1")) {
       this.store.exec("DELETE FROM recording");
       return result;
@@ -258,6 +259,7 @@ export class Ledger {
     // The case is durable, but approval must still be able to execute the original key.
     const review = call?.end && result?.[pendingReview];
     if (call?.end && !review) line.call = evidence(this.hub, call, result, !!stage);
+    this.hub.captureHistory?.(this, line, news.contributions, call);
     if (line.rows.length || line.events.length || line.call || stage) {
       if (line.rows.length && !line.seen[this.seed]) throw Error("wait for the first board snapshot before writing here");
       for (const e of line.events) if (e.ref) refs.add(e.ref);

@@ -1,0 +1,25 @@
+{
+  "v": 1,
+  "session_id": "test-board",
+  "rows": [
+    {"id":"c1","parents":[],"entries":[
+      {"id":"q","kind":"message.sent","actor":"ada","ref":"message/1","summary":"Which format?"}
+    ]},
+    {"id":"c2","parents":["c1"],"entries":[
+      {"id":"a","kind":"message.sent","actor":"ben","ref":"message/1065","summary":"Use format 3.","links":[{"kind":"replies_to","target":"q"}]},
+      {"id":"closed","kind":"message.closed","actor":"hub","ref":"message/1","links":[{"kind":"reports","target":"a"}]}
+    ]},
+    {"id":"c3","parents":["c2"],"entries":[
+      {"id":"x","kind":"context.written","actor":"ada","ref":"artifact/7","version":3,"links":[{"kind":"cites","target":"a"}]}
+    ]},
+    {"id":"c4","parents":["c2"],"entries":[
+      {"id":"y","kind":"message.sent","actor":"cy","ref":"message/2","summary":"Independent check"}
+    ]},
+    {"id":"c5","parents":["c3","c4"],"entries":[
+      {"id":"observed","kind":"input.observed","actor":"ada","ref":"session/ada","binding":{"stream":"streamA","shift":"ada/1","task":"T12","round":1,"slot":"work","epoch":[2,3]},"links":[{"kind":"includes","target":"a"},{"kind":"includes","target":"x"}]}
+    ]},
+    {"id":"c6","parents":["c5"],"entries":[
+      {"id":"result","kind":"contribution.result","actor":"ada","ref":"task/T12","links":[{"kind":"cites","target":"observed"}]}
+    ]}
+  ]
+}

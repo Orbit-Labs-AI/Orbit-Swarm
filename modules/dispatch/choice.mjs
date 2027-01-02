@@ -21,17 +21,24 @@ function accountSupply(hub, offer, reported) {
   return reported?.resource ?? resource.effective(hub, resource.accountFor(hub, offer));
 }
 
+function linkedPeer(hub, r, here, owner) {
+  return r.node !== here && r.person === owner && !hub.tables.device?.get(r.node);
+}
+
+function machineWalls(supplies, r) {
+  const sandboxes = supplies.filter(x => x.resource.kind === "sandbox" && x.resource.node === r.node).flatMap(x => x.resource.has ?? []);
+  return sandboxes.length ? [...new Set([...(r.has ?? []), ...sandboxes])] : r.has;
+}
+
 export function offersFor(hub, claim) {
   const here = hub.modules.resource.here(hub);
   const supplies = hub.modules.resource.usable(hub, claim);
   const boardOwner = hub.modules.resource.owner(hub);
-  const isRemotePeer = r => r.node !== here && r.person === boardOwner && !hub.tables.device?.get(r.node);
-  const machines = supplies.filter(x => x.resource.kind === "machine" && (!claim.agent || !isRemotePeer(x.resource)));
+  const machines = supplies.filter(({ resource: r }) => r.kind === "machine" && (!claim.agent || !linkedPeer(hub, r, here, boardOwner)));
   const machineIds = new Set(machines.map(x => x.resource.node));
   const models = claim.agent ? harnessOffers(hub, { person: claim.person, zone: claim.zone, machines: machineIds }) : null;
   return machines.flatMap(({ resource: r, free, most, share }) => {
-    const sandboxes = supplies.filter(x => x.resource.kind === "sandbox" && x.resource.node === r.node).flatMap(x => x.resource.has ?? []);
-    const walls = sandboxes.length ? [...new Set([...(r.has ?? []), ...sandboxes])] : r.has;
+    const walls = machineWalls(supplies, r);
     const thereUntil = claim.agent && !claim.byHand ? personUsingUntil(hub, r, hub.now()) : null;
     const place = { machine: r.node, person: r.person, share, free, most, has: r.has, walls,
       away: r.state !== "ready", battery: Boolean(claim.agent && r.load?.battery < 0.4),
@@ -60,8 +67,25 @@ export function hold(hub, claim) {
   if (hub.modules.stats?.held?.(hub, claim.zone)) return { for: "person", say: "this zone is on hold", lasting: false };
 }
 
+function availability(hub, claim, options, tz) {
+  const failure = reason(claim, options, tz);
+  if (failure?.for !== "machine" || !claim.agent || !claim.on || claim.person !== hub.modules.resource.owner(hub))
+    return failure;
+
+  // A linked Hub cannot run our interactive agents. Only use its status to explain an explicit placement.
+  const wanted = [claim.on].flat(), here = hub.modules.resource.here(hub);
+  const supplies = hub.modules.resource.usable(hub, claim), offline = [];
+  for (const { resource: r, most, free } of supplies) {
+    if (r.kind !== "machine" || r.state !== "away" || !wanted.includes(r.node) || !linkedPeer(hub, r, here, claim.person)) continue;
+    offline.push({ machine: r.node, person: r.person, most, free, has: r.has, walls: machineWalls(supplies, r),
+      away: true, until: r.off?.until });
+  }
+  const wait = offline.length && reason(claim, offline, tz);
+  return wait?.for === "away" ? wait : failure;
+}
+
 export function may(hub, claim) {
-  return hold(hub, claim) ?? reason(claim, offersFor(hub, claim), hub.setting("tz"));
+  return hold(hub, claim) ?? availability(hub, claim, offersFor(hub, claim), hub.setting("tz"));
 }
 
 export const RUNNING = "era IS NULL AND ended IS NULL AND after IS NULL AND (state IN ('starting', 'working') OR role = 'lead')";
@@ -366,7 +390,7 @@ export function assessTask(hub, task, { estimates, ctx } = {}) {
   let cached = cKey ? ctx.choicesCache.get(cKey) : undefined;
   if (!cached) {
     const options = choices(hub, task, request, undefined, ctx);
-    const baseFailure = reason(request, options, tz);
+    const baseFailure = availability(hub, request, options, tz);
     const available = options.filter(o => !ask(request, o));
     cached = { options, baseFailure, available };
     if (cKey) ctx.choicesCache.set(cKey, cached);
@@ -463,8 +487,7 @@ export function choices(hub, task, request, ignore, ctx) {
   const node = ctx ? ctx.here : hub.modules.resource.here(hub), role = ctx ? ctx.role(task) : roleOf(hub, task);
   const supplies = hub.modules.resource.usable(hub, request);
   const boardOwner = ctx ? ctx.owner : hub.modules.resource.owner(hub);
-  const isRemotePeer = r => r.node !== node && r.person === boardOwner && !hub.tables.device?.get(r.node);
-  const machines = supplies.filter(x => x.resource.kind === "machine" && (!request.agent || !isRemotePeer(x.resource)));
+  const machines = supplies.filter(({ resource: r }) => r.kind === "machine" && (!request.agent || !linkedPeer(hub, r, node, boardOwner)));
   const fallback = !machines.length && request.person === (ctx ? ctx.owner : hub.modules.resource.owner(hub));
   if (!machines.length && !fallback) return [];
   const places = fallback ? [{ resource: { id: node, node, person: request.person, state: "ready" } }] : machines;
@@ -473,8 +496,7 @@ export function choices(hub, task, request, ignore, ctx) {
   const ranking = models.length && !request.agent.model ? rank(hub, { ...task, kind: role }) : undefined;
   return places.flatMap(m => {
     const r = m.resource, host = r.node;
-    const sandboxes = supplies.filter(x => x.resource.kind === "sandbox" && x.resource.node === host).flatMap(x => x.resource.has ?? []);
-    const walls = sandboxes.length ? [...new Set([...(r.has ?? []), ...sandboxes])] : r.has;
+    const walls = machineWalls(supplies, r);
     const thereUntil = request.agent && !request.byHand ? personUsingUntil(hub, r, hub.now()) : null;
     const place = { machine: host, person: r.person ?? request.person,
       most: m.most, free: m.free, has: r.has, walls,

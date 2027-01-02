@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fail } from "../../core/answer.mjs";
+import { closeAgentDoor } from "../../core/door.mjs";
 import { check as guardCheck } from "../../core/guard.mjs";
 import { local } from "../../core/rights.mjs";
 import { identity as procIdentity } from "../../host/identity.mjs";
@@ -156,8 +157,7 @@ export function leave(hub, { text }, caller) {
   hub.after(async () => {
     caller.acknowledgeLeave?.(released);
     relinquish(host.home, key, host.owner({ session: s.name, n: 1 }));
-    await hub.live.agentDoors?.get(s.name)?.();
-    hub.live.agentDoors?.delete(s.name);
+    await closeAgentDoor(hub, s.name);
   });
   return released.length
     ? { name: s.name, released, say: `left (released unfinished tasks back to the queue: ${released.join(", ")})` }

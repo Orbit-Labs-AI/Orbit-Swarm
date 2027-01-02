@@ -2,7 +2,7 @@ import { kernel, testOffers, person, next, acting } from "./kernel.mjs";
 import { local } from "../core/rights.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { account, dispatch } from "../modules/dispatch.mjs";
+import { account, dispatch, may, offersFor } from "../modules/dispatch.mjs";
 import { report } from "../modules/resource.mjs";
 import { familyOf } from "../modules/session/models.mjs";
 import { addTask, move, startable } from "../modules/task.mjs";
@@ -30,6 +30,39 @@ test("S101 a new board explains sign-in, then lists the best available choices b
   const words = h.reads.get("choice").words(answer).split("\n");
   assert.ok(words.length <= 7);
   assert.match(words[1], /available/);
+});
+
+test("a pinned offline peer explains the wait without becoming an interactive agent host", async t => {
+  const h = await scheduler(t);
+  h.setTo("userLanguage", "en");
+  openZone(h, "core", {});
+  const capacity = { cores: 4, memory: 16, disk: 80, jobs: 4 };
+  h.tables.resource.put({ id: "spare", kind: "machine", node: "spare", person: "user",
+    state: "away", have: capacity, free: capacity, seen: h.now() });
+  const task = addTask(h, { zone: "core", title: "Pinned", state: "ready", spec: { limits: { on: "spare" } } }, "user");
+  const claim = { person: "user", zone: "core", agent: {}, on: "spare" };
+  const show = () => h.read("choice", { id: task.id });
+  const notice = () => h.tables.notice.first("WHERE source='dispatch:away:spare'");
+  dispatch(h);
+  assert.equal(show().waits.for, "away");
+  assert.equal(show().waits.lasting, false);
+  assert.match(notice().title, /spare is offline/);
+  assert.deepEqual(notice().about, ["task/" + task.id]);
+  assert.equal(may(h, claim).for, "away");
+  assert.equal(may(h, { ...claim, on: ["spare"] }).for, "away");
+  assert.equal(may(h, { ...claim, has: ["missing"] }).for, "machine");
+  assert.equal(may(h, { ...claim, on: ["here", "spare"] }), null);
+  assert.equal(may(h, { ...claim, person: "other" }).for, "machine");
+  assert.equal(may(h, { ...claim, on: "unknown" }).for, "machine");
+  assert.ok(!show().offers.some(o => o.machine === "spare"));
+  assert.ok(!offersFor(h, claim).some(o => o.machine === "spare"));
+  h.tables.resource.set("spare", { state: "ready" });
+  dispatch(h);
+  assert.equal(notice().state, "gone");
+  assert.equal(show().waits.for, "machine");
+  assert.ok(!h.tables.task.get(task.id).owner);
+  assert.ok(!offersFor(h, claim).some(o => o.machine === "spare"));
+  assert.ok(offersFor(h, { ...claim, agent: undefined }).some(o => o.machine === "spare"));
 });
 
 test("T4 dispatch uses the inherited role and branch of a test task", async t => {

@@ -84,8 +84,40 @@ function identity(hub, name, bindingKey) {
   return scope.caller;
 }
 
-export async function openDoor(hub, name, file, handler, bindingKey, onClose) {
+export async function openAgentDoor(hub, name, handler, bindingKey) {
+  const file = hub.door(name), doors = hub.live.agentDoors ??= new Map();
+  // Check each caller's handoff before sharing the socket bind between post.held and launch.
   const first = identity(hub, name, bindingKey);
+  let entry = doors.get(name);
+  if (!entry) {
+    entry = {};
+    const forget = () => { if (doors.get(name) === entry) doors.delete(name); };
+    // All openers receive the same error. A concurrent release only has to close a successful bind.
+    entry.ready = listenDoor(hub, name, file, handler, bindingKey, forget, first).then(
+      close => { entry.close = close; },
+      error => { forget(); entry.error = error; }
+    );
+    doors.set(name, entry);
+  }
+  await entry.ready;
+  if ("error" in entry) throw entry.error;
+  if (entry.closing || doors.get(name) !== entry) throw fail(403, "this entrance is closed");
+  return file;
+}
+
+export async function closeAgentDoor(hub, name) {
+  const entry = hub.live.agentDoors?.get(name);
+  if (!entry) return;
+  entry.closing = true;
+  if (!entry.close) await entry.ready;
+  await entry.close?.();
+}
+
+export async function openDoor(hub, name, file, handler, bindingKey, onClose) {
+  return listenDoor(hub, name, file, handler, bindingKey, onClose, identity(hub, name, bindingKey));
+}
+
+async function listenDoor(hub, name, file, handler, bindingKey, onClose, first) {
   await prepareDoor(file);
   const caller = key => {
     const who = identity(hub, name, key);
